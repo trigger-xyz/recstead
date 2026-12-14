@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 
+/** The published version that `test:browser:published` installs. It moves after each release. */
+export const PUBLISHED_BASELINE = '1.0.0-beta.0';
+
 /**
  * Invoke npm through its JavaScript entry point, including on Windows.
  * @param {string[]} args

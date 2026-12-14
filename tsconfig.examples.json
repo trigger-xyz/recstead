@@ -15,5 +15,5 @@
       "recstead/react": ["./src/react.ts"]
     }
   },
-  "include": ["examples/**/*.ts", "examples/**/*.tsx", "examples/**/*.mjs", "tests/browser/**/*.ts", "tests/examples.test.mjs", "tests/tooling.test.mjs", "playwright.config.ts"]
+  "include": ["examples/**/*.ts", "examples/**/*.tsx", "examples/**/*.mjs", "tests/browser/**/*.ts", "tests/examples.test.mjs", "tests/tooling.test.mjs", "tests/release.test.mjs", "playwright.config.ts"]
 }

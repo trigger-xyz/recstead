@@ -1,6 +1,6 @@
 # API reference
 
-These APIs describe `1.0.0-beta.0`, the candidate for the 1.0 contract. Type declarations shipped with the package are the complete type reference. For patterns built on these APIs, read the [integration guide](integration.md).
+These APIs describe `1.0.0-beta.1`, the candidate for the 1.0 contract. Type declarations shipped with the package are the complete type reference. For patterns built on these APIs, read the [integration guide](integration.md).
 
 ## Entry points
 
@@ -51,7 +51,7 @@ const recorder = createRecorder({
 });
 ```
 
-The first candidate reported as supported is selected. With `fallback: 'error'`, no supported candidate rejects with `UNSUPPORTED_FORMAT` before requesting the microphone. Browser support reports are advisory; actual initialization can still fail.
+The first candidate reported as supported is selected. When none is, `fallback: 'browser'` lets the browser choose the format, and `fallback: 'error'` rejects `start()` with `UNSUPPORTED_FORMAT` before requesting the microphone. Browser support reports are advisory; actual initialization can still fail.
 
 ## Commands
 
@@ -111,7 +111,14 @@ removeEventListener();
 
 `timing` holds three numbers in milliseconds. `startedAt` and `activeSince` are readings of `performance.now()`, not dates. `startedAt` is when the native recorder started. `activeSince` is when the current stretch of recording began; it is `null` while paused and when no recording is running. `activeMs` is the recording time accumulated before that stretch. While `activeSince` is set, the live recording time is `activeMs + (performance.now() - activeSince)`; otherwise it is `activeMs`. `SessionInfo.startedAt` uses the same clock.
 
-Events report state changes, results, errors and warnings. Notifications are not emitted on every audio chunk or timer tick. Result and error events identify their recording session; a callback must not assume that a historical event is the latest snapshot.
+| Event `type` | Carries | Sent |
+| --- | --- | --- |
+| `state` | `snapshot` | After every change to the snapshot, except disposal |
+| `result` | `result` | Once, when a recording completes, including one that ends at `maxActiveMs` |
+| `error` | `error` | Once, when a recording fails. Partial output is in `error.partial`, and no `result` event follows |
+| `warning` | `warning` | When a [warning](#results-and-failures) is recorded |
+
+Notifications are not emitted on every audio chunk or timer tick. A refused or cancelled command rejects its own promise and sends no `error` event. Result and error events identify their recording session; a callback must not assume that a historical event is the latest snapshot.
 
 ## Results and failures
 
@@ -122,9 +129,10 @@ A successful result includes:
 | `sessionId` | Controller-local recording identifier |
 | `blob`, `bytes` | Assembled output and its size |
 | `receivedBytes` | Bytes the native recorder delivered, including rejected overflow data |
-| `mimeType`, `mimeSource` | Output MIME evidence from chunks, the recorder, or neither |
+| `mimeType` | The format of the output. Empty when the browser did not report one |
+| `mimeSource` | Where `mimeType` was read: `chunk` for the audio data, `recorder` for the native recorder, `unknown` for neither |
 | `recorderMimeType` | Cached native recorder MIME type |
-| `completion` | `complete` or `partial` |
+| `completion` | `complete`, or `partial` for output kept from a recording that failed |
 | `reason` | Why the recording ended |
 | `activeMs`, `wallMs` | Observed recording time and elapsed time including pauses |
 | `warnings` | Bounded interruption and MIME observations |
@@ -179,6 +187,15 @@ A failure rejects `stop()` with a `RecorderFailure`. Use `isRecorderFailure(erro
 | `DISPOSED` | `command` | Any command after disposal, except `dispose()` |
 | `NOT_READY` | `command` | A hook action was called while its component is not mounted |
 
+| `phase` | The failure happened |
+| --- | --- |
+| `capability` | Before the microphone was requested, while checking the environment and the formats |
+| `acquire` | While requesting the microphone |
+| `initialize` | After the microphone was granted, while starting the native recorder |
+| `record` | During the recording |
+| `finalize` | After the recording ended, while collecting and preparing its output |
+| `command` | In the command itself, which was refused or cancelled. The snapshot holds no `error` for it |
+
 The first fatal failure remains the primary error. Later cleanup or finalization failures do not turn it into success or replace its cause. Native causes are retained locally; do not serialize them into telemetry without reviewing their contents.
 
 The byte cap rejects an overflowing chunk in full and keeps only the preceding contiguous output. The final chunk has to fit too. This bounds library-retained payload, not native encoder memory or recordings held by the application. Zero-byte output fails with `EMPTY_OUTPUT`.
@@ -203,7 +220,14 @@ The React entry preserves its `'use client'` directive. In frameworks with serve
 
 ## Capabilities
 
-`getCapabilities(mimeTypes?)` reports whether the environment is a browser or server, secure-context availability, microphone and recorder APIs, and native support results for requested MIME types. This is a snapshot of capability reports, not permission approval or proof that recording will succeed.
+`getCapabilities(mimeTypes?)` reports what the environment offers. It is not permission approval or proof that recording will succeed.
+
+| Field | Meaning |
+| --- | --- |
+| `environment` | `browser`, or `server` when there is no `window` |
+| `secureContext` | Whether the page is a secure context. `null` when that cannot be read, as on a server |
+| `mediaRecorder`, `microphone` | Whether `MediaRecorder` and `getUserMedia` exist |
+| `mimeSupport` | Support for the MIME types you passed |
 
 `mimeSupport` has one entry for each type you passed: `true` or `false` as the browser reports it, and `null` when there is no `MediaRecorder` to ask or the query failed. A type you did not pass has no entry.
 
@@ -226,7 +250,7 @@ A deprecated API keeps working until the next major version. Fixes are released 
 
 | Requirement | Declared | Checked on every release |
 | --- | --- | --- |
-| Node.js, for server rendering and `require()` | 22.12 or newer | Current 22.x, 24.x and 26.x releases |
+| Node.js, for server rendering and `require()` | 22.12 or newer | 22.12.0, and current 22.x, 24.x and 26.x releases |
 | React, for `recstead/react` | `^18.3.1 \|\| ^19.0.0` | 18.3.1, 19.0.0 and 19.3.1 |
 | TypeScript, for the declarations | Not declared | 5.0.4 and 7.0.2, with `Bundler` and `NodeNext` resolution |
 | Browser engines | Not declared | The engines in [testing and limits](testing.md) |

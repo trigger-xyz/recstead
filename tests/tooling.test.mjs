@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { changelogSection, codeBlocks, publicUnions, undefinedUnions, wrongVersions } from '../scripts/lib/docs.mjs';
 import { packedPackage } from '../scripts/lib/npm.mjs';
 
 const privacyScript = resolve('scripts/check-privacy.mjs');
@@ -115,10 +116,10 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   const manifest = { name: 'recstead', version, publishConfig: { access: 'public', tag: 'next', registry: 'https://registry.npmjs.org/' } };
   const packageCheck = { version, filename, tarballSha256: hash, integrity: 'fixture', files: ['package.json'], coreWithoutReact: true,
     browserGlobalsForbiddenOnImportAndConstruction: true, typesAndExampleSources: true, installedTarballExampleBuilds: ['vanilla', 'react', 'synthetic'],
-    reactClientDirective: true, reactSharesCore: true, commonJsRequire: true };
+    reactClientDirective: true, reactSharesCore: true, commonJsRequire: true, docsMatchPackage: true };
   const consumers = { version, tarballSha256: hash,
     typeChecks: ['5.0.4', '7.0.2'].flatMap(typescript => ['Bundler', 'NodeNext'].map(moduleResolution => ({ typescript, moduleResolution }))),
-    next: { productionBuild: true, serverRendered: true, hydrationErrors: 0, recordedThroughHooks: true, routeChangeReleasedCapture: true } };
+    next: { productionBuild: true, serverRendered: true, hydrationErrors: 0, recordedThroughHooks: true, routeChangeReleasedCapture: true, readmeExampleRecorded: true } };
   const engine = (/** @type {boolean} */ nativeRecorder) => ({ version: '1', nativeRecorder, mimeType: nativeRecorder ? 'audio/webm' : null,
     resources: nativeRecorder ? { sessionsPerApp: 12 } : null, passed: nativeRecorder ? 20 : 2, failed: 0, skipped: [] });
   const evidence = (/** @type {string} */ platform, /** @type {Record<string, unknown>} */ engines) => ({ version, tarballSha256: hash, exitCode: 0, publicImportsWithoutAliases: true, playwrightArguments: [], host: { platform }, engines });
@@ -153,6 +154,8 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   await refusedWith(linux, firefox({ passed: 1, mimeType: null, resources: null }), /firefox passed without recording/);
   await refusedWith(linux, firefox({ resources: null }), /firefox passed without recording/);
   await refusedWith(linux, firefox({ passed: '20' }), /firefox has a malformed result/);
+  // Skips are limited to the documented ones, so a workflow cannot quietly stop running.
+  await refusedWith(linux, firefox({ skipped: ['a finished recording shows its real length'] }), /firefox skipped workflows it must run/);
   await refusedWith(linux, firefox({ version: null }), /firefox has a malformed result/);
   await refusedWith(linux, { ...container, host: {} }, /did not record their platform/);
   // A run that selected tests is not evidence for the whole suite; choosing engines is fine, if the results agree with the choice.
@@ -169,7 +172,7 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   await refusedWith(consumerRecord, { ...consumers, next: { ...consumers.next, productionBuild: false } }, /Next\.js consumer did not record productionBuild/);
   await refusedWith(consumerRecord, { ...consumers, next: { ...consumers.next, hydrationErrors: 1 } }, /recorded hydration errors/);
   await refusedWith('.artifacts/package-check.json', { ...packageCheck, reactSharesCore: undefined }, /package check did not record reactSharesCore/);
-  // A stable version may only be prepared for the latest tag, a prerelease only for next.
+  // Every version is published as next first; the release moves latest once the published bytes are checked.
   await refusedWith('package.json', { ...manifest, publishConfig: { ...manifest.publishConfig, tag: 'latest' } }, /publishConfig.tag must be next/);
   prepared();
   await writeFile(join(cwd, '.artifacts', filename), 'Changed after validation');
@@ -183,4 +186,91 @@ test('the packed package is read from both npm output formats', () => {
   for (const output of ['[]', '{}', 'null', '[null]', JSON.stringify([entry, entry]), JSON.stringify({ recstead: entry, other: entry })]) {
     assert.throws(() => packedPackage(output), /npm pack did not describe/);
   }
+});
+
+test('the docs check reads every public union and wants each value defined, and nothing else', () => {
+  const declarations = [
+    "export type Status = 'idle' | 'busy';", "/** Not a value: 'comment'. */", 'export interface Failure {', "    readonly name: 'Failure';",
+    "    readonly phase: 'start' | 'end';", '}', 'export type Happening = {', "    readonly type: 'state';", '} | {', "    readonly type: 'result';", '};', ''].join('\n');
+  const unions = publicUnions(declarations);
+  assert.deepEqual(unions, [
+    { name: 'Status', property: null, members: ['idle', 'busy'] },
+    { name: 'Failure', property: 'phase', members: ['start', 'end'] },
+    { name: 'Happening', property: 'type', members: ['state', 'result'] },
+  ]);
+  const table = (/** @type {string[]} */ ...rows) => ['| Value | Meaning |', '| --- | --- |', ...rows.map(row => `| ${row} | Text |`), ''].join('\n');
+  const phase = 'The `phase` is `start` or `end`.\n';
+  const type = table('`state`, `result`');
+  assert.deepEqual(undefinedUnions(`${table('`idle`', '`busy`')}\n${phase}\n${type}`, unions), []);
+  assert.deepEqual(undefinedUnions(`${table('`idle`')}\n${phase}\n${type}`, unions), ['Status has no definition for: busy']);
+  assert.deepEqual(undefinedUnions(`${table('`idle`', '`busy`', '`gone`')}\n${phase}\n${type}`, unions), ['Status does not have: gone']);
+  // Naming a value in prose, or repeating the type, does not define it.
+  assert.deepEqual(undefinedUnions(`It is \`idle\` or \`busy\`.\n${phase}\n${type}`, unions), ['Status has no definition for: idle, busy']);
+  assert.deepEqual(undefinedUnions(`${table('`idle`', '`busy`')}\nThe \`phase: 'start' | 'end'\` field.\n\n${type}`, unions), ['Failure.phase has no definition for: start, end']);
+  // A literal in a shape the check does not understand must not pass unnoticed.
+  assert.throws(() => publicUnions(`${declarations}export type Pair = ['left', 'right'];\n`), /was not recognized/);
+});
+
+test('the docs check tells a stale version from a dependency, a future release and the published baseline', () => {
+  const candidate = { version: '1.0.0-beta.1', baseline: '1.0.0-beta.0' };
+  const stable = { version: '1.0.0', baseline: '1.0.0-beta.1' };
+  const fine = ['Install `recstead@next`.', 'From 1.0.0 the package follows semantic versioning.', 'React 18.3.1 and `^18.3.1 || ^19.0.0`, Node.js 22.22.2, Chromium 159.0.',
+    'These APIs describe `1.0.0-beta.1`.', 'npm install ../recstead-1.0.0-beta.1.tgz', '`npm run test:browser:published` uses `1.0.0-beta.0`.'];
+  assert.deepEqual(wrongVersions(fine.join('\n'), candidate), []);
+  for (const stale of ['`1.0.0-beta.0`', '1.0.0-beta.0', 'npm install recstead@1.0.0-beta.0', 'recstead-1.0.0-beta.0.tgz', 'voice-recorder#v1.0.0-beta.0', '`v1.0.0-beta.0`']) {
+    assert.deepEqual(wrongVersions(`First line\n${stale}`, candidate), ['line 2 names 1.0.0-beta.0, expected 1.0.0-beta.1'], stale);
+    assert.equal(wrongVersions(stale, stable).length, 1, stale);
+  }
+  for (const current of ['`1.0.0`', 'recstead@1.0.0', 'recstead-1.0.0.tgz', 'voice-recorder#v1.0.0']) {
+    assert.deepEqual(wrongVersions(current, stable), [], current);
+    assert.deepEqual(wrongVersions(current, { ...stable, version: '1.0.1' }), ['line 1 names 1.0.0, expected 1.0.1'], current);
+  }
+  assert.deepEqual(wrongVersions('npm install recstead@next', stable), ['line 1 names recstead@next, expected recstead']);
+  assert.deepEqual(wrongVersions('`npm run test:browser:published` uses `1.0.0-beta.1`.', candidate), ['line 1 names 1.0.0-beta.1, expected 1.0.0-beta.0']);
+});
+
+test('release notes are the first changelog section, which must be the current version', () => {
+  const changelog = '# Changelog\n\n## 1.1.0\n\nCore:\n\n- New.\n\n## 1.0.0\n\n- Old.\n';
+  assert.equal(changelogSection(changelog, '1.1.0'), 'Core:\n\n- New.');
+  assert.equal(changelogSection('# Changelog\n\n## 1.0.0\n\n- Only.\n', '1.0.0'), '- Only.');
+  assert.throws(() => changelogSection(changelog, '1.0.0'), /first changelog section is 1\.1\.0, but package\.json has 1\.0\.0/);
+  assert.throws(() => changelogSection('## 1.1.0\n\n## 1.0.0\n\n- Old.\n', '1.1.0'), /is empty/);
+});
+
+test('code blocks keep their language and line, and an unknown language or an open block is refused', () => {
+  assert.deepEqual(codeBlocks('Text\n\n```ts\nfirst();\n\nsecond();\n```\n\n- Item\n\n  ```sh\n  npm ci\n  ```\n'), [
+    { language: 'ts', line: 4, code: 'first();\n\nsecond();' }, { language: 'sh', line: 12, code: 'npm ci' }]);
+  assert.throws(() => codeBlocks('```\nunlabelled\n```\n'), /Line 1: code block language ""/);
+  assert.throws(() => codeBlocks('```typescript\nnever compiled\n```\n'), /language "typescript"/);
+  assert.throws(() => codeBlocks('```ts\nopen\n'), /at line 2 is not closed/);
+});
+
+test('a documentation block that does not compile fails at its own line of the document', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'recstead-docs-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const project = join(root, 'project');
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  for (const path of ['docs', 'examples', 'tests/fixtures', 'project/node_modules/recstead', 'project/node_modules/@types']) await mkdir(join(root, path), { recursive: true });
+  await symlink(resolve('node_modules'), join(root, 'node_modules'), linkType);
+  for (const name of ['@types/react', 'csstype']) await symlink(resolve('node_modules', name), join(project, 'node_modules', name), linkType);
+  for (const name of ['dist', 'package.json']) await cp(name, join(project, 'node_modules/recstead', name), { recursive: true });
+  for (const name of ['package-lock.json', 'CHANGELOG.md', 'docs/api.md', 'tests/fixtures/docs']) await cp(name, join(root, name), { recursive: true });
+  for (const name of ['CONTRIBUTING.md', 'SECURITY.md', 'examples/README.md']) await writeFile(join(root, name), 'Text\n');
+  /** @type {{ version: string }} */
+  const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+  // The compiler writes to the output of its process, so the check runs in one whose output can be read.
+  const library = new URL('../scripts/lib/docs.mjs', import.meta.url).href;
+  const check = async (/** @type {string} */ call) => {
+    await writeFile(join(root, 'README.md'), `# Title\n\n\`\`\`ts\nimport { createRecorder } from 'recstead';\n\n${call}\n\`\`\`\n`);
+    return spawnSync(process.execPath, ['--input-type=module', '-e', `import { checkDocs } from ${JSON.stringify(library)};
+      console.log(JSON.stringify(await checkDocs(${JSON.stringify({ root, project, version, baseline: '1.0.0-beta.0' })})));`], { encoding: 'utf8' });
+  };
+  const good = await check('void createRecorder({ maxBytes: 1 });');
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  assert.equal(JSON.parse(good.stdout).files, 5);
+  const bad = await check('void createRecorder({ maxBytes: "1" });');
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stdout, /^README\.md\.4\.ts\(6,23\): error TS2322/);
+  // A block that imports Recstead is what a reader copies: it cannot use the names given to fragments.
+  assert.match((await check('void createRecorder(options);')).stdout, /Cannot find name 'options'/);
 });

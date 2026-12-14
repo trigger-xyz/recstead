@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-beta.1
 
 Core:
 
@@ -17,12 +17,19 @@ React:
 Checks:
 
 - A player check in every engine: duration against the decoded audio, seeking near the end and playing to it, for a paused recording and one longer than 30 seconds.
+- The documentation is checked against the packed tarball: every TypeScript block compiles, every value in a public list is defined, and every version it names is the current one.
+- Hosted CI packs one tarball and every later job installs that file, including a new one on Node.js 22.12.0, the oldest supported version. It also runs weekly, and explores five times as many lifecycle sequences.
 - The lifecycle model covers reading the output back, including reads that fail, never finish, or finish after the session was discarded.
+
+Release:
+
+- This is the first version published from hosted CI, with npm provenance. The workflow publishes the tarball that passed the checks, compares it with what npm serves and repeats the browser workflows on it before `latest` moves.
 
 Documentation:
 
-- The API reference defines every status, stop reason, warning code and error code with its phase, including `INVALID_SOURCE` and `NOT_READY`.
+- The API reference defines every status, event type, stop reason, warning code, failure phase and error code, including `INVALID_SOURCE` and `NOT_READY`.
 - It states that `startedAt` and `activeSince` are `performance.now()` readings, and what `mimeSupport` holds for a type that was not requested.
+- The README starts with a working React component, which the checks build and record with as written. Contributor setup moved to the contributing guide.
 - New versioning and support section: what needs a major version, which lists may grow in a minor version, and which Node.js, React and TypeScript versions are declared and checked.
 - New [security policy](https://github.com/trigger-xyz/recstead/security/policy) for private vulnerability reports.
 

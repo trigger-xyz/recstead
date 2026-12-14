@@ -5,13 +5,18 @@ import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { build } from 'vite';
 import { createHash } from 'node:crypto';
-import { packedPackage, runNpm } from './lib/npm.mjs';
+import { checkDocs } from './lib/docs.mjs';
+import { PUBLISHED_BASELINE, packedPackage, runNpm } from './lib/npm.mjs';
+// Usage: check-package.mjs [--tarball=path]. Without a path it packs this checkout first.
+const [tarballArg, ...extra] = process.argv.slice(2);
+assert(!extra.length && (!tarballArg || tarballArg.startsWith('--tarball=')), 'The only argument is --tarball=path.');
+const existing = tarballArg ? resolve(tarballArg.slice('--tarball='.length)) : null;
 const root = process.cwd();
 await mkdir('.artifacts', { recursive: true });
 // A failed run must not leave an earlier passing record behind.
 await rm('.artifacts/package-check.json', { force: true });
 const packed = /** @type {{ name: string; version: string; filename: string; integrity: string; files: { path: string }[] }} */ (
-  packedPackage(runNpm(['pack', '--json', '--ignore-scripts', '--pack-destination', '.artifacts'])));
+  packedPackage(runNpm(existing ? ['pack', existing, '--json', '--dry-run'] : ['pack', '--json', '--ignore-scripts', '--pack-destination', '.artifacts'])));
 assert.equal(packed.name, 'recstead');
 assert.equal(typeof packed.version, 'string');
 assert.equal(packed.filename, `${packed.name}-${packed.version}.tgz`);
@@ -29,25 +34,11 @@ try {
   // Check a private copy, so the hash recorded below is the hash of the bytes that were installed
   // even if another command packs again in the meantime.
   const tarball = join(temp, packed.filename);
-  await cp(resolve('.artifacts', packed.filename), tarball);
+  await cp(existing ?? resolve('.artifacts', packed.filename), tarball);
   const tarballSha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
   await writeFile(join(temp, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
   runNpm(['install', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', tarball], { cwd: temp, stdio: 'pipe' });
-  const coreCheck = `import assert from 'node:assert/strict';
-for (const key of ['window','document','navigator','MediaRecorder']) Object.defineProperty(globalThis,key,{configurable:true,get(){throw new Error('Unexpected browser read: '+key)}});
-const core = await import('recstead');
-const alias = await import('recstead/core');
-assert.equal(core.createRecorder,alias.createRecorder);
-// CommonJS consumers load the same ES module instance through require().
-const { createRequire } = await import('node:module');
-assert.equal(createRequire(import.meta.url)('recstead').createRecorder,core.createRecorder);
-const recorder=core.createRecorder();
-assert.equal(recorder.getSnapshot().status,'idle');
-assert.equal(recorder.getSnapshot(),recorder.getSnapshot());
-let absent=false; try { import.meta.resolve('react') } catch { absent=true }
-assert(absent,'React must be absent in this core-only consumer');
-await recorder.dispose();`;
-  await writeFile(join(temp, 'core-check.mjs'), coreCheck);
+  await cp('tests/fixtures/core/check.mjs', join(temp, 'core-check.mjs'));
   execFileSync(process.execPath, ['core-check.mjs'], { cwd: temp, stdio: 'inherit' });
   const nodeModules = join(temp, 'node_modules');
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
@@ -75,6 +66,7 @@ void [getCapabilities, explicit, useRecorder, useRecorderSession, useRecordingUr
       await readFile(path);
     }
   }
+  const docs = await checkDocs({ root, project: temp, version: packed.version, baseline: PUBLISHED_BASELINE });
   const reactEntry = await readFile(join(nodeModules, 'recstead/dist/react.js'), 'utf8');
   assert(/^['"]use client['"];/.test(reactEntry), 'React entry must retain use client directive');
   assert(reactEntry.includes('from "./index.js"') && !reactEntry.includes('getUserMedia'), 'React entry must import the core instead of bundling a copy');
@@ -83,11 +75,11 @@ void [getCapabilities, explicit, useRecorder, useRecorderSession, useRecordingUr
     const map = JSON.parse(await readFile(join(nodeModules,'recstead/dist',name),'utf8'));
     assert(map.sources.every(source => !source.startsWith('/') && !source.includes('.private')), 'Source maps must use public relative source paths');
   }
-  record = { version: packed.version, filename: packed.filename, integrity: packed.integrity, tarballSha256, files: packed.files.map(file=>file.path), coreWithoutReact: true, browserGlobalsForbiddenOnImportAndConstruction: true, typesAndExampleSources: true, installedTarballExampleBuilds: ['vanilla','react','synthetic'], reactClientDirective: true, reactSharesCore: true, commonJsRequire: true };
+  record = { version: packed.version, filename: packed.filename, integrity: packed.integrity, tarballSha256, files: packed.files.map(file=>file.path), coreWithoutReact: true, browserGlobalsForbiddenOnImportAndConstruction: true, typesAndExampleSources: true, installedTarballExampleBuilds: ['vanilla','react','synthetic'], reactClientDirective: true, reactSharesCore: true, commonJsRequire: true, docsMatchPackage: true, docs };
 } finally {
   await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 // Written last, so a run that fails anywhere, including in its cleanup, leaves no record.
 assert(record);
 await writeFile('.artifacts/package-check.json', JSON.stringify(record, null, 2)+'\n');
-console.log(`Packed ${packed.filename}: ${packed.files.length} allowed files; isolated core, types, and sample apps passed.`);
+console.log(`${existing ? 'Read' : 'Packed'} ${packed.filename}: ${packed.files.length} allowed files; isolated core, types, documentation and sample apps passed.`);

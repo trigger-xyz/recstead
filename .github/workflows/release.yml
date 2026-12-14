@@ -1,0 +1,152 @@
+# Publishes the version in package.json from main. Started by hand:
+#   gh workflow run release.yml -f version=<version>
+# A run that fails can be started again. Each step does only what is still missing, and stops if
+# something that is already public differs from the tarball that was checked.
+#
+# npm trusts this file by its name, so renaming it breaks publishing.
+name: Release
+run-name: Release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to publish. It must be the one in package.json.
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  start:
+    name: Confirm the version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the version in package.json, on main
+        run: |
+          manifest="$(node -p 'require("./package.json").version')"
+          if [ "$GITHUB_REF" != refs/heads/main ]; then echo "::error::Start this from main, not $GITHUB_REF."; exit 1; fi
+          if [ "$VERSION" != "$manifest" ]; then echo "::error::package.json has $manifest, not $VERSION."; exit 1; fi
+        env:
+          VERSION: ${{ inputs.version }}
+  checks:
+    name: Checks
+    needs: start
+    uses: ./.github/workflows/ci.yml
+  # The jobs that can change npm or GitHub install no dependencies: they run only files from this repository.
+  publish:
+    name: Publish to npm as next
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # npm trusted publishing: there is no npm token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          # Moving tags needs npm 11.21, which an older cached Node.js 24 does not have.
+          check-latest: true
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-candidate
+          path: .artifacts
+      - run: npm run release -- publish
+  verify:
+    name: Check the published package (${{ matrix.os }})
+    needs: publish
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, engines: 'chromium,firefox,webkit', install: 'chromium firefox webkit', projects: '' }
+          - { os: macos-latest, engines: 'chromium,webkit', install: 'chromium webkit', projects: '--project=chromium --project=webkit' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          # Moving tags needs npm 11.21, which an older cached Node.js 24 does not have.
+          check-latest: true
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-candidate
+          path: .artifacts
+      - name: Compare the registry with the checked tarball, and verify its provenance
+        run: npm run release -- verify
+      - run: npm ci
+      - name: Install browser engines
+        run: npx playwright install --with-deps ${{ matrix.install }}
+      - name: Exercise the version installed from npm in each engine
+        run: npm run test:browser -- --published="$VERSION" ${{ matrix.projects }}
+        env:
+          VERSION: ${{ inputs.version }}
+          RECSTEAD_REQUIRE_ENGINES: ${{ matrix.engines }}
+      - name: Keep the evidence records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: published-${{ matrix.os }}
+          path: |
+            .artifacts/workflow-published.json
+            .artifacts/browser-results/
+          if-no-files-found: warn
+          overwrite: true
+  promote:
+    name: Move the npm tags
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          # Moving tags needs npm 11.21, which an older cached Node.js 24 does not have.
+          check-latest: true
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-candidate
+          path: .artifacts
+      - run: npm run release -- promote
+  github:
+    name: Tag and release on GitHub
+    needs: promote
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          # Moving tags needs npm 11.21, which an older cached Node.js 24 does not have.
+          check-latest: true
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-candidate
+          path: .artifacts
+      - run: npm run release -- github
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -14,6 +14,12 @@ npm run demo
 
 The demo command prints the address to open. Test recording with non-sensitive media. The message example sends media to its local endpoint; the note example saves it in browser storage only after Save.
 
+`check` packs the library. To try that build in another application, install the file from there:
+
+```sh
+npm install ../recstead/.artifacts/recstead-1.0.0-beta.1.tgz
+```
+
 For changes to examples, recording lifetimes, uploads or storage, also run:
 
 ```sh
@@ -26,7 +32,7 @@ npm run check:consumers
 
 `npm run test:browser:published` checks the same examples against the pinned `1.0.0-beta.0` package. Browser reports and generated-audio traces stay under ignored `.artifacts/`. Do not collect traces from personal recordings.
 
-`npm run check:all` combines the repository, browser and consumer checks. Publishing runs it first, so install the browser engines before you publish. `npm run release:prepare` also requires a passing native-recording result for Chromium, Firefox and WebKit, each for the exact tarball being released.
+`npm run check:all` combines the repository, browser and consumer checks. `npm run release:prepare` also requires a passing native-recording result for Chromium, Firefox and WebKit, each for the exact tarball in `.artifacts/`.
 
 `npm run lint` includes promise handling checks for the examples and browser tests. `npm run typecheck` checks library, tooling, examples and workflow tests. TypeScript 7 builds the declarations and runs the type checks; it is installed under the name `typescript-7`. The `typescript` package stays at 6 because typescript-eslint needs its JavaScript API, which TypeScript 7 does not have. Remove it when typescript-eslint works with TypeScript 7 alone.
 
@@ -40,7 +46,27 @@ The public exports and declarations are recorded in `tests/snapshots/api.txt`. A
 
 Keep the core independent of React. Imports and controller construction must not request microphone access or create browser resources. Preserve the React entry's client directive and treat React as an external peer.
 
-Update the public docs and changelog when behavior changes. Run `npm run check` against the resulting files. Changes affecting native capture, codecs or cleanup also need the [browser checks](docs/testing.md) in every engine.
+Update the public docs and changelog when behavior changes. `npm run check` compares the docs with the packed tarball:
+
+- A TypeScript block that imports Recstead is compiled on its own, as a reader would copy it. Any other block is a fragment; names it uses from the surrounding application are declared in `tests/fixtures/docs/context.d.ts`.
+- A value added to a public list, such as an error code, needs a definition in `docs/api.md`.
+- A version written as code, such as in an install command, must be the one in `package.json`. The first changelog section has that version too.
+
+Changes affecting native capture, codecs or cleanup also need the [browser checks](docs/testing.md) in every engine.
+
+## Release
+
+A maintainer starts the [release workflow](https://github.com/trigger-xyz/recstead/blob/main/.github/workflows/release.yml) from `main` with the version in `package.json`:
+
+```sh
+gh workflow run release.yml -f version="$(node -p 'require("./package.json").version')"
+```
+
+It runs every check, publishes the checked tarball to npm as `next` with provenance, checks the published package, moves `latest`, and creates the tag and the GitHub release with the notes from the changelog. A prerelease moves `latest` only while no stable version exists. There is no npm token: npm trusts the workflow file by its name.
+
+A run that fails can be started again. Each step does only what is missing, and stops if the version, the tag or the file that is already public differs from the checked one. The steps are in `scripts/lib/release.mjs`.
+
+After a release, set `PUBLISHED_BASELINE` in `scripts/lib/npm.mjs` to it, then bump `package.json` and start its changelog section as the first change of the next cycle.
 
 ## Reviewable reports and patches
 

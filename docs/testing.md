@@ -1,6 +1,6 @@
 # Testing and limits
 
-Every check behind a Recstead release is automated. This page lists what those checks cover for `1.0.0-beta.0`, how to run them, and what they do not cover.
+Every check behind a Recstead release is automated. This page lists what those checks cover for `1.0.0-beta.1`, how to run them, and what they do not cover.
 
 ## Tested engines
 
@@ -35,17 +35,20 @@ Core and hooks, in Node.js with controllable browser substitutes:
 
 - WebM duration tests on a recording made by Chromium, cut at every byte, and on constructed files: other layouts, timestamp scales, packet lengths and a ten-minute recording.
 - Deterministic tests for delayed acquisition, cancellation, native event order, limits, timeouts and MIME evidence.
-- A lifecycle model test. It runs 400 seeded random sequences of commands, permission outcomes, native events and timer advances. After every step it checks that only the active session holds a live track, listeners or timers, that every command settles with the right outcome, that an earlier session or a late permission answer cannot change the current state, that the output holds exactly the audio delivered, and that active time matches the clock. Hosted CI runs 5,000 more sequences with a new seed on every run.
+- A lifecycle model test. It runs 400 seeded random sequences of commands, permission outcomes, native events and timer advances. After every step it checks that only the active session holds a live track, listeners or timers, that every command settles with the right outcome, that an earlier session or a late permission answer cannot change the current state, that the output holds exactly the audio delivered, and that active time matches the clock. Hosted CI runs 25,000 more sequences with new seeds on every run.
 - React tests for StrictMode, Suspense, layout effects and URL ownership, on React 18.3.1, 19.0.0 and 19.3.1.
 - A snapshot of the public exports, declarations and package entry points, so an API change cannot happen by accident.
 
 Package consumers, from the same tarball:
 
+- The documentation itself: every TypeScript block compiles, every value in a public list is defined in the API reference, and every version it names is the current one.
 - A core-only project with no React and no browser globals, loaded with `import` and with `require()`.
 - A type-only project compiled by TypeScript 5.0.4 and 7.0.2, with `Bundler` and `NodeNext` module resolution.
-- A Next.js 16.4.6 application with React 19.3.1: production build, server render, hydration without errors, a recording through the hooks, and release of the microphone when the route changes.
+- A Next.js 16.4.6 application with React 19.3.1: production build, server render, hydration without errors, a recording through the hooks, and release of the microphone when the route changes. It also builds the React example from the README as written, and records with it.
 
-Hosted CI runs the Node.js checks on Linux with Node.js 22, 24 and 26, and on macOS and Windows with Node.js 24. It runs the browser workflows on Linux in all three engines and on macOS in Chromium and WebKit.
+Hosted CI runs on every push to `main`, on pull requests and once a week. It packs the tarball once. The browser workflows on Linux in all three engines and on macOS in Chromium and WebKit, the package consumers, and a load on Node.js 22.12.0, the oldest supported version, all install that file. The Node.js checks run on Linux with Node.js 22, 24 and 26, and on macOS and Windows with Node.js 24. A last job accepts the run only when every engine has passed with the same tarball and skipped nothing beyond the checks named above.
+
+A release runs those same jobs and publishes the tarball they checked. It then compares the file that npm serves with that tarball, verifies its provenance and repeats the browser workflows on the version installed from npm, before `latest` moves to it.
 
 ## Not verified
 
@@ -68,7 +71,7 @@ npm ci
 npm run check
 ```
 
-`check` lints, type-checks, builds, runs the Node.js tests, verifies that no private file is visible to Git and inspects the packed tarball.
+`check` lints, type-checks, builds, runs the Node.js tests, verifies that no private file is visible to Git, inspects the packed tarball and checks the documentation against it.
 
 ```sh
 npx playwright install chromium firefox webkit
@@ -84,7 +87,7 @@ npm run test:browser:container
 
 This runs the three Linux engines in Playwright's container image against the tarball already packed on your machine. It needs Docker. Use it when an engine does not launch natively.
 
-`npm run test:browser:published` runs the same workflows against the published `1.0.0-beta.0` package, pinned by version. The player check is skipped for that version: it has the infinite WebM duration that the next release fixes.
+`npm run test:browser:published` runs the same workflows against the published `1.0.0-beta.0` package, pinned by version. The player check is skipped for that version: it has the infinite WebM duration that the version after it fixes.
 
 Reports, traces and screenshots are written to `.artifacts/`, which Git ignores. Each run records the engine versions, the outcome counts and the SHA-256 of the tarball it tested.
 

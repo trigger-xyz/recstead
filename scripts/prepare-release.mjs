@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
+import { FIRST_TAG } from './lib/release.mjs';
 
 // Bind every piece of release evidence to one tarball. Nothing here publishes.
 const ENGINES = ['chromium', 'firefox', 'webkit'];
+/** The only workflows an engine that records may skip, each for a reason in docs/testing.md. */
+const CAPTURE_ONLY = 'an engine without MediaRecorder reports an unsupported environment and never requests capture';
+const FORCED_CLOSE = 'saving a retained draft reconnects after browser storage forcibly closes IndexedDB';
+const GENERATED_TONE = 'the generated-tone encoder check passes final-only and multiple-chunk output';
+/** @type {Record<string, string[]>} */
+const ALLOWED_SKIPS = { chromium: [CAPTURE_ONLY], firefox: [CAPTURE_ONLY, FORCED_CLOSE, GENERATED_TONE], webkit: [CAPTURE_ONLY, FORCED_CLOSE] };
 // A report from an earlier run names a publish command; it must not outlive a run that fails.
 await rm('.artifacts/release-candidate.json', { force: true });
 /** Every named flag must be exactly true: a record written by an older or partial check is not evidence. */
@@ -16,16 +23,15 @@ const manifest = JSON.parse(await readFile('package.json', 'utf8'));
 /** @type {{ version: string; filename: string; tarballSha256: string; integrity: string; files: string[] } & Record<string, unknown>} */
 const checked = JSON.parse(await readFile('.artifacts/package-check.json', 'utf8'));
 completed(checked, ['coreWithoutReact', 'browserGlobalsForbiddenOnImportAndConstruction', 'typesAndExampleSources',
-  'reactClientDirective', 'reactSharesCore', 'commonJsRequire'], 'The package check');
+  'reactClientDirective', 'reactSharesCore', 'commonJsRequire', 'docsMatchPackage'], 'The package check');
 assert.equal(manifest.name, 'recstead');
-const version = /^\d+\.\d+\.\d+(-(?:alpha|beta|rc)\.\d+)?$/.exec(manifest.version);
-assert(version, `Unexpected version: ${manifest.version}`);
-// Prereleases stay on the next tag; only a stable version may move latest.
-const tag = version[1] ? 'next' : 'latest';
+assert(/^\d+\.\d+\.\d+(-(?:alpha|beta|rc)\.\d+)?$/.test(manifest.version), `Unexpected version: ${manifest.version}`);
+// Every version is published as next. The release moves latest after checking the published bytes.
+const tag = FIRST_TAG;
 assert.equal(checked.version, manifest.version);
 assert.equal(checked.filename, `${manifest.name}-${manifest.version}.tgz`);
 assert.equal(manifest.publishConfig?.access, 'public');
-assert.equal(manifest.publishConfig?.tag, tag, `publishConfig.tag must be ${tag} for ${manifest.version}.`);
+assert.equal(manifest.publishConfig?.tag, tag, `publishConfig.tag must be ${tag}.`);
 assert.equal(manifest.publishConfig?.registry, 'https://registry.npmjs.org/');
 const artifact = `./.artifacts/${checked.filename}`;
 const hash = createHash('sha256').update(await readFile(artifact)).digest('hex');
@@ -61,6 +67,8 @@ for (const path of sources) {
     // the resource counts from the repeated-session workflow. Reporting its identity is not enough.
     assert(result.passed > 0 && typeof result.mimeType === 'string' && result.mimeType.startsWith('audio/') &&
       Number(result.resources?.sessionsPerApp) > 0, `${name} passed without recording in ${path}`);
+    const unexpected = result.skipped.filter(title => !ALLOWED_SKIPS[name]?.includes(title));
+    assert.equal(unexpected.length, 0, `${name} skipped workflows it must run in ${path}: ${unexpected.join('; ')}`);
     engines[name]?.push({ evidence: path, platform, version: result.version,
       mimeType: result.mimeType, passed: result.passed, skipped: result.skipped });
   }
@@ -73,7 +81,7 @@ const consumers = JSON.parse(await readFile('.artifacts/consumer-check.json', 'u
 assert.equal(consumers.version, manifest.version, 'Consumer fixtures checked a different package version.');
 assert.equal(consumers.tarballSha256, hash, 'Consumer fixtures checked a different tarball.');
 assert(Array.isArray(consumers.typeChecks) && consumers.typeChecks.length >= 4, 'Consumer fixtures did not record their TypeScript checks.');
-completed(consumers.next, ['productionBuild', 'serverRendered', 'recordedThroughHooks', 'routeChangeReleasedCapture'], 'The Next.js consumer');
+completed(consumers.next, ['productionBuild', 'serverRendered', 'recordedThroughHooks', 'routeChangeReleasedCapture', 'readmeExampleRecorded'], 'The Next.js consumer');
 assert.equal(consumers.next?.hydrationErrors, 0, 'The Next.js consumer recorded hydration errors.');
 
 const publishCommand = `npm publish ${artifact} --access public --tag ${tag} --registry=https://registry.npmjs.org/`;
@@ -83,7 +91,7 @@ const report = {
   tag, registry: manifest.publishConfig.registry, published: false,
   engines, browserWorkflows: sources, consumers: '.artifacts/consumer-check.json',
   publishCommand,
-  remainingChecks: ['Commit and push the public source, then confirm hosted CI for that commit.', 'Confirm the npm account, publishing authentication and that this version is unpublished.', 'Recheck the artifact hash immediately before publishing.'],
+  remainingChecks: ['Commit and push the public source, then confirm hosted CI for that commit.', 'Confirm the npm account, publishing authentication and that this version is unpublished.', 'Recheck the artifact hash immediately before publishing.', 'Check the published version, then move latest to it with npm dist-tag add.'],
 };
 await writeFile('.artifacts/release-candidate.json', JSON.stringify(report, null, 2) + '\n');
 console.log(`Prepared ${manifest.name}@${manifest.version}\nSHA-256 ${hash}\nEngines: ${ENGINES.map(name => `${name} ${engines[name]?.map(entry => `${entry.version} on ${entry.platform}`).join(', ')}`).join('; ')}\nPublication has not run. After the remaining release checks:\n${publishCommand}`);

@@ -3,15 +3,47 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Weekly: new browser hosts, Node.js releases and lifecycle seeds, without a change to the code.
+    - cron: '17 5 * * 1'
   workflow_dispatch:
+  # The release workflow runs these same jobs and publishes the tarball they checked.
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: checks-${{ github.ref }}
+  # The calling workflow's name keeps a push from cancelling the checks of a release.
+  group: checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  candidate:
+    name: Pack the candidate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run check:package
+      - name: Keep the tarball that every later job installs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate
+          path: |
+            .artifacts/recstead-*.tgz
+            .artifacts/package-check.json
+          if-no-files-found: error
+          # A wildcard inside a dot folder matches nothing without this. Only the listed files are kept.
+          include-hidden-files: true
+          overwrite: true
   package:
     name: Package (${{ matrix.os }}, Node ${{ matrix.node }}, React ${{ matrix.react }})
+    needs: candidate
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -23,10 +55,10 @@ jobs:
           - { os: macos-latest, node: 24, react: 19.3.1 }
           - { os: windows-latest, node: 24, react: 19.3.1 }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -35,13 +67,50 @@ jobs:
       - name: Select React version
         run: npm install --no-save --package-lock=false react@${{ matrix.react }} react-dom@${{ matrix.react }}
       - run: npm run check
-      - name: Explore lifecycle sequences with a seed unique to this run
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate
+          path: .artifacts/candidate
+      # The step above checked what this platform builds. This is the file that a release publishes.
+      - name: Check the candidate tarball on this platform
+        run: npm run check:package -- --tarball="$(ls .artifacts/candidate/recstead-*.tgz)"
+        shell: bash
+      - name: Explore lifecycle sequences with seeds unique to this job and attempt
         run: node --test tests/model.test.mjs
         env:
-          RECSTEAD_MODEL_SEED: ${{ github.run_id }}
+          # Attempt and job come first: a run uses 5000 consecutive seeds, which must not overlap.
+          RECSTEAD_MODEL_SEED: ${{ github.run_attempt }}${{ strategy.job-index }}${{ github.run_id }}
           RECSTEAD_MODEL_RUNS: 5000
+  node-floor:
+    name: Oldest supported Node.js
+    needs: candidate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # The lowest version that package.json allows in engines.node.
+          node-version: 22.12.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate
+          path: .artifacts
+      - name: Load the tarball with import and require
+        run: |
+          test "$(node -p 'process.version')" = v22.12.0
+          consumer="$(mktemp -d)"
+          cp tests/fixtures/core/check.mjs "$consumer/"
+          tarball="$(realpath .artifacts/recstead-*.tgz)"
+          cd "$consumer"
+          echo '{ "private": true, "type": "module" }' > package.json
+          npm install --ignore-scripts --omit=optional --no-audit --no-fund "$tarball"
+          node check.mjs
   browsers:
     name: Browsers (${{ matrix.os }})
+    needs: candidate
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -50,20 +119,24 @@ jobs:
           # Linux WebKit has no MediaRecorder; it runs the unsupported-environment workflow there.
           - { os: ubuntu-latest, engines: 'chromium,firefox,webkit', install: 'chromium firefox webkit', projects: '', consumers: true }
           # WebKit records natively on macOS only. Firefox is tested on Linux, not on macOS.
-          - { os: macos-latest, engines: 'chromium,webkit', install: 'chromium webkit', projects: '-- --project=chromium --project=webkit', consumers: false }
+          - { os: macos-latest, engines: 'chromium,webkit', install: 'chromium webkit', projects: '--project=chromium --project=webkit', consumers: false }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate
+          path: .artifacts
       - name: Install browser engines
         run: npx playwright install --with-deps ${{ matrix.install }}
       - name: Exercise installed-package workflows in each engine
-        run: npm run test:browser ${{ matrix.projects }}
+        run: npm run test:browser -- --tarball="$(ls .artifacts/recstead-*.tgz)" ${{ matrix.projects }}
         env:
           RECSTEAD_REQUIRE_ENGINES: ${{ matrix.engines }}
       - name: Check TypeScript and Next.js consumers
@@ -71,7 +144,7 @@ jobs:
         run: npm run check:consumers
       - name: Keep the evidence records
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: evidence-${{ matrix.os }}
           # A failed workflow leaves its trace, screenshot and page snapshot in browser-results.
@@ -80,3 +153,43 @@ jobs:
             .artifacts/consumer-check.json
             .artifacts/browser-results/
           if-no-files-found: warn
+          overwrite: true
+  evidence:
+    name: Bind the evidence to the tarball
+    needs: [package, node-floor, browsers]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate
+          path: .artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: evidence-macos-latest
+          path: .artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: evidence-ubuntu-latest
+          path: .artifacts/container
+      - name: Require passing evidence from every engine for this tarball
+        run: |
+          mv .artifacts/container/consumer-check.json .artifacts/
+          node scripts/prepare-release.mjs
+      - name: Keep the release candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-candidate
+          path: |
+            .artifacts/recstead-*.tgz
+            .artifacts/release-candidate.json
+          if-no-files-found: error
+          # A wildcard inside a dot folder matches nothing without this. Only the listed files are kept.
+          include-hidden-files: true
+          overwrite: true

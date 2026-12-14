@@ -6,12 +6,14 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
+import { codeBlocks } from './lib/docs.mjs';
 import { runNpm } from './lib/npm.mjs';
 
 // Install the packed tarball into independent consumers:
 //   1. a type-only project compiled by the oldest and newest supported TypeScript;
 //   2. a Next.js application: production build, server render, hydration,
 //      a recording through the hooks, and cleanup when the route changes.
+//      It also builds the README's React example as written, and records with it.
 const TYPESCRIPT = { floor: '5.0.4', latest: '7.0.2' };
 const NEXT = { next: '16.4.6', react: '19.3.1', 'react-dom': '19.3.1', typescript: '7.0.2',
   '@types/react': '19.3.0', '@types/react-dom': '19.3.0', '@types/node': '26.6.6' };
@@ -57,6 +59,9 @@ try {
   // 2. Next.js production application.
   const app = join(temp, 'next');
   await cp('tests/fixtures/next', app, { recursive: true });
+  const example = codeBlocks((await readFile('README.md', 'utf8')).replaceAll('\r\n', '\n')).find(({ language }) => language === 'tsx');
+  assert(example, 'The README has no React example.');
+  await writeFile(join(app, 'app/readme/voice-recorder.tsx'), example.code);
   runNpm([...install, tarball, ...Object.entries(NEXT).map(([name, version]) => `${name}@${version}`)], { cwd: app, stdio: 'pipe' });
   const next = join(app, 'node_modules/next/dist/bin/next');
   const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production' };
@@ -109,8 +114,11 @@ try {
     await page.waitForTimeout(300);
     await page.getByRole('button', { name: 'Stop' }).click();
     await status.filter({ hasText: 'Status: ready' }).waitFor();
-    // The URL must still be usable: a revoked one keeps its text but can no longer be read or decoded.
-    const seconds = await page.getByLabel('Recording').evaluate(async element => {
+    await assertPlayable(page.getByLabel('Recording'));
+  };
+  /** The URL must still be usable: a revoked one keeps its text but can no longer be read or decoded. */
+  const assertPlayable = async (/** @type {import('@playwright/test').Locator} */ player) => {
+    const seconds = await player.evaluate(async element => {
       const context = new AudioContext();
       try { return (await context.decodeAudioData(await (await fetch(/** @type {HTMLAudioElement} */ (element).src)).arrayBuffer())).duration; }
       finally { await context.close(); }
@@ -132,12 +140,21 @@ try {
   await status.filter({ hasText: 'Status: idle' }).waitFor();
   await recordAndStop();
   assert.deepEqual(await captured(), ['ended', 'ended', 'ended'], 'Three recordings in one document, each with its microphone released.');
+  // The README's example, which is what most people copy: the one button records, then stops.
+  await page.goto(`${origin}/readme`);
+  await page.getByRole('button', { name: 'Record' }).click();
+  await page.getByRole('button', { name: 'Stop' }).waitFor();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await page.getByRole('button', { name: 'Record' }).waitFor();
+  await assertPlayable(page.locator('audio'));
+  assert.deepEqual(await captured(), ['ended'], 'The README example must release the microphone.');
   assert.deepEqual(problems, [], 'Hydration and runtime must not report errors.');
 
   record = { checkedAt: new Date().toISOString(), version: manifest.version,
     tarballSha256, node: process.version, platform: process.platform, typeChecks,
     next: { versions: NEXT, browser: `chromium ${browser.version()}`, productionBuild: true, serverRendered: true, hydrationErrors: 0,
-      recordedThroughHooks: true, routeChangeReleasedCapture: true } };
+      recordedThroughHooks: true, routeChangeReleasedCapture: true, readmeExampleRecorded: true } };
 } finally {
   // Every step runs even if an earlier one fails, and the server has exited before its files are removed.
   await browser?.close().catch(() => {});
@@ -152,7 +169,7 @@ try {
 // The record is written last: a run that fails anywhere, including in its cleanup, leaves none.
 assert(record);
 await writeFile('.artifacts/consumer-check.json', JSON.stringify(record, null, 2) + '\n');
-console.log(`Next.js ${NEXT.next}: production build, server render, hydration, recording and route cleanup passed.`);
+console.log(`Next.js ${NEXT.next}: production build, server render, hydration, recording, route cleanup and the README example passed.`);
 
 /** @returns {Promise<number>} */
 function freePort() {
