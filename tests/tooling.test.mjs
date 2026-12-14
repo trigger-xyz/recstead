@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { packedPackage } from '../scripts/lib/npm.mjs';
 
 const privacyScript = resolve('scripts/check-privacy.mjs');
 const releaseScript = resolve('scripts/prepare-release.mjs');
@@ -173,4 +174,13 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   prepared();
   await writeFile(join(cwd, '.artifacts', filename), 'Changed after validation');
   refused(/tarball changed after its consumer checks/);
+});
+
+test('the packed package is read from both npm output formats', () => {
+  const entry = { name: 'recstead', filename: 'recstead.tgz' };
+  assert.deepEqual(packedPackage(JSON.stringify([entry])), entry);
+  assert.deepEqual(packedPackage(JSON.stringify({ recstead: entry })), entry);
+  for (const output of ['[]', '{}', 'null', '[null]', JSON.stringify([entry, entry]), JSON.stringify({ recstead: entry, other: entry })]) {
+    assert.throws(() => packedPackage(output), /npm pack did not describe/);
+  }
 });

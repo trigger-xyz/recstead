@@ -20,13 +20,15 @@ Cancellation returns to idle and discards output. Disposal is terminal. A stop d
 
 Acquisition has its own pending-request guard. Browser microphone requests cannot be aborted through a standard signal. Cancelling invalidates the session immediately, then a continuation releases any stream granted later. Until that request settles, the controller rejects another acquisition attempt.
 
-Native recorder listeners are attached before starting capture. Stop retains the data and completion listeners until finalization succeeds or reaches its deadline. Output is complete only after the final data is collected and the native stop event arrives.
+Native recorder listeners are attached before starting capture. Stop retains the data and completion listeners until the native stop event arrives or the deadline passes. Output is complete only after the final data is collected and that event arrives.
+
+Finalization starts by releasing the microphone, the native recorder and every listener. Only then is the output prepared. For a WebM recording that means reading the Blob back, which is asynchronous, so the session keeps one timer: if the read fails or does not finish in time, the recording is published exactly as the browser delivered it. Cancelling or disposing during the read discards the output, and a read that finishes later has no effect.
 
 ## Ownership
 
 | Resource | Owner and release |
 | --- | --- |
-| Acquired stream and tracks | Controller. Released after completion, startup failure, cancellation or disposal |
+| Acquired stream and tracks | Controller. Released when the native recorder finishes, and after startup failure, cancellation or disposal |
 | Recorder listeners and timers | Session. Removed when the session ends |
 | Chunk references | Session until assembly or cancellation |
 | Result retained by the controller | Cleared on a new recording, cancel, reset or disposal |
@@ -42,6 +44,8 @@ The library never performs an upload. Cancelling a recorder cannot cancel a requ
 The chunk collector preserves arrival order and rejects an entire chunk when admitting it would exceed the byte limit. Failure output is a contiguous prefix marked partial. Native errors, empty output and finalization timeouts cannot silently become complete results.
 
 The first fatal failure remains primary. Later observations can supply context but do not replace that cause. Native MIME evidence determines the Blob label; changing a label cannot convert audio. The package provides no encoder or transcoder.
+
+The only bytes Recstead ever adds are a missing WebM duration. A recorder that delivers timed chunks cannot return to the header to write it, and Recstead needs timed chunks to enforce the byte limit while recording. The duration comes from the last packet's own timestamp and length, not from a clock. The whole file has to match the one layout that needs the field: a single Opus track, streamed clusters, no index whose offsets would move, and no unrecognized element up to the last byte. Anything else is left alone.
 
 Snapshots are immutable and cached. State transitions trigger subscription updates; audio chunks and elapsed-time ticks do not cause repeated React updates. Observer callbacks run after the controller has established its internal state and resource invariants.
 

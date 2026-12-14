@@ -799,3 +799,15 @@ test('unexpected acquisition error names cannot resolve to inherited object prop
     await assert.rejects(recorder.stop(), candidate => candidate === error);
   }
 });
+
+test('the failure guard accepts a complete failure from any copy of the package and nothing less', () => {
+  // Structural: a second bundled copy has its own classes, and a failure may have crossed a frame.
+  const complete = { name: 'RecorderFailure', message: 'x', code: 'BUSY', phase: 'command' };
+  assert.equal(isRecorderFailure(complete), true);
+  for (const phase of ['capability', 'acquire', 'initialize', 'record', 'finalize']) assert.equal(isRecorderFailure({ ...complete, phase }), true);
+  for (const change of [{ phase: undefined }, { phase: 'upload' }, { phase: 'toString' }, { phase: 1 }, { code: 'SOURCE_CHANGED' },
+    { code: 'toString' }, { code: undefined }, { message: undefined }, { name: 'Error' }]) {
+    assert.equal(isRecorderFailure({ ...complete, ...change }), false, JSON.stringify(change));
+  }
+  for (const value of [null, undefined, 'RecorderFailure', new Error('x')]) assert.equal(isRecorderFailure(value), false);
+});

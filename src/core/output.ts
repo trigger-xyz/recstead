@@ -26,3 +26,7 @@ export function informativeMime(previous: string, incoming: string): string {
   if (!previous) return incoming;
   return parse(previous).codecs === null && parse(incoming).codecs !== null ? incoming : previous;
 }
+
+export function isWebm(value: string): boolean {
+  return /^(?:audio|video)\/webm$/.test(parse(value).essence);
+}

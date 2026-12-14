@@ -1,12 +1,13 @@
 import { acquireFailure, failure, isRecorderFailure, nativeName } from './errors.js';
 import { resolveOptions } from './options.js';
 import type { Options } from './options.js';
-import { compatibleMime, informativeMime } from './output.js';
+import { compatibleMime, informativeMime, isWebm } from './output.js';
 import { getCapabilities, notifyObserver } from './platform.js';
 import type {
   Recorder, RecorderEvent, RecorderFailure, RecorderOptions, RecorderSnapshot,
   RecordingResult, RecordingWarning, SessionInfo, StopReason, WarningCode,
 } from './types.js';
+import { withWebmDuration } from './webm.js';
 
 type Timer = ReturnType<typeof setTimeout>;
 interface Deferred<T> {
@@ -188,7 +189,7 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
   };
   const reasonFor = (session: Session): StopReason => {
     switch (session.fatal?.code) {
-      case 'SOURCE_ENDED': case 'SOURCE_CHANGED': return 'source-ended';
+      case 'SOURCE_ENDED': return 'source-ended';
       case 'BUFFER_LIMIT': return 'byte-limit';
       case 'FINALIZATION_TIMEOUT': return 'finalization-timeout';
       case undefined: return session.reason;
@@ -201,7 +202,29 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
     session.stopping = true;
     rejectControls(session);
     endClock(session);
-    emit(eventState({ status: 'finalizing', timing: timing(session) }));
+    const chunks = session.chunks;
+    session.chunks = [];
+    // The recorder has finished, or ran out of time. Return the microphone before preparing the output.
+    cleanup(session, true);
+    emit(eventState({ status: 'finalizing', trackMuted: false, timing: timing(session) }));
+    if (!live(session)) return;
+    if (session.bytes === 0) primary(session, failure('EMPTY_OUTPUT', 'finalize', { sessionId: session.id }));
+    let blob: Blob | null = null;
+    if (session.bytes > 0) {
+      try { blob = new Blob(chunks, { type: session.chunkMime || session.recorderMime }); }
+      catch (cause) { primary(session, failure('RECORDING_FAILED', 'finalize', { sessionId: session.id, cause })); }
+    }
+    if (!blob || session.fatal || !isWebm(blob.type)) { publish(session, blob); return; }
+    // Whatever happens to this read, the native recording is complete and is published in time.
+    const native = blob;
+    const deadline = (session.endedAt ?? now()) + session.options.finalizationTimeoutMs;
+    session.finalizationTimer = setTimeout(() => publish(session, native), Math.max(0, deadline - now()));
+    withWebmDuration(native, session.options.maxBytes, () => live(session))
+      .then(patched => publish(session, patched ?? native), () => publish(session, native));
+  };
+
+  /** End a finished session with its output. Only the first call for a live session has an effect. */
+  const publish = (session: Session, blob: Blob | null): void => {
     if (!live(session)) return;
     const extraWarnings: RecorderEvent[] = [];
     const mimeType = session.chunkMime || session.recorderMime;
@@ -210,25 +233,18 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
     if (session.chunkMime && session.recorderMime && !compatibleMime(session.chunkMime, session.recorderMime)) {
       extraWarnings.push(Object.freeze({ type: 'warning', warning: addWarning(session, 'mime-disagreement', false) }));
     }
-    if (session.bytes === 0) primary(session, failure('EMPTY_OUTPUT', 'finalize', { sessionId: session.id }));
-    let result: RecordingResult | null = null;
-    if (session.bytes > 0) {
-      try {
-        const blob = new Blob(session.chunks, { type: mimeType });
-        result = Object.freeze({
-          sessionId: session.id, blob, bytes: blob.size, receivedBytes: session.receivedBytes,
-          mimeType, mimeSource, recorderMimeType: session.recorderMime,
-          completion: session.fatal ? 'partial' : 'complete', reason: reasonFor(session),
-          activeMs: session.activeMs,
-          wallMs: session.startedAt === null ? 0 : Math.max(0, (session.endedAt ?? session.startedAt) - session.startedAt),
-          warnings: Object.freeze([...session.warnings.values()]),
-        });
-      } catch (cause) { primary(session, failure('RECORDING_FAILED', 'finalize', { sessionId: session.id, cause })); }
-    }
+    const result: RecordingResult | null = blob && Object.freeze({
+      sessionId: session.id, blob, bytes: blob.size, receivedBytes: session.receivedBytes,
+      mimeType, mimeSource, recorderMimeType: session.recorderMime,
+      completion: session.fatal ? 'partial' : 'complete', reason: reasonFor(session),
+      activeMs: session.activeMs,
+      wallMs: session.startedAt === null ? 0 : Math.max(0, (session.endedAt ?? session.startedAt) - session.startedAt),
+      warnings: Object.freeze([...session.warnings.values()]),
+    });
     const error = session.fatal && (result ? failure(session.fatal.code, session.fatal.phase, {
       sessionId: session.id, ...(session.fatal.cause === undefined ? {} : { cause: session.fatal.cause }), partial: result,
     }) : session.fatal);
-    cleanup(session, true);
+    clearTimer(session, 'finalizationTimer');
     current = null;
     const state = eventState({ status: error ? 'failed' : 'ready', result, error,
       trackMuted: false, timing: timing(session) });

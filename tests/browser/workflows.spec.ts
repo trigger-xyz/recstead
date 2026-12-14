@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Download, type Page, type Route } from '@playwright/test';
-import { observeCapture, record, captureFor, assertReleased, assertLateGrantReleased, audioDigest, decodedSeconds, lacksNativeRecorder, resourceCounts,
-  usesGeneratedSource, webAudioStarts, type AudioDigest } from './capture.js';
+import { observeCapture, record, captureFor, assertReleased, assertLateGrantReleased, audioDigest, decodedSeconds, lacksNativeRecorder, nativeDigest, playback,
+  resourceCounts, usesGeneratedSource, webAudioStarts, type AudioDigest, type Playback } from './capture.js';
 
 const pageErrors = new WeakMap<Page, string[]>();
 const UNSUPPORTED = 'an engine without MediaRecorder reports an unsupported environment and never requests capture';
@@ -122,6 +122,47 @@ test('sent message playback seeks forward and backward through the local HTTP en
   });
   await expect.poll(currentTime).toBeGreaterThan(0.5);
   await assertReleased(page);
+});
+
+test('a finished recording shows its real length, seeks near its end and plays to it', async ({ page }, info) => {
+  test.skip(process.env.RECSTEAD_TEST_PUBLISHED === '1' && process.env.RECSTEAD_TEST_VERSION === '1.0.0-beta.0',
+    'Published 1.0.0-beta.0 reports an infinite duration in Chromium; the next release fixes it.');
+  test.setTimeout(120_000);
+  const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
+  const measured: (Playback & { case: string; decodedSeconds: number; addedBytes: number })[] = [];
+  await page.goto('/vanilla/');
+  for (const [name, parts] of [['paused', [1300, 1300]], ['long', [31_000]]] as const) {
+    await button(/^Record( again)?$/).click();
+    for (const [index, ms] of parts.entries()) {
+      if (index > 0) {
+        await button('Pause').click();
+        await page.waitForTimeout(700); // Time that must not appear in the recording.
+        await button('Resume').click();
+      }
+      await expect(button('Pause')).toBeVisible();
+      await captureFor(page, ms);
+    }
+    await button('Stop').click();
+    await expect(page.getByLabel('Note draft')).toBeVisible();
+    const seen = await playback(page, 'Note draft');
+    const player = await audioDigest(page, 'Note draft');
+    const native = await nativeDigest(page);
+    const decoded = await decodedSeconds(page, 'Note draft');
+    measured.push({ case: name, ...seen, decodedSeconds: decoded, addedBytes: player.bytes - native.bytes });
+    await button('Discard').click();
+    // Only a WebM header may differ from what the browser recorded, and only by the one field it lacks.
+    if (player.type === 'audio/webm') expect([0, 11, 12]).toContain(player.bytes - native.bytes);
+    else expect(player).toEqual(native);
+  }
+  await info.attach('playback', { body: JSON.stringify(measured), contentType: 'application/json' });
+  for (const { case: name, durationSeconds, seekableSeconds, seekedSeconds, ended, decodedSeconds: decoded } of measured) {
+    // The decoder counts the samples; it never reads the header's duration.
+    expect(Math.abs(durationSeconds - decoded), `${name}: shown ${durationSeconds} s, decoded ${decoded} s`).toBeLessThan(0.1);
+    expect(decoded).toBeGreaterThan(name === 'long' ? 30 : 2.2);
+    expect(Math.abs(seekableSeconds - durationSeconds)).toBeLessThan(0.1);
+    expect(Math.abs(seekedSeconds - (durationSeconds - 0.5))).toBeLessThan(0.1);
+    expect(ended, `${name}: the player reports the end`).toBe(true);
+  }
 });
 
 test('a lost response retries the same bytes and identifier without another microphone request', async ({ page, request }) => {

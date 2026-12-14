@@ -4,6 +4,7 @@ import React, { act, StrictMode, Suspense, useEffect } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { JSDOM } from 'jsdom';
+import { isRecorderFailure } from '../dist/index.js';
 import { useRecorder, useRecorderSession, useRecordingUrl } from '../dist/react.js';
 
 function installBrowser(t, { deferredPermission = false } = {}) {
@@ -186,7 +187,13 @@ test('StrictMode replays effects with a usable fresh controller and unmount rele
   await browser.unmount();
   assert.equal(browser.tracks[0].stops, 1);
   assert.equal(cleanups, 2);
-  await assert.rejects(start(), { name: 'RecorderFailure', code: 'NOT_READY' });
+  await assert.rejects(start(), error => {
+    // The hooks raise this one themselves; it must be the same kind of object as every other failure.
+    assert.equal(isRecorderFailure(error), true);
+    assert.equal(Object.isFrozen(error), true);
+    assert.deepEqual([error.code, error.phase, error.message], ['NOT_READY', 'command', 'The recorder is not mounted.']);
+    return true;
+  });
   await assert.rejects(view.stop(), { code: 'NOT_READY' });
 });
 

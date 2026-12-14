@@ -119,8 +119,8 @@ async function summarize(reportPath, names) {
   /** @typedef {{ name: string; body?: string }} Attachment */
   /** @typedef {{ projectName: string; status: string; results: { attachments?: Attachment[] }[] }} ReportedTest */
   /** @typedef {{ specs?: { title: string; tests: ReportedTest[] }[]; suites?: Suite[] }} Suite */
-  /** @type {Record<string, { version: string | null; nativeRecorder: boolean | null; source: string | null; mimeType: string | null; resources: unknown; passed: number; failed: number; skipped: string[] }>} */
-  const engines = Object.fromEntries(names.map(name => [name, { version: null, nativeRecorder: null, source: null, mimeType: null, resources: null, passed: 0, failed: 0, skipped: [] }]));
+  /** @type {Record<string, { version: string | null; nativeRecorder: boolean | null; source: string | null; mimeType: string | null; resources: unknown; playback: unknown; passed: number; failed: number; skipped: string[] }>} */
+  const engines = Object.fromEntries(names.map(name => [name, { version: null, nativeRecorder: null, source: null, mimeType: null, resources: null, playback: null, passed: 0, failed: 0, skipped: [] }]));
   /** @type {{ suites?: Suite[] }} */
   const report = JSON.parse(await readFile(reportPath, 'utf8'));
   /** @param {Suite} suite */
@@ -134,6 +134,7 @@ async function summarize(reportPath, names) {
         else engine.failed++;
         for (const attachment of result.results.flatMap(entry => entry.attachments ?? [])) {
           if (attachment.name === 'resources' && attachment.body) engine.resources = JSON.parse(Buffer.from(attachment.body, 'base64').toString('utf8'));
+          if (attachment.name === 'playback' && attachment.body) engine.playback = JSON.parse(Buffer.from(attachment.body, 'base64').toString('utf8'));
           if (attachment.name !== 'engine' || !attachment.body) continue;
           /** @type {{ browser?: string; nativeRecorder?: boolean; source?: string; mimeType?: string }} */
           const identity = JSON.parse(Buffer.from(attachment.body, 'base64').toString('utf8'));

@@ -34,7 +34,7 @@ const recorder = createRecorder({
 | `maxBytes` | `16 * 1024 * 1024` | Maximum retained Blob payload |
 | `maxActiveMs` | `300_000` | Recording-time limit excluding observed pauses |
 | `initializationTimeoutMs` | `10_000` | Deadline after acquisition for native initialization and pause/resume transitions |
-| `finalizationTimeoutMs` | `10_000` | Deadline for native completion after stop or failure |
+| `finalizationTimeoutMs` | `10_000` | Deadline after stop or failure for native completion and for preparing the output |
 
 Limits must be positive safe integers. `audioBitsPerSecond` must also be no greater than 4,294,967,295, the native unsigned-long maximum. Timeouts must be between 1,000 and 120,000 milliseconds. These deadlines need the browser event loop to run; they are not guarantees during suspension.
 
@@ -102,7 +102,7 @@ removeEventListener();
 | `recording` | The native recorder confirmed that it started or resumed |
 | `paused` | The native recorder confirmed a pause |
 | `stopping` | The recording is ending, by command, limit, source end or failure. Final data is still arriving. Bounded by `finalizationTimeoutMs` |
-| `finalizing` | The native recorder has stopped, or its deadline passed, and the output is being assembled. `ready` or `failed` follows at once |
+| `finalizing` | The native recorder has stopped, or its deadline passed. The microphone is released and the output is being prepared, within the same `finalizationTimeoutMs`. `ready` or `failed` follows |
 | `ready` | `result` holds a complete recording |
 | `failed` | `error` holds the failure. `result` holds the partial output, if any audio was kept |
 | `disposed` | Terminal. Every command except `dispose()` rejects |
@@ -121,7 +121,7 @@ A successful result includes:
 | --- | --- |
 | `sessionId` | Controller-local recording identifier |
 | `blob`, `bytes` | Assembled output and its size |
-| `receivedBytes` | Bytes observed, including rejected overflow data |
+| `receivedBytes` | Bytes the native recorder delivered, including rejected overflow data |
 | `mimeType`, `mimeSource` | Output MIME evidence from chunks, the recorder, or neither |
 | `recorderMimeType` | Cached native recorder MIME type |
 | `completion` | `complete` or `partial` |
@@ -147,6 +147,8 @@ A successful result includes:
 | `mime-disagreement` | The chunks and the recorder reported incompatible MIME types. The result uses the chunk type |
 
 A result keeps one warning per code, the most recent. `atActiveMs` is the recording time at which it was observed.
+
+Chromium leaves the duration out of a WebM recording that it delivers in chunks, so a player reports an infinite length. Recstead reads the duration from the encoded audio and adds that one field to the header, which makes `bytes` 11 or 12 larger than `receivedBytes`. The audio is not changed or re-encoded. This applies to complete WebM/Opus recordings that lack the field. Every other recording is exactly what the browser delivered, including when the field would not fit in `maxBytes`, and partial recordings are never changed.
 
 Timing measures event observations, not decoded audio duration. Results retain actual MIME evidence. Empty metadata remains unknown; Recstead does not invent a format. Conflicting chunk formats reject `MIME_MISMATCH`.
 
@@ -176,8 +178,6 @@ A failure rejects `stop()` with a `RecorderFailure`. Use `isRecorderFailure(erro
 | `ACQUISITION_PENDING` | `command` | `start()` while an earlier permission request is still unanswered |
 | `DISPOSED` | `command` | Any command after disposal, except `dispose()` |
 | `NOT_READY` | `command` | A hook action was called while its component is not mounted |
-
-`SOURCE_CHANGED` is declared in the types and is never raised by this version.
 
 The first fatal failure remains the primary error. Later cleanup or finalization failures do not turn it into success or replace its cause. Native causes are retained locally; do not serialize them into telemetry without reviewing their contents.
 

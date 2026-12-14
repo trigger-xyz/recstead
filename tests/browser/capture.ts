@@ -9,6 +9,8 @@ declare global {
       /** Every track handed to the application, kept apart from its stream. */
       tracks: MediaStreamTrack[];
       recorders: MediaRecorder[];
+      /** What each recorder delivered, in order, before the library touched it. */
+      chunks: Blob[][];
       urls: Set<string>;
       /** Seconds of audio the generated tone has rendered; null when the engine's own device is recorded. */
       audioSeconds: () => number | null;
@@ -72,9 +74,10 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
     const nativeRevoke = URL.revokeObjectURL.bind(URL);
     const NativeRecorder = window.MediaRecorder;
     const recorders: MediaRecorder[] = [];
+    const chunks: Blob[][] = [];
     let grantPending: (() => Promise<void>) | undefined;
     const state: Window['captureTest'] = {
-      mode: 'normal', requests: 0, streams: [], tracks: [], recorders, urls: new Set(),
+      mode: 'normal', requests: 0, streams: [], tracks: [], recorders, chunks, urls: new Set(),
       audioSeconds: () => tone?.currentTime ?? null,
       async grant() { if (!grantPending) throw new Error('No pending acquisition'); await grantPending(); },
       fail() { recorders.at(-1)?.dispatchEvent(new Event('error')); },
@@ -99,7 +102,12 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
       return acquire();
     };
     if (typeof NativeRecorder === 'function') window.MediaRecorder = class extends NativeRecorder {
-      constructor(stream: MediaStream, options?: MediaRecorderOptions) { super(stream, options); recorders.push(this); }
+      constructor(stream: MediaStream, options?: MediaRecorderOptions) {
+        super(stream, options); recorders.push(this);
+        const delivered: Blob[] = [];
+        chunks.push(delivered);
+        this.addEventListener('dataavailable', event => { delivered.push(event.data); });
+      }
     };
     URL.createObjectURL = object => { const url = nativeCreate(object); state.urls.add(url); return url; };
     URL.revokeObjectURL = url => { state.urls.delete(url); nativeRevoke(url); };
@@ -170,6 +178,42 @@ export async function decodedSeconds(page: Page, label: string): Promise<number>
     const context = new AudioContext();
     try { return (await context.decodeAudioData(bytes)).duration; }
     finally { await context.close(); }
+  });
+}
+
+export interface Playback { durationSeconds: number; seekableSeconds: number; seekedSeconds: number; ended: boolean }
+
+/** What a person sees in the player: its length, how far it seeks, and whether it reaches the end. */
+export async function playback(page: Page, label: string): Promise<Playback> {
+  return page.getByLabel(label, { exact: true }).evaluate(async element => {
+    if (!(element instanceof HTMLAudioElement)) throw new Error('Expected an audio player');
+    const reached = (type: string, ready: () => boolean): Promise<boolean> => new Promise(resolve => {
+      if (ready()) { resolve(true); return; }
+      const timer = setTimeout(() => resolve(false), 10_000);
+      element.addEventListener(type, () => { clearTimeout(timer); resolve(true); }, { once: true });
+    });
+    if (!await reached('loadedmetadata', () => element.readyState >= 1)) throw new Error('The player loaded no metadata');
+    const durationSeconds = element.duration;
+    const seekableSeconds = element.seekable.length ? element.seekable.end(element.seekable.length - 1) : 0;
+    // Infinity cannot be seeked to. Report it instead of failing here with a less useful error.
+    if (!Number.isFinite(durationSeconds)) return { durationSeconds: -1, seekableSeconds, seekedSeconds: -1, ended: false };
+    element.currentTime = Math.max(0, durationSeconds - 0.5);
+    await reached('seeked', () => !element.seeking);
+    const seekedSeconds = element.currentTime;
+    const ended = reached('ended', () => element.ended);
+    await element.play();
+    return { durationSeconds, seekableSeconds, seekedSeconds, ended: await ended };
+  });
+}
+
+/** Size, hash and type of the audio exactly as the latest native recorder delivered it. */
+export async function nativeDigest(page: Page): Promise<AudioDigest> {
+  return page.evaluate(async () => {
+    const hash = async (data: Uint8Array<ArrayBuffer>): Promise<string> =>
+      [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const blobs = window.captureTest.chunks.at(-1) ?? [];
+    const data = new Uint8Array(await new Blob(blobs).arrayBuffer());
+    return { bytes: data.byteLength, sha256: await hash(data), type: (blobs[0]?.type ?? '').split(';')[0].trim().toLowerCase() };
   });
 }
 

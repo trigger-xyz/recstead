@@ -19,6 +19,7 @@ import {
   type RecorderSnapshot,
   type RecordingResult,
 } from './core/index.js';
+import { createFailure, NOT_READY_MESSAGE } from './core/failure.js';
 
 export interface RecorderCallbacks {
   onEvent?: ((event: RecorderEvent) => void) | undefined;
@@ -49,13 +50,7 @@ function useCommittedEffect(effect: EffectCallback, dependencies?: DependencyLis
   commitEffect(effect, dependencies);
 }
 
-function notReady(): RecorderFailure {
-  return Object.assign(new Error('The recorder hook is not mounted.'), {
-    name: 'RecorderFailure' as const,
-    code: 'NOT_READY' as const,
-    phase: 'command' as const,
-  });
-}
+const notReady = (): RecorderFailure => createFailure(NOT_READY_MESSAGE, 'NOT_READY');
 
 function reportObserverFailure(): void {
   const error = new Error('Recstead observer callback failed');

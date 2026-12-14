@@ -68,7 +68,7 @@ type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ?
 const exactly = <_Check extends true>(): void => undefined;
 exactly<Same<RecorderStatus, 'idle' | 'acquiring' | 'initializing' | 'recording' | 'paused' | 'stopping' | 'finalizing' | 'ready' | 'failed' | 'disposed'>>();
 exactly<Same<RecorderErrorCode, 'UNSUPPORTED_ENVIRONMENT' | 'INSECURE_CONTEXT' | 'PERMISSION_DENIED' | 'DEVICE_NOT_FOUND' | 'DEVICE_UNAVAILABLE' |
-  'CONSTRAINTS_UNSATISFIED' | 'UNSUPPORTED_FORMAT' | 'INVALID_SOURCE' | 'SOURCE_ENDED' | 'SOURCE_CHANGED' | 'RECORDING_FAILED' | 'INITIALIZATION_TIMEOUT' |
+  'CONSTRAINTS_UNSATISFIED' | 'UNSUPPORTED_FORMAT' | 'INVALID_SOURCE' | 'SOURCE_ENDED' | 'RECORDING_FAILED' | 'INITIALIZATION_TIMEOUT' |
   'FINALIZATION_TIMEOUT' | 'BUFFER_LIMIT' | 'EMPTY_OUTPUT' | 'MIME_MISMATCH' | 'BUSY' | 'INVALID_STATE' | 'INVALID_OPTIONS' | 'NOT_READY' | 'CANCELLED' |
   'ACQUISITION_PENDING' | 'DISPOSED'>>();
 exactly<Same<StopReason, 'user' | 'duration-limit' | 'source-ended' | 'byte-limit' | 'recorder-error' | 'finalization-timeout'>>();
@@ -77,6 +77,7 @@ exactly<Same<RecordingResult['completion'], 'complete' | 'partial'>>();
 exactly<Same<RecordingResult['mimeSource'], 'chunk' | 'recorder' | 'unknown'>>();
 exactly<Same<RecorderFailure['phase'], 'capability' | 'acquire' | 'initialize' | 'record' | 'finalize' | 'command'>>();
 exactly<Same<Capabilities['environment'], 'browser' | 'server'>>();
+exactly<Same<Capabilities['mimeSupport'][string], boolean | null | undefined>>();
 exactly<Same<RecorderSource['kind'], 'microphone'>>();
 exactly<Same<keyof RecorderOptions, 'source' | 'mime' | 'audioBitsPerSecond' | 'maxBytes' | 'maxActiveMs' | 'initializationTimeoutMs' | 'finalizationTimeoutMs'>>();
 exactly<Same<keyof Recorder, 'start' | 'stop' | 'pause' | 'resume' | 'cancel' | 'reset' | 'dispose' | 'getSnapshot' | 'subscribe' | 'onEvent'>>();

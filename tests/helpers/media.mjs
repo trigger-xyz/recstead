@@ -36,7 +36,7 @@ export function stream(...tracks) {
   };
 }
 export function environment(t, config = {}) {
-  const requests = [], natives = [], owned = [], tracks = [], reports = [], constructions = [];
+  const requests = [], natives = [], owned = [], tracks = [], reports = [], constructions = [], reads = [];
   const timers = new Map();
   let time = 0, timerId = 0;
   const document = new ObservableTarget();
@@ -87,7 +87,14 @@ export function environment(t, config = {}) {
   };
   const previous = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  // With holdReads, a test decides when and how each Blob read by the controller completes.
+  const readBytes = Blob.prototype.arrayBuffer;
+  if (config.holdReads) Blob.prototype.arrayBuffer = function () {
+    const read = { ...pending(), blob: this, complete: async () => { read.resolve(await readBytes.call(this)); await flush(); } };
+    reads.push(read); return read.promise;
+  };
   t.after(async () => {
+    Blob.prototype.arrayBuffer = readBytes;
     for (const recorder of owned) await recorder.dispose();
     for (const [key, descriptor] of previous) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
@@ -105,7 +112,7 @@ export function environment(t, config = {}) {
     tracks.push(...input.getTracks()); requests[index].resolve(input); await flush(); return input;
   }
   return {
-    requests, natives, tracks, reports, timers, constructions, document, NativeRecorder, event, grant,
+    requests, natives, tracks, reports, timers, constructions, reads, document, NativeRecorder, event, grant,
     now: () => time,
     create(options) { const recorder = createRecorder(options); owned.push(recorder); return recorder; },
     async begin(recorder, options) {

@@ -49,7 +49,7 @@ export interface RecordingResult {
 export type RecorderErrorCode =
   | 'UNSUPPORTED_ENVIRONMENT' | 'INSECURE_CONTEXT' | 'PERMISSION_DENIED'
   | 'DEVICE_NOT_FOUND' | 'DEVICE_UNAVAILABLE' | 'CONSTRAINTS_UNSATISFIED'
-  | 'UNSUPPORTED_FORMAT' | 'INVALID_SOURCE' | 'SOURCE_ENDED' | 'SOURCE_CHANGED'
+  | 'UNSUPPORTED_FORMAT' | 'INVALID_SOURCE' | 'SOURCE_ENDED'
   | 'RECORDING_FAILED' | 'INITIALIZATION_TIMEOUT' | 'FINALIZATION_TIMEOUT'
   | 'BUFFER_LIMIT' | 'EMPTY_OUTPUT' | 'MIME_MISMATCH'
   | 'BUSY' | 'INVALID_STATE' | 'INVALID_OPTIONS' | 'NOT_READY'
@@ -98,5 +98,6 @@ export interface Capabilities {
   readonly secureContext: boolean | null;
   readonly mediaRecorder: boolean;
   readonly microphone: boolean;
-  readonly mimeSupport: Readonly<Record<string, boolean | null>>;
+  /** One entry for each type passed to `getCapabilities()`; any other type reads `undefined`. */
+  readonly mimeSupport: Readonly<Record<string, boolean | null | undefined>>;
 }

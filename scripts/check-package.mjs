@@ -5,16 +5,13 @@ import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { build } from 'vite';
 import { createHash } from 'node:crypto';
-import { runNpm } from './lib/npm.mjs';
+import { packedPackage, runNpm } from './lib/npm.mjs';
 const root = process.cwd();
 await mkdir('.artifacts', { recursive: true });
 // A failed run must not leave an earlier passing record behind.
 await rm('.artifacts/package-check.json', { force: true });
-/** @type {unknown} */
-const response = JSON.parse(runNpm(['pack', '--json', '--ignore-scripts', '--pack-destination', '.artifacts']));
-assert(Array.isArray(response) && response.length === 1);
-/** @type {{ name: string; version: string; filename: string; integrity: string; files: { path: string }[] }} */
-const packed = response[0];
+const packed = /** @type {{ name: string; version: string; filename: string; integrity: string; files: { path: string }[] }} */ (
+  packedPackage(runNpm(['pack', '--json', '--ignore-scripts', '--pack-destination', '.artifacts'])));
 assert.equal(packed.name, 'recstead');
 assert.equal(typeof packed.version, 'string');
 assert.equal(packed.filename, `${packed.name}-${packed.version}.tgz`);

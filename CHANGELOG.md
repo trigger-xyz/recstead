@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+Core:
+
+- Recordings made in Chromium show their real duration. Before, a player reported an infinite length, because Chromium leaves the duration out of WebM that it delivers in chunks. Recstead now adds the missing header field to complete WebM/Opus recordings, so `bytes` can be 11 or 12 larger than `receivedBytes`. The audio is not re-encoded, and Firefox and WebKit recordings are unchanged.
+- The microphone is released as soon as the native recorder finishes, before the output is prepared. `finalizing` can now last for a moment instead of being passed through at once.
+- `isRecorderFailure` requires a valid `phase`, which its type always promised.
+- Breaking for types: `SOURCE_CHANGED` is removed from `RecorderErrorCode`. No version ever raised it.
+- Breaking for types: `Capabilities.mimeSupport` values include `undefined`, which a type that was not requested always read as.
+
+React:
+
+- `NOT_READY` is the same frozen failure as every other, with the message `The recorder is not mounted.`
+
+Checks:
+
+- A player check in every engine: duration against the decoded audio, seeking near the end and playing to it, for a paused recording and one longer than 30 seconds.
+- The lifecycle model covers reading the output back, including reads that fail, never finish, or finish after the session was discarded.
+
 Documentation:
 
 - The API reference defines every status, stop reason, warning code and error code with its phase, including `INVALID_SOURCE` and `NOT_READY`.

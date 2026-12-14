@@ -14,13 +14,16 @@ const RUNS = Number(process.env.RECSTEAD_MODEL_RUNS ?? 400);
 assert(Number.isSafeInteger(BASE_SEED) && BASE_SEED >= 0, 'RECSTEAD_MODEL_SEED must be a non-negative integer.');
 assert(Number.isSafeInteger(RUNS) && RUNS > 0, 'RECSTEAD_MODEL_RUNS must be a positive integer.');
 const STEPS = 60;
-const ACTIVE = ['initializing', 'recording', 'paused', 'stopping', 'finalizing'];
+// While capturing, the session owns a track, a recorder and their listeners. Finalizing owns only its output and a deadline.
+const CAPTURING = ['initializing', 'recording', 'paused', 'stopping'];
+const ACTIVE = [...CAPTURING, 'finalizing'];
 const STATUSES = ['idle', 'acquiring', ...ACTIVE, 'ready', 'failed', 'disposed'];
 const DEFAULTS = { maxBytes: 16 * 1024 * 1024, maxActiveMs: 300_000 };
 const WEIGHTS = Object.entries({
   start: 10, startWithOptions: 3, stop: 8, pause: 5, resume: 5, cancel: 4, reset: 3, dispose: 0.3,
   grant: 12, deny: 3, nativeStart: 12, data: 12, nativeStop: 8, nativePause: 5, nativeResume: 5, nativeError: 2,
   nativeInactive: 1.5, trackEnded: 2, mute: 2, unmute: 2, hide: 1, show: 1, advance: 6, staleEvent: 4, reenter: 3,
+  read: 8, readError: 1,
 });
 const TOTAL_WEIGHT = WEIGHTS.reduce((sum, [, weight]) => sum + weight, 0);
 const START_OPTIONS = [{}, { maxBytes: 32 }, { maxActiveMs: 2000 }, { mime: { candidates: ['audio/webm'], fallback: 'error' } },
@@ -79,7 +82,7 @@ async function execute(env, actions, coverage) {
   // A failed earlier run is torn down before it returns; this baseline covers what the environment keeps.
   env.timers.clear();
   const base = { requests: env.requests.length, natives: env.natives.length, tracks: env.tracks.length,
-    documentListeners: env.document.listenerCount };
+    reads: env.reads.length, documentListeners: env.document.listenerCount };
   env.document.visibilityState = 'visible';
   const recorder = env.create();
   /** @type {string[]} */
@@ -88,6 +91,7 @@ async function execute(env, actions, coverage) {
   /** @type {{ name: string; settled: boolean }[]} */
   const commands = [];
   const settledRequests = new Set();
+  const settledReads = new Set();
   /** Chunks each native recorder delivered while the controller listened. @type {Map<unknown, { text: string; type: string }[]>} */
   const chunks = new Map();
   /** @typedef {{ maxBytes: number; maxActiveMs: number; active: [number, number]; wall: [number, number]; expected: Set<string>; announced: Set<string> }} SessionModel */
@@ -130,7 +134,7 @@ async function execute(env, actions, coverage) {
       say(isRecorderFailure(snapshot.error), 'failed without a recorder failure');
       say(snapshot.result === null || (snapshot.result.completion === 'partial' && snapshot.error?.partial === snapshot.result), 'failed output is not marked partial');
     }
-    say(active || snapshot.trackMuted === false, 'mute state outside an active session');
+    say(CAPTURING.includes(snapshot.status) || snapshot.trackMuted === false, 'mute state outside capture');
     say(snapshot.timing.activeMs >= 0, 'negative active time');
     say(snapshot.status !== 'recording' || snapshot.timing.activeSince !== null, 'recording without a running clock');
     say(snapshot.status !== 'paused' || snapshot.timing.activeSince === null, 'paused with a running clock');
@@ -237,8 +241,9 @@ async function execute(env, actions, coverage) {
   const currentNative = () => env.natives.length > base.natives ? env.natives.at(-1) : undefined;
   const currentTrack = () => env.tracks.length > base.tracks ? env.tracks.at(-1) : undefined;
   const unsettled = () => env.requests.slice(base.requests).filter(request => !settledRequests.has(request));
+  const unread = () => env.reads.slice(base.reads).filter(read => !settledReads.has(read));
   /** The session a native or track event reaches, if the controller is still listening. */
-  const listening = () => { const snapshot = recorder.getSnapshot(); return ACTIVE.includes(snapshot.status) && snapshot.sessionId ? session(snapshot.sessionId) : null; };
+  const listening = () => { const snapshot = recorder.getSnapshot(); return CAPTURING.includes(snapshot.status) && snapshot.sessionId ? session(snapshot.sessionId) : null; };
 
   /** @param {{ kind: string; a: number; b: number }} action */
   const apply = async action => {
@@ -325,6 +330,22 @@ async function execute(env, actions, coverage) {
         if (recorder.getSnapshot() !== before) violations.push('a stale event changed the snapshot');
         break;
       }
+      case 'read': case 'readError': {
+        // The controller reads finished output back. The answer may come after that session was discarded.
+        const waiting = unread();
+        if (!waiting.length) break;
+        const read = choose(waiting, action.a);
+        settledReads.add(read);
+        const before = recorder.getSnapshot();
+        const current = before.status === 'finalizing' && read === env.reads.at(-1);
+        if (action.kind === 'read') await read.complete(); else read.reject(new Error('unreadable'));
+        await flush(); await flush();
+        count(current ? 'reads' : 'staleReads');
+        if (!current && recorder.getSnapshot() !== before) violations.push('a late read changed the snapshot');
+        // A callback may start something else once the result is out, but the session may not stay unfinished.
+        if (current && recorder.getSnapshot().status === 'finalizing') violations.push('a finished read left the session unfinished');
+        break;
+      }
       case 'reenter': reenter = choose(REENTRANT, action.a); break;
     }
     await flush(); await flush();
@@ -333,7 +354,7 @@ async function execute(env, actions, coverage) {
 
   const check = () => {
     const snapshot = recorder.getSnapshot();
-    const active = ACTIVE.includes(snapshot.status);
+    const active = CAPTURING.includes(snapshot.status);
     const tracks = env.tracks.slice(base.tracks);
     const natives = env.natives.slice(base.natives);
     const pending = unsettled();
@@ -357,7 +378,8 @@ async function execute(env, actions, coverage) {
     say(tracks.every(item => (active && item === tracks.at(-1)) || item.listenerCount === 0), 'listeners remain on a released track');
     say(!active || (owner !== undefined && owner.listenerCount > 0), 'the active recorder has no listeners');
     say(env.document.listenerCount - base.documentListeners === (active ? 1 : 0), 'document listener count');
-    say(active ? env.timers.size <= 4 : env.timers.size === 0, `${env.timers.size} timers`);
+    // A read that never completes must not hold the result back for ever, so finalizing always has its deadline.
+    say(active ? env.timers.size <= 4 : env.timers.size === (snapshot.status === 'finalizing' ? 1 : 0), `${env.timers.size} timers`);
     say(notificationsAfterDispose === 0, 'notification after disposal');
     if (snapshot.sessionId === null) return;
     const model = session(snapshot.sessionId);
@@ -378,6 +400,7 @@ async function execute(env, actions, coverage) {
     disposed = true;
     await recorder.dispose().catch(() => {});
     for (const request of unsettled()) { settledRequests.add(request); await env.grant(env.requests.indexOf(request), stream()); }
+    for (const read of unread()) { settledReads.add(read); await read.complete(); }
     await flush(); await Promise.allSettled(reading.splice(0));
   };
   const failure = async (/** @type {string} */ where) => {
@@ -399,13 +422,14 @@ async function execute(env, actions, coverage) {
   if (waiting.length) violations.push(`commands not settled by disposal: ${waiting.join(', ')}`);
   // It also returns every resource, including a stream granted afterwards.
   for (const request of unsettled()) { settledRequests.add(request); await env.grant(env.requests.indexOf(request), stream()); }
+  for (const read of unread()) { settledReads.add(read); await read.complete(); }
   await flush(); await flush();
   check();
   return violations.length ? failure('after disposal') : null;
 }
 
 test(`${RUNS} seeded lifecycle sequences keep every ownership invariant`, async t => {
-  const env = environment(t);
+  const env = environment(t, { holdReads: true });
   const coverage = emptyCoverage();
   for (let run = 0; run < RUNS; run++) {
     const seed = BASE_SEED + run;
@@ -431,13 +455,13 @@ test(`${RUNS} seeded lifecycle sequences keep every ownership invariant`, async 
   if (RUNS >= 2000 || (BASE_SEED === DEFAULT_SEED && RUNS >= 400)) {
     // `statuses` counts notifications, `settled` the state left after each step.
     for (const status of STATUSES) assert(coverage.statuses[status] > 0 || coverage.settled[status] > 0, `No sequence reached ${status}`);
-    for (const status of ['recording', 'paused', 'stopping', 'ready', 'failed']) assert(coverage.settled[status] >= 50, `Too few steps checked in ${status}`);
+    for (const status of ['recording', 'paused', 'stopping', 'finalizing', 'ready', 'failed']) assert(coverage.settled[status] >= 50, `Too few steps checked in ${status}`);
     for (const code of ['CANCELLED', 'BUSY', 'INVALID_STATE', 'ACQUISITION_PENDING', 'DISPOSED', 'PERMISSION_DENIED', 'EMPTY_OUTPUT',
       'RECORDING_FAILED', 'SOURCE_ENDED', 'BUFFER_LIMIT', 'INVALID_SOURCE', 'INVALID_OPTIONS', 'UNSUPPORTED_FORMAT', 'FINALIZATION_TIMEOUT']) {
       assert(coverage.codes[code] > 0, `No sequence produced ${code}`);
     }
     assert(coverage.results.complete > 0 && coverage.results.partial > 0, 'Sequences must produce complete and partial output');
-    for (const kind of ['stopResults', 'lateOutcomes', 'completeContent', 'partialContent', 'refusedChunk', 'timedResults', 'warnings']) {
+    for (const kind of ['stopResults', 'lateOutcomes', 'completeContent', 'partialContent', 'refusedChunk', 'timedResults', 'warnings', 'reads', 'staleReads']) {
       assert(coverage.verified[kind] >= 5, `Too few sequences exercised the ${kind} check`);
     }
   }
