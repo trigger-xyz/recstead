@@ -46,7 +46,7 @@ Update the public docs and changelog when behavior changes. Run `npm run check` 
 
 Explain the concrete failure, the changed behavior and the verification performed. Include a minimal reproduction where possible. Avoid unrelated dependency updates and generated build output in the same patch.
 
-Use generated or explicitly consented test media. Do not commit credentials, personal recordings, private logs or application data. For a potentially sensitive vulnerability, use the repository's private reporting channel if one is available. Avoid placing the sensitive reproduction in a public issue.
+Use generated or explicitly consented test media. Do not commit credentials, personal recordings, private logs or application data. Report a vulnerability privately, as the [security policy](https://github.com/trigger-xyz/recstead/security/policy) describes, not in a public issue.
 
 ## License
 

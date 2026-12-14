@@ -94,7 +94,22 @@ removeEventListener();
 
 `getSnapshot()` returns a cached immutable snapshot until state changes. It contains `status`, `sessionId`, `result`, `error`, `permissionPending`, `trackMuted` and timing information.
 
-Statuses are `idle`, `acquiring`, `initializing`, `recording`, `paused`, `stopping`, `finalizing`, `ready`, `failed` and `disposed`. `stopping` is not yet a complete result. React may batch transient state updates.
+| Status | Meaning |
+| --- | --- |
+| `idle` | No recording. The initial state, and the state after `cancel()` or `reset()` |
+| `acquiring` | The microphone has been requested and the browser has not answered |
+| `initializing` | A stream was granted and the native recorder is starting. Bounded by `initializationTimeoutMs` |
+| `recording` | The native recorder confirmed that it started or resumed |
+| `paused` | The native recorder confirmed a pause |
+| `stopping` | The recording is ending, by command, limit, source end or failure. Final data is still arriving. Bounded by `finalizationTimeoutMs` |
+| `finalizing` | The native recorder has stopped, or its deadline passed, and the output is being assembled. `ready` or `failed` follows at once |
+| `ready` | `result` holds a complete recording |
+| `failed` | `error` holds the failure. `result` holds the partial output, if any audio was kept |
+| `disposed` | Terminal. Every command except `dispose()` rejects |
+
+`stopping` is not yet a complete result. React may batch transient state updates.
+
+`timing` holds three numbers in milliseconds. `startedAt` and `activeSince` are readings of `performance.now()`, not dates. `startedAt` is when the native recorder started. `activeSince` is when the current stretch of recording began; it is `null` while paused and when no recording is running. `activeMs` is the recording time accumulated before that stretch. While `activeSince` is set, the live recording time is `activeMs + (performance.now() - activeSince)`; otherwise it is `activeMs`. `SessionInfo.startedAt` uses the same clock.
 
 Events report state changes, results, errors and warnings. Notifications are not emitted on every audio chunk or timer tick. Result and error events identify their recording session; a callback must not assume that a historical event is the latest snapshot.
 
@@ -114,11 +129,55 @@ A successful result includes:
 | `activeMs`, `wallMs` | Observed recording time and elapsed time including pauses |
 | `warnings` | Bounded interruption and MIME observations |
 
+| `reason` | The recording ended because | `completion` |
+| --- | --- | --- |
+| `user` | `stop()` was called. Also reported when the browser stops the recorder on its own without an error | `complete` |
+| `duration-limit` | `maxActiveMs` was reached | `complete` |
+| `source-ended` | The microphone track ended | `partial` |
+| `byte-limit` | A chunk would have exceeded `maxBytes` | `partial` |
+| `recorder-error` | The native recorder reported an error, did not confirm a pause or resume in time, or delivered conflicting formats | `partial` |
+| `finalization-timeout` | The native recorder did not finish within `finalizationTimeoutMs` | `partial` |
+
+| Warning | Observed |
+| --- | --- |
+| `track-muted`, `track-unmuted` | The microphone track reported a mute or an unmute |
+| `track-disabled` | The track's `enabled` flag was off, so silence was being recorded |
+| `page-hidden` | The page was hidden while the session was active |
+| `mime-unknown` | Neither the chunks nor the recorder reported a MIME type |
+| `mime-disagreement` | The chunks and the recorder reported incompatible MIME types. The result uses the chunk type |
+
+A result keeps one warning per code, the most recent. `atActiveMs` is the recording time at which it was observed.
+
 Timing measures event observations, not decoded audio duration. Results retain actual MIME evidence. Empty metadata remains unknown; Recstead does not invent a format. Conflicting chunk formats reject `MIME_MISMATCH`.
 
 A failure rejects `stop()` with a `RecorderFailure`. Use `isRecorderFailure(error)` before inspecting its `code`, `phase`, `sessionId` or optional `partial`. The same partial result appears in the snapshot for an application that wants to offer recovery. Partial output may not decode.
 
-Common codes include `PERMISSION_DENIED`, `DEVICE_NOT_FOUND`, `DEVICE_UNAVAILABLE`, `UNSUPPORTED_ENVIRONMENT`, `INSECURE_CONTEXT`, `UNSUPPORTED_FORMAT`, `EMPTY_OUTPUT`, `BUFFER_LIMIT`, `INITIALIZATION_TIMEOUT` and `FINALIZATION_TIMEOUT`. Command errors include `BUSY`, `INVALID_STATE`, `INVALID_OPTIONS`, `CANCELLED`, `ACQUISITION_PENDING` and `DISPOSED`.
+| Code | `phase` | Raised when |
+| --- | --- | --- |
+| `UNSUPPORTED_ENVIRONMENT` | `capability` | There is no browser, `getUserMedia` or `MediaRecorder` |
+| `INSECURE_CONTEXT` | `capability` | The page is not a secure context |
+| `UNSUPPORTED_FORMAT` | `capability`, `initialize` | No `mime` candidate is supported and `fallback` is `'error'`, or the native recorder refused the format |
+| `PERMISSION_DENIED` | `acquire` | The user or a browser policy refused the microphone |
+| `DEVICE_NOT_FOUND` | `acquire` | No microphone matches the request |
+| `DEVICE_UNAVAILABLE` | `acquire` | The microphone could not be opened |
+| `CONSTRAINTS_UNSATISFIED` | `acquire` | `source.constraints` cannot be met |
+| `INVALID_SOURCE` | `initialize` | The granted stream is not exactly one live audio track |
+| `INITIALIZATION_TIMEOUT` | `initialize` | The native recorder did not start within `initializationTimeoutMs` |
+| `SOURCE_ENDED` | `record` | The microphone track ended during the session |
+| `BUFFER_LIMIT` | `record` | The output would exceed `maxBytes` |
+| `MIME_MISMATCH` | `record` | Chunks arrived in incompatible formats |
+| `RECORDING_FAILED` | `acquire`, `initialize`, `record`, `finalize` | Any other native failure, including a pause or resume that was not confirmed in time |
+| `EMPTY_OUTPUT` | `finalize` | The recorder finished without audio data |
+| `FINALIZATION_TIMEOUT` | `finalize` | The native recorder did not finish within `finalizationTimeoutMs` |
+| `BUSY` | `command` | `start(options)` during a session, `start()`, `pause()` or `resume()` while stopping, or `reset()` during a session |
+| `INVALID_STATE` | `command` | `pause()` or `resume()` before a recording has started |
+| `INVALID_OPTIONS` | `command` | An option is malformed or out of range |
+| `CANCELLED` | `command` | The session a command belonged to was cancelled, stopped or disposed |
+| `ACQUISITION_PENDING` | `command` | `start()` while an earlier permission request is still unanswered |
+| `DISPOSED` | `command` | Any command after disposal, except `dispose()` |
+| `NOT_READY` | `command` | A hook action was called while its component is not mounted |
+
+`SOURCE_CHANGED` is declared in the types and is never raised by this version.
 
 The first fatal failure remains the primary error. Later cleanup or finalization failures do not turn it into success or replace its cause. Native causes are retained locally; do not serialize them into telemetry without reviewing their contents.
 
@@ -145,3 +204,29 @@ The React entry preserves its `'use client'` directive. In frameworks with serve
 ## Capabilities
 
 `getCapabilities(mimeTypes?)` reports whether the environment is a browser or server, secure-context availability, microphone and recorder APIs, and native support results for requested MIME types. This is a snapshot of capability reports, not permission approval or proof that recording will succeed.
+
+`mimeSupport` has one entry for each type you passed: `true` or `false` as the browser reports it, and `null` when there is no `MediaRecorder` to ask or the query failed. A type you did not pass has no entry.
+
+## Versioning and support
+
+From 1.0.0 Recstead follows semantic versioning. The contract is the exports, the type declarations, the defaults and the documented outcome of each command.
+
+A major version is required to:
+
+- Remove or rename an export, an import path, a command, an option, a status, or a field of a result, snapshot, event or failure.
+- Change a default limit or timeout, or when a command resolves or rejects.
+- Refuse an option value that was valid.
+- Remove a React major version from the peer range.
+
+A minor version may add an export, an optional option or a field. It may also add values to four open lists: error codes, stop reasons, warning codes and event types. Write a default branch when you switch on those. Every other list of values is closed, including the statuses and the failure phases: adding a value there needs a major version.
+
+A minor version may stop supporting a Node.js release line that has reached its end of life.
+
+A deprecated API keeps working until the next major version. Fixes are released for the latest version only.
+
+| Requirement | Declared | Checked on every release |
+| --- | --- | --- |
+| Node.js, for server rendering and `require()` | 22.12 or newer | Current 22.x, 24.x and 26.x releases |
+| React, for `recstead/react` | `^18.3.1 \|\| ^19.0.0` | 18.3.1, 19.0.0 and 19.3.1 |
+| TypeScript, for the declarations | Not declared | 5.0.4 and 7.0.2, with `Bundler` and `NodeNext` resolution |
+| Browser engines | Not declared | The engines in [testing and limits](testing.md) |

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Documentation:
+
+- The API reference defines every status, stop reason, warning code and error code with its phase, including `INVALID_SOURCE` and `NOT_READY`.
+- It states that `startedAt` and `activeSince` are `performance.now()` readings, and what `mimeSupport` holds for a type that was not requested.
+- New versioning and support section: what needs a major version, which lists may grow in a minor version, and which Node.js, React and TypeScript versions are declared and checked.
+- New [security policy](https://github.com/trigger-xyz/recstead/security/policy) for private vulnerability reports.
+
 ## 1.0.0-beta.0
 
 First candidate for the 1.0 API. The recorder commands, options, statuses and error codes are unchanged from `0.1.0-alpha.1`.

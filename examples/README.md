@@ -56,7 +56,7 @@ npm run test:browser
 npm run check:consumers
 ```
 
-`check` runs lint, strict type checks, deterministic tests, HTTP/IndexedDB tests, privacy checks and installed-tarball builds. `test:browser` builds a candidate tarball, installs it into a temporary consumer and runs both applications against that package, with no source aliases, in Chromium, Firefox and WebKit. `check:consumers` adds TypeScript and Next.js consumers. `check:all` runs all three. `test:browser:published` runs the same workflows against `recstead@0.1.0-alpha.1`, pinned by version instead of a mutable npm tag.
+`check` runs lint, strict type checks, deterministic tests, HTTP/IndexedDB tests, privacy checks and installed-tarball builds. `test:browser` builds a candidate tarball, installs it into a temporary consumer and runs both applications against that package, with no source aliases, in Chromium, Firefox and WebKit. `check:consumers` adds TypeScript and Next.js consumers. `check:all` runs all three. `test:browser:published` runs the same workflows against `recstead@1.0.0-beta.0`, pinned by version instead of a mutable npm tag.
 
 Each engine encodes with its own MediaRecorder. The tests decode the playback, exercise actual local HTTP and IndexedDB operations, and count live tracks, active recorders and object URLs after repeated sessions. Permission denial, permission delay and recorder errors are injected by the tests. No check uses a physical microphone or a mobile device; see [testing and limits](../docs/testing.md). Reports, traces and screenshots stay in ignored `.artifacts/`.
 

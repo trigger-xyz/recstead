@@ -129,6 +129,6 @@ The result reports the observed MIME type. Chromium records WebM, Firefox record
 
 ## Stability
 
-The exports, options, statuses and error codes in `1.0.0-beta.0` are the intended 1.0 contract, and a test compares them with a recorded snapshot. A further beta is published only if a defect forces a change. From 1.0.0 the package follows semantic versioning.
+The exports, options, statuses and error codes in `1.0.0-beta.0` are the intended 1.0 contract, and a test compares them with a recorded snapshot. A further beta is published only if a defect forces a change. From 1.0.0 the package follows semantic versioning; the [API reference](docs/api.md#versioning-and-support) says what counts as a breaking change.
 
 Read the [integration guide](docs/integration.md), [API reference](docs/api.md), [architecture](docs/architecture.md), [testing and limits](docs/testing.md) and [contribution guide](CONTRIBUTING.md). Recstead is released under the [MIT license](LICENSE).
