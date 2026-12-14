@@ -8,6 +8,12 @@ const CHROMIUM = Buffer.from(
   'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwH/////////FUmpZpkq17GDD0JATYCGQ2hyb21lV0GGQ2hyb21lFlSua7+uvdeBAXPF' +
   'h4Kf4ZdEFz6DgQKGhkFfT1BVU2Oik09wdXNIZWFkAQEAAIC7AAAAAADhjbWERzuAAJ+BAWJkgSAfQ7Z1Af/////////ngQCjjIEAAID7A//+//7//qOMgQA8' +
   'gPsD//7//v/+o4yBAHeA+wP//v/+//6jjIEAs4D7A//+//7//qOMgQDwgPsD//7//v/+', 'base64');
+// Firefox 159, the same call with audio/webm requested: everything before the first packet. The first cluster starts at 6 ms.
+const FIREFOX_HEAD = Buffer.from(
+  'GkXfowEAAAAAAAAfQoaBAUL3gQFC8oEEQvOBCEKChHdlYm1Ch4ECQoWBAhhTgGcB/////////xFNm3QBAAAAAAAAABVJqWYBAAAAAAAASSrXsYMPQkBEiYgA' +
+  'AAAAAAAAAE2AmFFUbXV4aW5nQXBwTGliV2ViTS0wLjAuMVdBmVFUd3JpdGluZ0FwcExpYldlYk0tMC4wLjEWVK5rAQAAAAAAAGCuAQAAAAAAAFfXgQJzxYSw' +
+  'c9wzg4ECVqqEAGMuoFa7hATEtACGhkFfT1BVU2Oik09wdXNIZWFkAQE4AUSsAAAAAAAlhoiET1BVU+EBAAAAAAAADbWIQOWIgAAAAACfgQEfQ7Z1Af//////' +
+  '///ngQY=', 'base64');
 const TYPE = 'audio/webm;codecs=opus';
 
 /** @param {number} value @param {number} [width] */
@@ -76,6 +82,25 @@ test('a recording streamed by Chromium gains its encoded duration and changes in
   restored[info + 4] -= 11;
   assert(restored.equals(CHROMIUM));
   assert.equal(at + 11, info + 5 + (bytes[info + 4] & 0x7f), 'the field is the last child of Info');
+});
+
+test('a recording streamed by Firefox has its zero duration filled in, in place', async t => {
+  const env = environment(t);
+  const native = Buffer.concat([FIREFOX_HEAD, block(0), block(20), cluster(1006, block(0), block(480))]);
+  const { bytes, duration, at } = await outcome(env, native);
+  assert.equal(duration, 1506);
+  assert.equal(bytes.length, native.length);
+  const restored = Buffer.from(bytes);
+  restored.fill(0, at + 3, at + 11);
+  assert(restored.equals(native), 'only the eight bytes of the number differ');
+  // Nothing is added, so a recording that fills maxBytes is completed too.
+  assert.equal((await outcome(env, native, { maxBytes: native.length })).duration, 1506);
+  // A duration in fewer bytes, or given twice, is a layout no engine writes.
+  const zero = element('4489', Buffer.alloc(8));
+  for (const fields of [[element('4489', Buffer.alloc(4))], [element('4489')], [zero, zero]]) {
+    assert.equal((await outcome(env, recording({ info: element('1549a966', SCALE, ...fields) }))).duration, null);
+  }
+  assert.equal((await outcome(env, recording({ info: element('1549a966', SCALE, zero) }))).duration, 40);
 });
 
 test('the duration spans clusters, chunk boundaries and reads of a long recording', async t => {

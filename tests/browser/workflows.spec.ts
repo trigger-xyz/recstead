@@ -8,6 +8,8 @@ const pageErrors = new WeakMap<Page, string[]>();
 const UNSUPPORTED = 'an engine without MediaRecorder reports an unsupported environment and never requests capture';
 /** These run in every engine build, with or without MediaRecorder. */
 const WITHOUT_CAPTURE = ['engine identity', 'responsive layouts fit a narrow viewport'];
+/** The published version from before Recstead completed the WebM header. */
+const LACKS_DURATION = process.env.RECSTEAD_TEST_PUBLISHED === '1' && process.env.RECSTEAD_TEST_VERSION === '1.0.0-beta.0';
 const EXTENSIONS: Record<string, string> = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a' };
 
 /** A finished download holds exactly the given audio, under a name that matches its format. */
@@ -125,8 +127,7 @@ test('sent message playback seeks forward and backward through the local HTTP en
 });
 
 test('a finished recording shows its real length, seeks near its end and plays to it', async ({ page }, info) => {
-  test.skip(process.env.RECSTEAD_TEST_PUBLISHED === '1' && process.env.RECSTEAD_TEST_VERSION === '1.0.0-beta.0',
-    'Published 1.0.0-beta.0 reports an infinite duration in Chromium; the next release fixes it.');
+  test.skip(LACKS_DURATION, 'Published 1.0.0-beta.0 reports an infinite duration in Chromium; the next release fixes it.');
   test.setTimeout(120_000);
   const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
   const measured: (Playback & { case: string; decodedSeconds: number; addedBytes: number })[] = [];
@@ -163,6 +164,38 @@ test('a finished recording shows its real length, seeks near its end and plays t
     expect(Math.abs(seekedSeconds - (durationSeconds - 0.5))).toBeLessThan(0.1);
     expect(ended, `${name}: the player reports the end`).toBe(true);
   }
+});
+
+test('WebM requested by the application shows its real length in every engine', async ({ page }) => {
+  test.skip(LACKS_DURATION, 'Published 1.0.0-beta.0 leaves the WebM duration as the browser wrote it.');
+  await page.goto('/vanilla/');
+  // Every engine records WebM when asked, also those that choose another format themselves.
+  await page.evaluate(async entry => {
+    const { createRecorder }: typeof import('recstead') = await import(entry);
+    const recorder = createRecorder({ mime: { candidates: ['audio/webm;codecs=opus'], fallback: 'error' } });
+    Object.assign(window, { webmRecorder: recorder });
+    await recorder.start();
+  }, '/@id/recstead');
+  await captureFor(page, 2200);
+  const result = await page.evaluate(async () => {
+    const { webmRecorder } = window as unknown as { webmRecorder: import('recstead').Recorder };
+    const result = await webmRecorder.stop();
+    if (!result) throw new Error('Nothing was recorded');
+    const player = document.createElement('audio');
+    player.setAttribute('aria-label', 'WebM recording');
+    player.src = URL.createObjectURL(result.blob);
+    document.body.append(player);
+    return { mimeType: result.mimeType, completion: result.completion };
+  });
+  expect(result.completion).toBe('complete');
+  expect(result.mimeType).toMatch(/^audio\/webm/);
+  const seen = await playback(page, 'WebM recording');
+  const decoded = await decodedSeconds(page, 'WebM recording');
+  expect(decoded).toBeGreaterThan(1.8);
+  expect(Math.abs(seen.durationSeconds - decoded), `shown ${seen.durationSeconds} s, decoded ${decoded} s`).toBeLessThan(0.1);
+  expect(Math.abs(seen.seekedSeconds - (seen.durationSeconds - 0.5))).toBeLessThan(0.1);
+  expect(seen.ended).toBe(true);
+  await assertReleased(page);
 });
 
 test('a lost response retries the same bytes and identifier without another microphone request', async ({ page, request }) => {

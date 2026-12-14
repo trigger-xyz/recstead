@@ -1,11 +1,13 @@
-// A MediaRecorder that delivers timed chunks cannot go back to write the length of the recording
-// into the header, so Chromium leaves it out and an audio player reports an infinite duration.
-// This reads the length from the encoded audio and inserts the one missing header field.
+// A MediaRecorder that streams WebM cannot go back to write the length of the recording into the
+// header. Chromium leaves the field out and Firefox leaves it at zero, so an audio player reports an
+// infinite duration. This reads the length from the encoded audio and completes that one field.
 
 const EBML = 0x1a45dfa3;
 const SEGMENT = 0x18538067;
+const SEEK_HEAD = 0x114d9b74;
 const INFO = 0x1549a966;
 const TIMESTAMP_SCALE = 0x2ad7b1;
+const DURATION = 0x4489;
 const TRACKS = 0x1654ae6b;
 const TRACK_ENTRY = 0xae;
 const CODEC_ID = 0x86;
@@ -35,7 +37,7 @@ function opusPacketMs(toc: number, count: number): number {
 /**
  * Return the recording with its duration in the header. Rejects, or resolves to null, when the
  * recording is not exactly the layout that needs it: one streamed Opus track, no index to
- * invalidate, no duration yet, and nothing unread or unrecognized up to its last byte.
+ * invalidate, no duration but zero, and nothing unread or unrecognized up to its last byte.
  */
 export async function withWebmDuration(recording: Blob, maxBytes: number, wanted: () => boolean): Promise<Blob | null> {
   let view = new DataView(new ArrayBuffer(0));
@@ -95,6 +97,7 @@ export async function withWebmDuration(recording: Blob, maxBytes: number, wanted
   position = segment.body;
 
   let info: Element | null = null;
+  let zero: number | null = null; // Where a duration of zero is stored, as the eight bytes of a number.
   let scale = 1_000_000; // Nanoseconds in one timestamp unit; this is the format's default.
   let opus = false;
   let cluster: number | null = null;
@@ -122,11 +125,16 @@ export async function withWebmDuration(recording: Blob, maxBytes: number, wanted
       durationMs = Math.max(durationMs, units * scale / 1_000_000 + opusPacketMs(byte(packet), element.end > packet + 1 ? byte(packet + 1) : 0));
     } else if (element.id === TIMESTAMP && inCluster && cluster === null && element.end - element.body <= 6) {
       cluster = unsigned(element.body, element.end);
+    } else if (element.id === SEEK_HEAD && element.end === element.body && !info) {
+      // An empty index points at nothing that could move.
     } else if (element.id === INFO && !info && !inCluster) {
       info = element;
       for (const child of await children(element)) {
-        // An existing duration is right, or is not ours to correct.
-        if (child.id === 0x4489) return null;
+        if (child.id === DURATION) {
+          // Any other duration is right, or is not ours to correct.
+          if (zero !== null || child.end - child.body !== 8 || view.getFloat64(child.body - base) !== 0) return null;
+          zero = child.body;
+        }
         if (child.id === TIMESTAMP_SCALE) scale = unsigned(child.body, child.end);
       }
     } else if (element.id === TRACKS && !opus && !inCluster) {
@@ -141,16 +149,19 @@ export async function withWebmDuration(recording: Blob, maxBytes: number, wanted
   }
   if (!info || info.end === null || durationMs <= 0 || !(scale > 0)) return null;
 
+  const duration = new DataView(new ArrayBuffer(DURATION_BYTES));
+  duration.setUint16(0, DURATION);
+  duration.setUint8(2, 0x88); // Eight bytes follow.
+  duration.setFloat64(3, durationMs * 1_000_000 / scale);
+  if (zero !== null) {
+    return new Blob([recording.slice(0, zero), duration.buffer.slice(3), recording.slice(zero + 8)], { type: recording.type });
+  }
   const size = info.end - info.body + DURATION_BYTES;
   // All bits set means "unknown size", so a width holds one value less than it seems to.
   const width = size < 2 ** (7 * info.sizeWidth) - 1 ? info.sizeWidth : info.sizeWidth + 1;
   if (width > 6 || recording.size + DURATION_BYTES + width - info.sizeWidth > maxBytes) return null;
   const sizeField = new Uint8Array(width);
   for (let index = width - 1, rest = size + 2 ** (7 * width); index >= 0; index--, rest = Math.floor(rest / 256)) sizeField[index] = rest % 256;
-  const duration = new DataView(new ArrayBuffer(DURATION_BYTES));
-  duration.setUint16(0, 0x4489);
-  duration.setUint8(2, 0x88); // Eight bytes follow.
-  duration.setFloat64(3, durationMs * 1_000_000 / scale);
   return new Blob([recording.slice(0, info.sizeAt), sizeField, recording.slice(info.body, info.end), duration,
     recording.slice(info.end)], { type: recording.type });
 }

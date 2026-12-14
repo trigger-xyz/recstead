@@ -45,7 +45,7 @@ The chunk collector preserves arrival order and rejects an entire chunk when adm
 
 The first fatal failure remains primary. Later observations can supply context but do not replace that cause. Native MIME evidence determines the Blob label; changing a label cannot convert audio. The package provides no encoder or transcoder.
 
-The only bytes Recstead ever adds are a missing WebM duration. A recorder that delivers timed chunks cannot return to the header to write it, and Recstead needs timed chunks to enforce the byte limit while recording. The duration comes from the last packet's own timestamp and length, not from a clock. The whole file has to match the one layout that needs the field: a single Opus track, streamed clusters, no index whose offsets would move, and no unrecognized element up to the last byte. Anything else is left alone.
+The only bytes Recstead ever adds or changes are those of a missing or zero WebM duration. A recorder that delivers timed chunks cannot return to the header to write it, and Recstead needs timed chunks to enforce the byte limit while recording. The duration comes from the last packet's own timestamp and length, not from a clock. The whole file has to match the one layout that needs the field: a single Opus track, streamed clusters, no index whose offsets would move, and no unrecognized element up to the last byte. Anything else is left alone.
 
 Snapshots are immutable and cached. State transitions trigger subscription updates; audio chunks and elapsed-time ticks do not cause repeated React updates. Observer callbacks run after the controller has established its internal state and resource invariants.
 

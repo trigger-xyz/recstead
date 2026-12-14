@@ -187,12 +187,14 @@ export interface Playback { durationSeconds: number; seekableSeconds: number; se
 export async function playback(page: Page, label: string): Promise<Playback> {
   return page.getByLabel(label, { exact: true }).evaluate(async element => {
     if (!(element instanceof HTMLAudioElement)) throw new Error('Expected an audio player');
-    const reached = (type: string, ready: () => boolean): Promise<boolean> => new Promise(resolve => {
+    const reached = (type: string, ready: () => boolean, patience = 10_000): Promise<boolean> => new Promise(resolve => {
       if (ready()) { resolve(true); return; }
-      const timer = setTimeout(() => resolve(false), 10_000);
+      const timer = setTimeout(() => resolve(false), patience);
       element.addEventListener(type, () => { clearTimeout(timer); resolve(true); }, { once: true });
     });
     if (!await reached('loadedmetadata', () => element.readyState >= 1)) throw new Error('The player loaded no metadata');
+    // WebKit measures a WebM recording itself, and reports the length just after the metadata.
+    await reached('durationchange', () => Number.isFinite(element.duration), 2_000);
     const durationSeconds = element.duration;
     const seekableSeconds = element.seekable.length ? element.seekable.end(element.seekable.length - 1) : 0;
     // Infinity cannot be seeked to. Report it instead of failing here with a less useful error.

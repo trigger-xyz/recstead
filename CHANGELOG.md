@@ -4,7 +4,7 @@
 
 Core:
 
-- Recordings made in Chromium show their real duration. Before, a player reported an infinite length, because Chromium leaves the duration out of WebM that it delivers in chunks. Recstead now adds the missing header field to complete WebM/Opus recordings, so `bytes` can be 11 or 12 larger than `receivedBytes`. The audio is not re-encoded, and Firefox and WebKit recordings are unchanged.
+- Recordings made in Chromium show their real duration. Before, a player reported an infinite length, because Chromium leaves the duration out of WebM that it delivers in chunks. Recstead now adds the missing header field to complete WebM/Opus recordings, so `bytes` can be 11 or 12 larger than `receivedBytes`. Firefox writes a length of zero when the application asks for WebM, and that is filled in too. The audio is not re-encoded, and the formats Firefox and WebKit choose themselves, Ogg and MP4, are unchanged.
 - The microphone is released as soon as the native recorder finishes, before the output is prepared. `finalizing` can now last for a moment instead of being passed through at once.
 - `isRecorderFailure` requires a valid `phase`, which its type always promised.
 - Breaking for types: `SOURCE_CHANGED` is removed from `RecorderErrorCode`. No version ever raised it.

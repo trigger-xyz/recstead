@@ -156,7 +156,7 @@ A successful result includes:
 
 A result keeps one warning per code, the most recent. `atActiveMs` is the recording time at which it was observed.
 
-Chromium leaves the duration out of a WebM recording that it delivers in chunks, so a player reports an infinite length. Recstead reads the duration from the encoded audio and adds that one field to the header, which makes `bytes` 11 or 12 larger than `receivedBytes`. The audio is not changed or re-encoded. This applies to complete WebM/Opus recordings that lack the field. Every other recording is exactly what the browser delivered, including when the field would not fit in `maxBytes`, and partial recordings are never changed.
+Chromium leaves the duration out of a WebM recording that it delivers in chunks, and Firefox writes zero when asked for WebM, so a player reports an infinite length. Recstead reads the duration from the encoded audio and completes that one header field. For Chromium this makes `bytes` 11 or 12 larger than `receivedBytes`. The audio is not changed or re-encoded. This applies to complete WebM/Opus recordings with the layout these engines write. Every other recording is exactly what the browser delivered, including when the field would not fit in `maxBytes`, and partial recordings are never changed.
 
 Timing measures event observations, not decoded audio duration. Results retain actual MIME evidence. Empty metadata remains unknown; Recstead does not invent a format. Conflicting chunk formats reject `MIME_MISMATCH`.
 

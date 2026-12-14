@@ -87,7 +87,7 @@ export const close = () => recorder.dispose();
 
 - **The microphone is released** after stop, discard, failure and unmount. That includes a permission the user grants after giving up.
 - **You get the whole file.** `stop()` waits for the last audio data. A recording that was cut short is marked `partial`, never passed off as complete.
-- **Players show the right length.** Chromium leaves the duration out of its recordings, which players show as `--:--`. Recstead adds it.
+- **Players show the right length.** Chromium leaves the duration out of the WebM it records, which players show as `--:--`. Recstead fills it in.
 - **The format is the real one.** You get the MIME type the browser recorded, not a hopeful `.mp3`.
 - **Every failure has a code**, such as `PERMISSION_DENIED`, `DEVICE_NOT_FOUND` or `INSECURE_CONTEXT`, so you can tell the user what to do.
 - **Recordings have limits.** The defaults are 16 MiB and five minutes. You can change both.

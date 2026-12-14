@@ -21,7 +21,7 @@ The WebKit build for Linux has no `MediaRecorder`. On Linux the WebKit run check
 Browser workflows, in every engine above:
 
 - Record, pause, resume and stop, then decode the result. Final-only output and output in several chunks.
-- Play a paused recording and one longer than 30 seconds from their Blob URLs. The player's duration is within 100 ms of the decoded audio, it seeks to half a second before the end, and it plays to the end. Ogg and MP4 recordings are byte for byte what the browser delivered; WebM differs at most by its duration field.
+- Play a paused recording and one longer than 30 seconds from their Blob URLs. The player's duration is within 100 ms of the decoded audio, it seeks to half a second before the end, and it plays to the end. Ogg and MP4 recordings are byte for byte what the browser delivered; WebM differs at most by its duration field. The same player check runs on WebM requested by the application, which every engine can record.
 - Send a voice message over HTTP, including a lost response, a rejected upload, a stopped request and a send still pending when its composer closes. Retries reuse the same bytes without another microphone request, and the server's copy matches the recording byte for byte.
 - Save, reload, replay, download and delete voice notes in IndexedDB, including a failed save and unavailable storage. Stored notes and downloads match the recording byte for byte.
 - Discard, close or navigate while the permission request is pending, then grant it. The late stream is released and nothing is recorded.
@@ -33,7 +33,7 @@ Two checks run in fewer engines. Forcing IndexedDB closed needs the Chromium Dev
 
 Core and hooks, in Node.js with controllable browser substitutes:
 
-- WebM duration tests on a recording made by Chromium, cut at every byte, and on constructed files: other layouts, timestamp scales, packet lengths and a ten-minute recording.
+- WebM duration tests on a recording made by Chromium, cut at every byte, on a header written by Firefox, and on constructed files: other layouts, timestamp scales, packet lengths and a ten-minute recording.
 - Deterministic tests for delayed acquisition, cancellation, native event order, limits, timeouts and MIME evidence.
 - A lifecycle model test. It runs 400 seeded random sequences of commands, permission outcomes, native events and timer advances. After every step it checks that only the active session holds a live track, listeners or timers, that every command settles with the right outcome, that an earlier session or a late permission answer cannot change the current state, that the output holds exactly the audio delivered, and that active time matches the clock. Hosted CI runs 25,000 more sequences with new seeds on every run.
 - React tests for StrictMode, Suspense, layout effects and URL ownership, on React 18.3.1, 19.0.0 and 19.3.1.
@@ -87,7 +87,7 @@ npm run test:browser:container
 
 This runs the three Linux engines in Playwright's container image against the tarball already packed on your machine. It needs Docker. Use it when an engine does not launch natively.
 
-`npm run test:browser:published` runs the same workflows against the published `1.0.0-beta.0` package, pinned by version. The player check is skipped for that version: it has the infinite WebM duration that the version after it fixes.
+`npm run test:browser:published` runs the same workflows against the published `1.0.0-beta.0` package, pinned by version. The two player checks are skipped for that version: it has the infinite WebM duration that the version after it fixes.
 
 Reports, traces and screenshots are written to `.artifacts/`, which Git ignores. Each run records the engine versions, the outcome counts and the SHA-256 of the tarball it tested.
 
