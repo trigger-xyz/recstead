@@ -144,8 +144,12 @@ export function codeBlocks(text) {
  * @param {{ root: string; project: string; version: string; baseline: string }} options
  */
 export async function checkDocs({ root, project, version, baseline }) {
-  const guides = (await readdir(join(root, 'docs'))).filter(name => name.endsWith('.md')).map(name => `docs/${name}`);
-  const files = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'examples/README.md', ...guides];
+  /** @param {string} folder */
+  const markdownIn = async folder => (await readdir(join(root, folder))).filter(name => name.endsWith('.md')).map(name => `${folder}/${name}`);
+  const siteFolders = (await readdir(join(root, 'site'), { withFileTypes: true }))
+    .filter(entry => entry.isDirectory() && !/^(?:\.|node_modules$)/.test(entry.name)).map(({ name }) => `site/${name}`);
+  const files = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'examples/README.md',
+    ...(await Promise.all(['docs', 'site', ...siteFolders].map(markdownIn))).flat()];
   /** @type {string[]} */
   const problems = [];
   const unions = publicUnions(await readText(join(project, 'node_modules/recstead/dist/core/types.d.ts')));

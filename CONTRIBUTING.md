@@ -28,7 +28,7 @@ npm run test:browser
 npm run check:consumers
 ```
 
-`test:browser` installs the candidate tarball in a temporary consumer and runs the application workflows in every engine that launches on your machine. An engine that cannot launch is reported as unavailable, not as passing. `npm run test:browser:container` runs the three Linux engines in Playwright's container image and needs Docker. `check:consumers` compiles a type-only project with the oldest and newest supported TypeScript and exercises a Next.js production build.
+`test:browser` installs the candidate tarball in a temporary consumer and runs the application workflows in every engine that launches on your machine. An engine that cannot launch is reported as unavailable, not as passing. `npm run test:browser:container` runs the three Linux engines in Playwright's container image and needs Docker. `check:consumers` compiles a type-only project with the oldest and newest supported TypeScript and exercises a Next.js production build. That build includes the README's React example and the site's transcription recipe, as written.
 
 `npm run test:browser:published` checks the same examples against the pinned `1.0.0-beta.0` package. Browser reports and generated-audio traces stay under ignored `.artifacts/`. Do not collect traces from personal recordings.
 
@@ -53,6 +53,18 @@ Update the public docs and changelog when behavior changes. `npm run check` comp
 - A version written as code, such as in an install command, must be the one in `package.json`. The first changelog section has that version too.
 
 Changes affecting native capture, codecs or cleanup also need the [browser checks](docs/testing.md) in every engine.
+
+## Documentation site
+
+The [site](https://trigger-xyz.github.io/recstead/) is built from `site/` with VitePress. Its guides include the files in `docs/`, so edit them there. `npm run site` serves it while you write.
+
+```sh
+npm run check:site
+```
+
+This builds the site, checks every internal link and tests it in each engine. The problem pages hold tables of what each engine does; the test reads the tables from the page and measures the engine. After a Playwright update, correct a page that no longer matches. Add `-- --project=chromium` to test one engine, or run `npm run test:browser:container -- --site` for the Linux engines.
+
+Every push to `main` publishes the site after these checks pass.
 
 ## Release
 

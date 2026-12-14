@@ -1,0 +1,117 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type DefaultTheme } from 'vitepress';
+
+const site = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const repository = 'https://github.com/trigger-xyz/recstead';
+const base = '/recstead/';
+const address = `https://trigger-xyz.github.io${base}`;
+const description = 'Microphone recording for React, Next.js and TypeScript: complete audio in its real format, typed errors, and the microphone released when you are done.';
+
+const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string }[] })[] = [
+  { text: 'Guide', items: [
+    { text: 'Getting started', link: '/guide/start' },
+    { text: 'Integration guide', link: '/guide/integration' },
+    { text: 'API reference', link: '/guide/api' },
+    { text: 'Testing and limits', link: '/guide/testing' },
+    { text: 'Architecture', link: '/guide/architecture' },
+  ] },
+  { text: 'Recipes', items: [
+    { text: 'Record and transcribe', link: '/recipes/transcribe' },
+  ] },
+  { text: 'Browser recording problems', items: [
+    { text: 'No duration in Chrome', link: '/problems/no-duration' },
+    { text: 'Formats and uploads', link: '/problems/recording-formats' },
+    { text: 'Microphone stays on', link: '/problems/microphone-stays-on' },
+  ] },
+];
+
+export default defineConfig({
+  lang: 'en',
+  title: 'Recstead',
+  description,
+  base,
+  cleanUrls: true,
+  sitemap: { hostname: address },
+  head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}icon.svg` }]],
+  themeConfig: {
+    nav: [
+      { text: 'Guide', link: '/guide/start', activeMatch: '^/(guide|recipes)/(?!api)' },
+      { text: 'API', link: '/guide/api' },
+      { text: 'Problems', link: '/problems/no-duration', activeMatch: '^/problems/' },
+      { text: 'Demo', link: '/demo' },
+    ],
+    sidebar,
+    outline: [2, 3],
+    search: { provider: 'local' },
+    socialLinks: [{ icon: 'npm', link: 'https://www.npmjs.com/package/recstead' }, { icon: 'github', link: repository }],
+    // This function is sent to the browser as text, so it can only read the page. transformPageData sets the address.
+    editLink: { pattern: ({ frontmatter }) => frontmatter.editAddress, text: 'Edit this page on GitHub' },
+    footer: { message: 'Released under the MIT license.' },
+  },
+  vite: {
+    // The bundler drops the package's 'use client' directive, which has no meaning on this site.
+    build: { rolldownOptions: { checks: { moduleLevelDirective: false } } },
+    resolve: { alias: [
+      { find: 'recstead/react', replacement: resolve(site, '../dist/react.js') },
+      { find: 'recstead', replacement: resolve(site, '../dist/index.js') },
+    ] },
+    server: { fs: { allow: [resolve(site, '..')] } },
+  },
+  transformPageData(page) {
+    const path = page.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '');
+    const title = page.frontmatter.layout === 'home' ? `Recstead: ${page.title}` : page.title;
+    // Guides other than the first are the Markdown files that ship with the package.
+    const source = /^guide\/(?!start)/.test(page.relativePath) ? page.relativePath.replace('guide/', 'docs/') : `site/${page.relativePath}`;
+    page.frontmatter.editAddress = `${repository}/edit/main/${source}`;
+    page.frontmatter.head ??= [];
+    page.frontmatter.head.push(
+      ['link', { rel: 'canonical', href: address + path }],
+      ['meta', { property: 'og:type', content: 'website' }],
+      ['meta', { property: 'og:site_name', content: 'Recstead' }],
+      ['meta', { property: 'og:title', content: title }],
+      ['meta', { property: 'og:description', content: page.description || description }],
+      ['meta', { property: 'og:url', content: address + path }],
+    );
+  },
+  async buildEnd({ outDir }) { await writeLlmsFiles(outDir); },
+});
+
+/** The pages as Markdown for language models: llms.txt lists them, llms-full.txt and one .md file per page hold them. */
+async function writeLlmsFiles(outDir: string): Promise<void> {
+  const index = [`# Recstead\n\n> ${description}\n`];
+  const full: string[] = [];
+  for (const { text: section, items } of sidebar) {
+    index.push(`## ${section}\n`);
+    for (const { link } of items) {
+      const source = await readFile(join(site, `${link}.md`), 'utf8');
+      const [, frontmatter = '', body = ''] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(source) ?? [];
+      const field = (name: string) => new RegExp(`^${name}: (.+)$`, 'm').exec(frontmatter)?.[1];
+      const markdown = `${(await expandIncludes(body, dirname(join(site, link)))).trim()}\n`;
+      index.push(`- [${field('title')}](${address}${link.slice(1)}.md): ${field('description')}`);
+      full.push(markdown);
+      await writeFile(join(outDir, `${link}.md`), markdown);
+    }
+    index.push('');
+  }
+  await writeFile(join(outDir, 'llms.txt'), index.join('\n'));
+  await writeFile(join(outDir, 'llms-full.txt'), full.join('\n\n'));
+}
+
+/** Resolve VitePress's include comments, with an optional region, as the site itself shows them. */
+async function expandIncludes(text: string, from: string): Promise<string> {
+  let result = '';
+  let last = 0;
+  for (const match of text.matchAll(/<!--@include: ([^#\s]+)(?:#(\w+))?\s*-->/g)) {
+    let included = await readFile(resolve(from, match[1]), 'utf8');
+    if (match[2]) {
+      const region = new RegExp(`<!-- #region ${match[2]} -->\\n([\\s\\S]*?)<!-- #endregion ${match[2]} -->`).exec(included);
+      if (!region) throw new Error(`${match[1]} has no region ${match[2]}.`);
+      included = region[1];
+    }
+    result += text.slice(last, match.index) + included.trim();
+    last = match.index + match[0].length;
+  }
+  return result + text.slice(last);
+}

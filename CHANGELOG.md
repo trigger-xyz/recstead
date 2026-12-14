@@ -30,6 +30,7 @@ Documentation:
 - The API reference defines every status, event type, stop reason, warning code, failure phase and error code, including `INVALID_SOURCE` and `NOT_READY`.
 - It states that `startedAt` and `activeSince` are `performance.now()` readings, and what `mimeSupport` holds for a type that was not requested.
 - The README starts with a working React component, which the checks build and record with as written. Contributor setup moved to the contributing guide.
+- New [documentation site](https://trigger-xyz.github.io/recstead/) with a live demo, a recipe for transcribing speech in Next.js, and pages on three common browser recording problems.
 - New versioning and support section: what needs a major version, which lists may grow in a minor version, and which Node.js, React and TypeScript versions are declared and checked.
 - New [security policy](https://github.com/trigger-xyz/recstead/security/policy) for private vulnerability reports.
 

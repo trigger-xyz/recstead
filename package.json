@@ -12,7 +12,7 @@
   "bugs": {
     "url": "https://github.com/trigger-xyz/recstead/issues"
   },
-  "homepage": "https://github.com/trigger-xyz/recstead#readme",
+  "homepage": "https://trigger-xyz.github.io/recstead/",
   "keywords": [
     "audio",
     "microphone",
@@ -86,7 +86,9 @@
     "test:browser:published": "node scripts/test-browser.mjs --published",
     "check:all": "npm run check && npm run test:browser && npm run check:consumers",
     "test:browser:container": "node scripts/test-browser-container.mjs",
-    "check:consumers": "node scripts/check-consumers.mjs"
+    "check:consumers": "node scripts/check-consumers.mjs",
+    "check:site": "node scripts/check-site.mjs",
+    "site": "npm run build && npm --prefix site run dev"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

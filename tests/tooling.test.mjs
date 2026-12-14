@@ -250,12 +250,12 @@ test('a documentation block that does not compile fails at its own line of the d
   t.after(() => rm(root, { recursive: true, force: true }));
   const project = join(root, 'project');
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-  for (const path of ['docs', 'examples', 'tests/fixtures', 'project/node_modules/recstead', 'project/node_modules/@types']) await mkdir(join(root, path), { recursive: true });
+  for (const path of ['docs', 'examples', 'site/recipes', 'site/node_modules', 'tests/fixtures', 'project/node_modules/recstead', 'project/node_modules/@types']) await mkdir(join(root, path), { recursive: true });
   await symlink(resolve('node_modules'), join(root, 'node_modules'), linkType);
   for (const name of ['@types/react', 'csstype']) await symlink(resolve('node_modules', name), join(project, 'node_modules', name), linkType);
   for (const name of ['dist', 'package.json']) await cp(name, join(project, 'node_modules/recstead', name), { recursive: true });
   for (const name of ['package-lock.json', 'CHANGELOG.md', 'docs/api.md', 'tests/fixtures/docs']) await cp(name, join(root, name), { recursive: true });
-  for (const name of ['CONTRIBUTING.md', 'SECURITY.md', 'examples/README.md']) await writeFile(join(root, name), 'Text\n');
+  for (const name of ['CONTRIBUTING.md', 'SECURITY.md', 'examples/README.md', 'site/recipes/recipe.md', 'site/node_modules/README.md']) await writeFile(join(root, name), 'Text\n');
   /** @type {{ version: string }} */
   const { version } = JSON.parse(await readFile('package.json', 'utf8'));
   // The compiler writes to the output of its process, so the check runs in one whose output can be read.
@@ -267,7 +267,8 @@ test('a documentation block that does not compile fails at its own line of the d
   };
   const good = await check('void createRecorder({ maxBytes: 1 });');
   assert.equal(good.status, 0, good.stdout + good.stderr);
-  assert.equal(JSON.parse(good.stdout).files, 5);
+  // The site's pages are checked, and its dependencies are not.
+  assert.equal(JSON.parse(good.stdout).files, 6);
   const bad = await check('void createRecorder({ maxBytes: "1" });');
   assert.notEqual(bad.status, 0);
   assert.match(bad.stdout, /^README\.md\.4\.ts\(6,23\): error TS2322/);

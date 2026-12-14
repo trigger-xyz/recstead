@@ -5,6 +5,9 @@
 
 Record a voice message, a note or speech to transcribe, and get back a complete audio file in its real format. Failures are typed, and the microphone is released when you are done.
 
+**[Try it in your browser](https://trigger-xyz.github.io/recstead/demo)** or read the [documentation](https://trigger-xyz.github.io/recstead/).
+
+<!-- #region start -->
 ```sh
 npm install recstead
 ```
@@ -82,6 +85,7 @@ export const discard = () => recorder.cancel();
 // When the page no longer needs a recorder:
 export const close = () => recorder.dispose();
 ```
+<!-- #endregion start -->
 
 ## What it takes care of
 
@@ -111,6 +115,8 @@ Every release records in Chromium, Firefox and WebKit, each with its own encoder
 
 - [Integration guide](docs/integration.md): who owns a recording, uploads, storage, navigation and failures
 - [API reference](docs/api.md): every option, command, state and error code
+- [Record and transcribe](https://trigger-xyz.github.io/recstead/recipes/transcribe): a Next.js route that turns speech into text
+- [Browser recording problems](https://trigger-xyz.github.io/recstead/problems/no-duration): recordings without a length, formats a server refuses, and a microphone that stays on
 - [Example applications](https://github.com/trigger-xyz/recstead/tree/main/examples): a voice-message composer in React, and voice notes in plain TypeScript
 - [Architecture](docs/architecture.md), [testing and limits](docs/testing.md), [changelog](CHANGELOG.md) and [contributing](CONTRIBUTING.md)
 

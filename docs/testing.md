@@ -44,7 +44,7 @@ Package consumers, from the same tarball:
 - The documentation itself: every TypeScript block compiles, every value in a public list is defined in the API reference, and every version it names is the current one.
 - A core-only project with no React and no browser globals, loaded with `import` and with `require()`.
 - A type-only project compiled by TypeScript 5.0.4 and 7.0.2, with `Bundler` and `NodeNext` module resolution.
-- A Next.js 16.4.6 application with React 19.3.1: production build, server render, hydration without errors, a recording through the hooks, and release of the microphone when the route changes. It also builds the React example from the README as written, and records with it.
+- A Next.js 16.4.6 application with React 19.3.1: production build, server render, hydration without errors, a recording through the hooks, and release of the microphone when the route changes. It also builds the React example from the README and the [transcription recipe](https://trigger-xyz.github.io/recstead/recipes/transcribe) as written, and records with both. A local stand-in answers for the transcription API.
 
 Hosted CI runs on every push to `main`, on pull requests and once a week. It packs the tarball once. The browser workflows on Linux in all three engines and on macOS in Chromium and WebKit, the package consumers, and a load on Node.js 22.12.0, the oldest supported version, all install that file. The Node.js checks run on Linux with Node.js 22, 24 and 26, and on macOS and Windows with Node.js 24. A last job accepts the run only when every engine has passed with the same tarball and skipped nothing beyond the checks named above.
 

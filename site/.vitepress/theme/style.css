@@ -1,0 +1,93 @@
+:root {
+  --vp-font-family-base: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --vp-font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --vp-c-brand-1: #245f4a;
+  --vp-c-brand-2: #1b4d3b;
+  --vp-c-brand-3: #245f4a;
+  --vp-c-brand-soft: rgba(36, 95, 74, 0.1);
+  --vp-c-bg: #fdfdfa;
+  --vp-c-bg-alt: #f3f4ee;
+  --vp-c-bg-elv: #ffffff;
+  --vp-c-bg-soft: #f3f4ee;
+  --vp-c-text-1: #182c28;
+  --vp-c-text-2: #54625d;
+  --vp-c-divider: #dce2d9;
+  --vp-home-hero-name-color: var(--vp-c-brand-1);
+  --vp-button-alt-bg: transparent;
+  --vp-button-alt-border: var(--vp-c-divider);
+  --vp-button-alt-hover-bg: transparent;
+  --vp-button-alt-hover-border: var(--vp-c-brand-1);
+  --recording: #b93a26;
+}
+.dark {
+  --vp-c-brand-1: #86d0b0;
+  --vp-c-brand-2: #a5dfc6;
+  --vp-c-brand-3: #2c7358;
+  --vp-c-brand-soft: rgba(134, 208, 176, 0.14);
+  --vp-c-bg: #111a17;
+  --vp-c-bg-alt: #0c1411;
+  --vp-c-bg-elv: #17231f;
+  --vp-c-bg-soft: #17231f;
+  --vp-c-text-1: #e6ede8;
+  --vp-c-text-2: #a3b3ac;
+  --vp-c-divider: #26352f;
+  --recording: #ff8a73;
+}
+
+/* The hero holds a working recorder where the theme expects a picture: give it the width, not the circle. */
+.VPHomeHero .image { margin: 24px auto 0 !important; order: 2 !important; }
+.VPHomeHero .main { order: 1 !important; }
+.VPHomeHero .image-container { width: 100% !important; height: auto !important; transform: none !important; display: block !important; }
+.VPHomeHero .image-bg { display: none; }
+@media (min-width: 960px) {
+  .VPHomeHero .image { margin: 0 !important; display: flex; justify-content: flex-end; }
+  .VPHomeHero .image-container { max-width: 400px; }
+}
+
+.recorder-host { width: 100%; }
+.recorder {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 236px;
+  padding: 24px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 14px;
+  background: var(--vp-c-bg-elv);
+  text-align: left;
+}
+.recorder p { margin: 0; }
+.recorder .recorder-microphone { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--vp-c-text-2); }
+.recorder-microphone::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; }
+.recorder .recorder-microphone.on { color: var(--recording); font-weight: 600; }
+.recorder-microphone.on::before { background: currentColor; }
+.recorder .recorder-clock { margin: 10px 0 18px; font: 500 52px/1.1 var(--vp-font-family-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; color: var(--vp-c-text-1); }
+.recorder-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.recorder button {
+  min-height: 44px; padding: 0 18px; border-radius: 9px; border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg); color: var(--vp-c-text-1); font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.recorder button:hover { border-color: var(--vp-c-brand-1); }
+.recorder button.primary { background: var(--vp-c-brand-3); border-color: var(--vp-c-brand-3); color: #fff; }
+.recorder button.primary:hover { background: var(--vp-c-brand-2); border-color: var(--vp-c-brand-2); }
+.dark .recorder button.primary:hover { color: #10241c; }
+.recorder button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.recorder :focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 2px; }
+.recorder .recorder-error { margin-top: 14px; color: var(--recording); font-size: 15px; }
+.recorder-result { margin-top: 18px; }
+.recorder-result audio { width: 100%; height: 44px; }
+.recorder-result dl { margin: 12px 0; font-size: 14px; }
+.recorder-result dl div { display: flex; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--vp-c-divider); }
+.recorder-result dt { width: 64px; color: var(--vp-c-text-2); }
+.recorder-result dd { margin: 0; overflow-wrap: anywhere; }
+.recorder-result dd code { font-size: 13px; }
+.recorder-result a { font-size: 15px; font-weight: 600; color: var(--vp-c-brand-1); }
+.recorder .recorder-note { margin-top: 18px; font-size: 13px; color: var(--vp-c-text-2); }
+
+/* Home: what goes wrong without a library, and the page that explains it. */
+.vp-doc .handled { margin: 8px 0 24px; padding: 0; list-style: none; }
+.vp-doc .handled li { display: grid; gap: 4px; margin: 0; padding: 16px 0; border-top: 1px solid var(--vp-c-divider); }
+.vp-doc .handled li:last-child { border-bottom: 1px solid var(--vp-c-divider); }
+.handled strong { font-size: 17px; }
+@media (min-width: 768px) {
+  .vp-doc .handled li { grid-template-columns: 4fr 8fr; gap: 32px; }
+}

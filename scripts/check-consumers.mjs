@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { codeBlocks } from './lib/docs.mjs';
 import { runNpm } from './lib/npm.mjs';
@@ -13,7 +14,8 @@ import { runNpm } from './lib/npm.mjs';
 //   1. a type-only project compiled by the oldest and newest supported TypeScript;
 //   2. a Next.js application: production build, server render, hydration,
 //      a recording through the hooks, and cleanup when the route changes.
-//      It also builds the README's React example as written, and records with it.
+//      It also builds the README's React example and the site's transcription recipe
+//      as written, records with both, and answers the recipe in place of the API.
 const TYPESCRIPT = { floor: '5.0.4', latest: '7.0.2' };
 const NEXT = { next: '16.4.6', react: '19.3.1', 'react-dom': '19.3.1', typescript: '7.0.2',
   '@types/react': '19.3.0', '@types/react-dom': '19.3.0', '@types/node': '26.6.6' };
@@ -26,6 +28,8 @@ await rm('.artifacts/consumer-check.json', { force: true });
 const temp = await realpath(await mkdtemp(join(tmpdir(), 'recstead-consumers-')));
 /** @type {import('node:child_process').ChildProcess | undefined} */
 let server;
+/** @type {import('node:http').Server | undefined} */
+let api;
 /** @type {import('@playwright/test').Browser | undefined} */
 let browser;
 /** @type {Record<string, unknown> | undefined} */
@@ -62,9 +66,36 @@ try {
   const example = codeBlocks((await readFile('README.md', 'utf8')).replaceAll('\r\n', '\n')).find(({ language }) => language === 'tsx');
   assert(example, 'The README has no React example.');
   await writeFile(join(app, 'app/readme/voice-recorder.tsx'), example.code);
+  // The recipe's blocks start with the path of the file they are.
+  const recipe = codeBlocks((await readFile('site/recipes/transcribe.md', 'utf8')).replaceAll('\r\n', '\n'))
+    .flatMap(({ code }) => { const path = /^\/\/ (app\/\S+)$/m.exec(code.split('\n')[0] ?? '')?.[1]; return path ? [{ path, code }] : []; });
+  assert.deepEqual(recipe.map(({ path }) => path), ['app/api/transcribe/route.ts', 'app/transcriber.tsx'], 'The recipe must hold its route and its component.');
+  for (const { path, code } of recipe) {
+    await mkdir(dirname(join(app, path)), { recursive: true });
+    await writeFile(join(app, path), code);
+  }
+  // A stand-in for the transcription API. It keeps each request, and fails when told to.
+  /** @type {{ url: string | undefined; authorization: string | undefined; form: FormData }[]} */
+  const transcriptions = [];
+  let apiFails = false;
+  const transcriptionApi = createHttpServer((request, response) => {
+    void (async () => {
+      /** @type {Buffer[]} */
+      const parts = [];
+      for await (const part of request) parts.push(part);
+      const form = await new Response(Buffer.concat(parts), { headers: { 'Content-Type': request.headers['content-type'] ?? '' } }).formData();
+      transcriptions.push({ url: request.url, authorization: request.headers.authorization, form });
+      response.writeHead(apiFails ? 500 : 200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(apiFails ? { error: { message: 'Stand-in failure' } } : { text: 'Words from the recording' }));
+    })();
+  });
+  api = transcriptionApi;
+  const apiPort = await freePort();
+  await new Promise(done => { transcriptionApi.listen(apiPort, '127.0.0.1', () => done(undefined)); });
   runNpm([...install, tarball, ...Object.entries(NEXT).map(([name, version]) => `${name}@${version}`)], { cwd: app, stdio: 'pipe' });
   const next = join(app, 'node_modules/next/dist/bin/next');
-  const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production' };
+  const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production',
+    OPENAI_BASE_URL: `http://127.0.0.1:${apiPort}/v1`, OPENAI_API_KEY: 'stand-in-key' };
   execFileSync(process.execPath, [next, 'build'], { cwd: app, stdio: 'inherit', env });
   // Another process can take a free port between the probe and the server binding it, so a
   // server that exits before answering is started again on another port.
@@ -151,10 +182,50 @@ try {
   assert.deepEqual(await captured(), ['ended'], 'The README example must release the microphone.');
   assert.deepEqual(problems, [], 'Hydration and runtime must not report errors.');
 
+  // The recipe: a failed transcription keeps the recording, and trying again sends the same audio.
+  apiFails = true;
+  await page.goto(`${origin}/transcribe`);
+  await page.getByRole('button', { name: 'Record' }).click();
+  await page.getByRole('button', { name: 'Stop' }).waitFor();
+  // Chromium's test device beeps once a second and is silent in between.
+  await page.waitForTimeout(1200);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await page.getByRole('button', { name: 'Try again' }).waitFor();
+  apiFails = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByText('Words from the recording').waitFor();
+  assert.deepEqual(await captured(), ['ended'], 'The recipe must ask for the microphone once and release it.');
+  assert.equal(transcriptions.length, 2);
+  /** @type {Buffer[]} */
+  const uploads = [];
+  for (const { url, authorization, form } of transcriptions) {
+    assert.equal(url, '/v1/audio/transcriptions');
+    assert.equal(authorization, 'Bearer stand-in-key');
+    assert.equal(form.get('model'), 'gpt-transcribe');
+    const file = form.get('file');
+    assert(file instanceof File, 'The recipe must send a file.');
+    assert.equal(file.name, 'recording.webm');
+    assert.equal(file.type, 'audio/webm');
+    uploads.push(Buffer.from(await file.arrayBuffer()));
+  }
+  assert(uploads[0] && uploads[0].length > 500 && uploads[1]?.equals(uploads[0]), `Both attempts must send the same recording: ${uploads.map(upload => upload.length).join(' and ')} bytes.`);
+  // The route refuses what it cannot transcribe, without calling the API.
+  /** @param {string} type @param {number} bytes */
+  const send = async (type, bytes) => (await fetch(`${origin}/api/transcribe`, { method: 'POST', headers: { 'Content-Type': type }, body: Buffer.alloc(bytes) })).status;
+  assert.equal(await send('text/plain', 10), 415);
+  assert.equal(await send('audio/webm', 0), 413);
+  assert.equal(await send('audio/webm', 4 * 1024 * 1024 + 1), 413);
+  assert.equal(transcriptions.length, 2);
+  for (const [type, name] of /** @type {const} */ ([['audio/ogg; codecs=opus', 'recording.ogg'], ['audio/mp4; codecs=mp4a.40.2', 'recording.m4a']])) {
+    assert.equal(await send(type, 10), 200);
+    const file = transcriptions.at(-1)?.form.get('file');
+    assert(file instanceof File && file.name === name, `${type} must be sent as ${name}.`);
+  }
+
   record = { checkedAt: new Date().toISOString(), version: manifest.version,
     tarballSha256, node: process.version, platform: process.platform, typeChecks,
     next: { versions: NEXT, browser: `chromium ${browser.version()}`, productionBuild: true, serverRendered: true, hydrationErrors: 0,
-      recordedThroughHooks: true, routeChangeReleasedCapture: true, readmeExampleRecorded: true } };
+      recordedThroughHooks: true, routeChangeReleasedCapture: true, readmeExampleRecorded: true, recipeTranscribed: true } };
 } finally {
   // Every step runs even if an earlier one fails, and the server has exited before its files are removed.
   await browser?.close().catch(() => {});
@@ -164,12 +235,14 @@ try {
     await Promise.race([exited, new Promise(done => setTimeout(done, 5000))]);
     if (server.exitCode === null) server.kill('SIGKILL');
   }
+  api?.closeAllConnections();
+  api?.close();
   await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 // The record is written last: a run that fails anywhere, including in its cleanup, leaves none.
 assert(record);
 await writeFile('.artifacts/consumer-check.json', JSON.stringify(record, null, 2) + '\n');
-console.log(`Next.js ${NEXT.next}: production build, server render, hydration, recording, route cleanup and the README example passed.`);
+console.log(`Next.js ${NEXT.next}: production build, server render, hydration, recording, route cleanup, the README example and the transcription recipe passed.`);
 
 /** @returns {Promise<number>} */
 function freePort() {

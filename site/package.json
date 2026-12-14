@@ -1,0 +1,14 @@
+{
+  "name": "recstead-site",
+  "private": true,
+  "type": "module",
+  "description": "The documentation site. It has its own dependencies, so the library and its releases do not install them.",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "2.0.0-alpha.21"
+  }
+}

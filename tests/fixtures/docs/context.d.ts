@@ -24,6 +24,16 @@ declare global {
   const id: string;
   const title: string;
   const note: { bytes: ArrayBuffer; mimeType: string };
+  // The pages about the browser's own recorder.
+  const stream: MediaStream;
+  const chunks: Blob[];
+  const player: HTMLAudioElement;
+  const mimeType: string;
+  const useEffect: typeof import('react').useEffect;
+  function showProblem(error: unknown): void;
+  // A server route reads its configuration from here.
+  const process: { env: Record<string, string | undefined> };
+
   function renderRecordingState(snapshot: Core.RecorderSnapshot): void;
   function showReview(result: Core.RecordingResult): void;
   function showError(message: string): void;

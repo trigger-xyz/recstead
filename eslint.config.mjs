@@ -4,8 +4,8 @@ import ts from 'typescript-eslint';
 import globals from 'globals';
 
 export default defineConfig(
-  globalIgnores(['node_modules/**', 'dist/**', '.artifacts/**', '.private/**']),
-  { files: ['src/**/*.ts', 'examples/**/*.{ts,tsx}', 'tests/browser/**/*.ts', 'playwright.config.ts'],
+  globalIgnores(['node_modules/**', 'dist/**', '.artifacts/**', '.private/**', 'site/.vitepress/cache/**', 'site/.vitepress/dist/**']),
+  { files: ['src/**/*.ts', 'examples/**/*.{ts,tsx}', 'tests/{browser,site}/**/*.ts', 'site/demo/**/*.tsx', 'playwright*.config.ts'],
     extends: [js.configs.recommended, ts.configs.recommended],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: { '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }] } },
@@ -13,7 +13,7 @@ export default defineConfig(
     extends: [js.configs.recommended],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
     rules: { 'no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }] } },
-  { files: ['examples/**/*.{ts,tsx}', 'tests/browser/**/*.ts', 'playwright.config.ts'],
+  { files: ['examples/**/*.{ts,tsx}', 'tests/{browser,site}/**/*.ts', 'site/demo/**/*.tsx', 'playwright*.config.ts'],
     languageOptions: { parserOptions: { project: './tsconfig.examples.json', tsconfigRootDir: import.meta.dirname } },
     rules: { '@typescript-eslint/no-floating-promises': 'error', '@typescript-eslint/no-misused-promises': 'error' } },
 );

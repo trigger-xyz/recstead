@@ -19,3 +19,7 @@ node_modules/
 *.pem
 *.key
 .DS_Store
+
+# Documentation site
+/site/.vitepress/cache/
+/site/.vitepress/dist/
