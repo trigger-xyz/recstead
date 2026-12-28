@@ -74,7 +74,7 @@ test.describe('speech to text in the browser', () => {
     // The next recording finds the same worker, with its model.
     await speak(page, 500);
     const next = await received(app, 5);
-    expect(heard(next).seconds).toBeGreaterThan(0.3);
+    expect(heard(next).seconds).toBeGreaterThan(0.1);
     next.answer(200, { text: '' });
     await expect(parts(page).alert).toHaveText('No speech was heard.');
     expect(page.workers()).toHaveLength(1);

@@ -110,7 +110,7 @@ export async function convert(file: File, blob: Blob, worker: Worker): Promise<[
   const moved = await toSamples(blob, 16_000);
   worker.postMessage(moved, [moved.buffer]);
   void samples;
-  return [await fixWebmDuration(file), await fixWebmDuration(blob), await toWav(blob, 16_000)];
+  return [await fixWebmDuration(file), await fixWebmDuration(blob, 5_000), await toWav(blob, 16_000)];
 }
 
 // The explicit core entry has the same functions, callable with their optional arguments omitted.

@@ -19,7 +19,7 @@ Chrome cannot go back to the beginning of such a file. When it has to do that de
 | `preload="auto"` | It plays once, if people press play soon, within about 15 seconds |
 | `preload="none"`, or `play()` right after you have set `src` | It plays once |
 
-This is why it can work in a short test and fail for your users.
+Where a sound recording plays, it stops with the same error as soon as someone jumps to another place. This is why it can work in a short test and fail for your users.
 
 Do not rely on `play()` to notice it. Where the recording does not play at all, `play()` resolves nevertheless. Where it has played once, the next `play()` rejects with "The play() request was interrupted by a call to pause()", although nobody has called `pause()`. If the player is not in the page, it never answers. Look at `audio.error` instead.
 

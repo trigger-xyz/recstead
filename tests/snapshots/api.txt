@@ -160,12 +160,16 @@ export declare function useRecordingUrl(result: RecordingResult | null): string 
  * index. With them, a player shows the length, seeks at once and can play the recording again. The frames
  * stay as they are.
  *
+ * Browsers store no picture while nothing moves, so a video without sound does not say how long its last
+ * picture was there. Pass how many milliseconds you recorded if you know it. The number counts if it is at
+ * least a second longer than the pictures. With sound it has no effect, because sound says it more precisely.
+ *
  * Resolves to the same object if nothing is missing, or if the file is not built the way browsers build one.
  * Rejects only if the recording cannot be read. Also works in Node.js.
  */
-export declare function fixWebmDuration(recording: File): Promise<File>;
+export declare function fixWebmDuration(recording: File, milliseconds?: number): Promise<File>;
 /** The same for a recording without a file name. */
-export declare function fixWebmDuration(recording: Blob): Promise<Blob>;
+export declare function fixWebmDuration(recording: Blob, milliseconds?: number): Promise<Blob>;
 
 // wav.d.ts
 /**

@@ -14,6 +14,8 @@ export default defineConfig({
   forbidOnly: true,
   retries: 0,
   timeout: 30_000,
+  // A busy machine can hold a browser up for more than the usual five seconds, for example when it starts to decode.
+  expect: { timeout: 15_000 },
   outputDir: '.artifacts/browser-results',
   reporter: [['list'], ['json', { outputFile: `.artifacts/browser-${target}-results.json` }]],
   use: {

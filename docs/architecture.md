@@ -51,7 +51,8 @@ The first fatal failure remains primary. Later observations can supply context b
 
 Recstead changes a recording in one case only: a complete WebM file that the browser delivered in chunks. Such a recorder cannot return to the start of the file to write the length and an index there, and Recstead needs chunks to enforce the byte limit while recording. It adds both and changes no frame. `recstead/webm` runs the same code on recordings made elsewhere.
 
-- The length comes from the timestamps in the file and from the last packet's own duration, not from a clock.
+- The length comes from the timestamps in the file and from the last packet's own duration, not from a clock. It never says more than what Firefox derives from the timestamps alone, which is that the last frame is as long as the one before. With a millisecond more, Firefox waits for data that never comes: for 15 seconds, before it plays a recording of two to five seconds from a `blob:` address.
+- A file counts as finished if an index, or a list of what is where, comes before the first cluster. What the file says about its length does not count. Chromium writes one millisecond to keep the place, which stays after `requestData()`, and other software adds a length without an index.
 - The index goes in front of the first cluster. WebKit writes one behind the last, where no tested player looks, so that one is replaced.
 - The index lists frames where a decoder can start: the first one, then one about every two seconds, taken from the picture if there is one. The first entry names every track, because each of them can be read from where the recording starts.
 - The second such frame is always listed, because Chromium ignores an index with a single entry. Without this, Chrome cannot return to the start of a short recording from Firefox, which does not mark its sound as key frames.

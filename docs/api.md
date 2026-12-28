@@ -268,7 +268,7 @@ The React entry preserves its `'use client'` directive. In frameworks with serve
 
 ## Fix a WebM recording
 
-`fixWebmDuration(recording)` adds the missing length and index to a recording that was made elsewhere. Recstead [does the same](#results-and-failures) for its own recordings.
+`fixWebmDuration(recording, milliseconds?)` adds the missing length and index to a recording that was made elsewhere. Recstead [does the same](#results-and-failures) for its own recordings.
 
 ```ts
 import { fixWebmDuration } from 'recstead/webm';
@@ -278,10 +278,12 @@ export async function finish(chunks: Blob[]) {
 }
 ```
 
-- It finds the length in the recording, so you do not have to measure it.
-- It takes sound and video, as Chromium, Firefox and WebKit record them. That includes H.264 from Chrome, whose recordings are Matroska, WebM's parent format. No frame is changed or re-encoded.
+- It finds the length in the recording, so you do not have to measure it. The exception is a video without sound that can end on a still picture. Browsers store no new picture while nothing moves, so the recording does not say how long the last one was there. Pass how many milliseconds you recorded. The number counts only without sound, and only if it is at least a second longer than what the recording shows.
+- It takes sound and video, as Chromium, Firefox and WebKit record them. That includes H.264 from Chrome, whose recordings are Matroska, WebM's parent format, and sound that is not compressed. No frame is changed or re-encoded.
+- It also corrects the length of one millisecond that Chromium leaves in a file [after `requestData()`](https://trigger-xyz.github.io/recstead/problems/no-duration#why-it-happens).
+- The length can be up to 60 milliseconds shorter than the sound. If it says even a little more than Firefox can find out from the frames, a short recording [starts 15 seconds late](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration#why-firefox-starts-late) there.
 - It reads the recording in pieces of 256 KB, so the size does not matter. Above 2 GB, browsers cannot read a recording as a whole. The index covers the first two days.
-- It also repairs recordings that the packages `fix-webm-duration` and `@fix-webm-duration/fix` [have made unplayable in WebKit](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration).
+- It also repairs recordings that the packages `fix-webm-duration` and `@fix-webm-duration/fix` [have made unplayable in WebKit](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration). A recording that has been given its length, and no index, gets the index.
 - A `File` comes back as a `File` with the same name, a `Blob` as a `Blob`.
 - You get the same object back if nothing is missing, and for any file that is not built the way these browsers build one: another format, for example, or the output of most other software.
 - A recording that breaks off, such as `error.partial.blob`, keeps its sound and picture and gets the length of its complete part.

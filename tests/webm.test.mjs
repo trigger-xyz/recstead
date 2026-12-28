@@ -25,6 +25,10 @@ const FIREFOX_HEAD = Buffer.from(
   'AAAAAAAAAE2AmFFUbXV4aW5nQXBwTGliV2ViTS0wLjAuMVdBmVFUd3JpdGluZ0FwcExpYldlYk0tMC4wLjEWVK5rAQAAAAAAAGCuAQAAAAAAAFfXgQJzxYSw' +
   'c9wzg4ECVqqEAGMuoFa7hATEtACGhkFfT1BVU2Oik09wdXNIZWFkAQE4AUSsAAAAAAAlhoiET1BVU+EBAAAAAAAADbWIQOWIgAAAAACfgQEfQ7Z1Af//////' +
   '///ngQY=', 'base64');
+// Chromium 159, start(1000) with audio/webm;codecs=pcm: everything before the first packet. 48 kHz, one channel, 32 bits.
+const PCM_HEAD = Buffer.from(
+  'GkXfo6NChoEBQveBAULygQRC84EIQoKIbWF0cm9za2FCh4EEQoWBAhhTgGcB/////////xVJqWaZKtexgw9CQE2AhkNocm9tZVdBhkNocm9tZRZUrmuzrrHX' +
+  'gQFzxYdxlROiZPpQg4EChpBBX1BDTS9GTE9BVC9JRUVF4Y21hEc7gACfgQFiZIEgH0O2dQH/////////54EA', 'base64');
 const TYPE = 'audio/webm;codecs=opus';
 
 /** @param {number} value @param {number} [width] */
@@ -84,7 +88,7 @@ function gained(bytes, native) {
   };
   const [segment, info, tracks, index] = ['18538067', '1549a966', '1654ae6b', '1c53bb6b'].map(id => only(found, id));
   const at = inside(bytes, info).find(child => child.id === '4489');
-  assert(at && at.bytes.length === 8, 'no duration');
+  assert(at && (at.bytes.length === 8 || at.bytes.length === 4), 'no duration');
   const points = !index ? [] : inside(bytes, index).map(point => {
     const [time, ...positions] = inside(bytes, { body: index.body + point.body, end: index.body + point.end });
     assert.equal(time.id, 'b3');
@@ -119,22 +123,33 @@ function gained(bytes, native) {
   const own = only(before, '1c53bb6b')?.at ?? (native.toString('hex', rested, rested + 4) === '1c53bb6b' ? rested : undefined);
   const added = { at: info.body + at.at, body: info.body + at.body, end: info.body + at.end };
   const former = only(before, '1549a966');
-  const zero = inside(native, former).some(child => child.id === '4489');
+  const length = inside(native, former).find(child => child.id === '4489')?.bytes;
   const rest = [bytes.subarray(added.end, index?.at ?? bytes.length), ...(index ? [bytes.subarray(index.end)] : [])];
-  assert(Buffer.concat(zero ? [bytes.subarray(0, added.body), Buffer.alloc(8), ...rest]
+  assert(Buffer.concat(length ? [bytes.subarray(0, added.body), length, ...rest]
     : [bytes.subarray(0, info.at), native.subarray(former.at, former.body), bytes.subarray(info.body, added.at), ...rest])
     .equals(native.subarray(0, own)), 'the encoded data and everything else stay as they were');
   if (index) assert.equal(found[found.indexOf(index) + 1].id, '1f43b675', 'the index is where a player finds it before the first cluster');
-  return { duration: at.bytes.readDoubleBE(), points: points.map(({ time, positions }) => [time, ...positions.map(({ number }) => number)]) };
+  return { duration: at.bytes.length === 4 ? at.bytes.readFloatBE() : at.bytes.readDoubleBE(), points: points.map(({ time, positions }) => [time, ...positions.map(({ number }) => number)]) };
 }
 
-/** Complete a recording. Null if it comes back as it is. @param {Buffer} native */
-async function complete(native) {
-  const blob = new Blob([native], { type: TYPE });
-  const fixed = await fixWebmDuration(blob);
+/** The same file as a browser streams it: the sizes of the segment and of the first cluster are unknown. @param {Buffer} bytes */
+function streamed(bytes) {
+  const native = Buffer.from(bytes);
+  for (const id of ['18538067', '1f43b675']) {
+    const { at, body } = [...elements(bytes)].find(element => element.id === id) ?? assert.fail(id);
+    native.fill(0xff, at + 4, body);
+    native[at + 4] = 0x1ff >> body - at - 4;
+  }
+  return native;
+}
+/** Complete a recording. Null if it comes back as it is. @param {Buffer} recording @param {number} [measured] */
+async function complete(recording, measured) {
+  const blob = new Blob([recording], { type: TYPE });
+  const fixed = await fixWebmDuration(blob, measured);
   if (fixed === blob) return null;
   assert.equal(fixed.type, TYPE);
-  return gained(Buffer.from(await fixed.arrayBuffer()), native);
+  assert.equal(await fixWebmDuration(fixed, measured), fixed, 'a second pass finds nothing to do');
+  return gained(Buffer.from(await fixed.arrayBuffer()), streamed(recording));
 }
 const lengthOf = async (/** @type {Buffer} */ native) => (await complete(native))?.duration ?? null;
 const fixture = (/** @type {string} */ name) => readFile(new URL(`./fixtures/recordings/${name}`, import.meta.url));
@@ -169,58 +184,42 @@ test('a recording streamed by Chromium gains its length and an index, and change
 
 // Recorded for 4.3 s with start(1000) in Chromium 159, Firefox 159 and WebKit 27.2: a tone of 1,000 Hz, and a canvas at ten frames a second.
 for (const [name, duration, points] of /** @type {const} */ ([
-  ['chromium-sound', 4257, [[0, 1], [60, 1], [2037, 1], [4080, 1]]],
-  ['chromium-video', 4299, [[0, 1, 2], [42, 2]]],
+  ['chromium-sound', 4254, [[0, 1], [60, 1], [2037, 1], [4080, 1]]],
+  ['chromium-video', 4279, [[0, 1, 2], [42, 2]]],
   ['chromium-canvas', 4200, [[0, 1]]],
-  ['firefox-sound', 4326, [[6, 2], [26, 2], [2006, 2], [4006, 2]]],
+  ['firefox-sound', 4320, [[6, 2], [26, 2], [2006, 2], [4006, 2]]],
   ['firefox-video', 4326, [[0, 1, 2], [6, 2]]],
   ['firefox-canvas', 4216, [[0, 1]]],
-  ['webkit-sound', 4299.5, [[0, 1], [2, 1]]],
-  ['webkit-video', 4299.5, [[0, 1, 2], [2, 1], [2057, 2], [4137, 2]]],
+  ['webkit-sound', 4299, [[0, 1], [2, 1]]],
+  ['webkit-video', 4299, [[0, 1, 2], [2, 1], [2057, 2], [4137, 2]]],
   ['webkit-canvas', 4249, [[0, 1], [2065, 1], [4144, 1]]],
-])) test(`a recording from a browser gains its length and an index: ${name}`, async () => {
+  // From Chromium with start(), and requestData() just before stop(). These files say that they last 1 ms, in four bytes.
+  ['chromium-sound.request-data', 4262, [[0, 1], [62, 1]]],
+  ['chromium-video.request-data', 4299, [[0, 1, 2], [30, 2]]],
+  ['chromium-canvas.request-data', 4299, [[0, 1]]],
+  // Files that fix-webm-duration 1.0.6 and @fix-webm-duration/fix 1.0.1 have made of recordings in Chrome 158. They give the
+  // first cluster a size that reaches to the end of the file, so that the others lie inside it. WebKit does not play that.
+  ['chromium-video.fix-webm-duration', 4279, [[0, 1, 2], [42, 2]]],
+  ['firefox-video.fix-webm-duration', 4326, [[0, 1, 2], [6, 2]]],
+  ['webkit-video.fix-webm-duration', 4299, [[0, 1, 2], [2, 1], [2057, 2], [4137, 2]]],
+  ['chromium-sound.fix-webm-duration-scoped', 4254, [[0, 1], [60, 1], [2037, 1], [4080, 1]]],
+  // These two are only without an index. Chrome cannot jump in sound from Firefox then. The short one has a single cluster.
+  ['firefox-sound.fix-webm-duration-start', 4320, [[6, 2], [26, 2], [2006, 2], [4006, 2]]],
+  ['firefox-sound-short.fix-webm-duration', 760, [[6, 2], [26, 2]]],
+])) test(`a recording gains its length and an index: ${name}`, async () => {
   assert.deepEqual(await complete(await fixture(`${name}.webm`)), { duration, points });
 });
 
 test('so does a recording with H.264 from Chrome, which is Matroska', async () => {
-  assert.deepEqual(await complete(await fixture('chrome-matroska.mkv')), { duration: 4327, points: [[0, 1, 2], [69, 2], [3679, 1]] });
+  assert.deepEqual(await complete(await fixture('chrome-matroska.mkv')), { duration: 4291, points: [[0, 1, 2], [69, 2], [3679, 1]] });
 });
 
-// Files that fix-webm-duration 1.0.6 and @fix-webm-duration/fix 1.0.1 have made of these recordings in Chrome 158. They give the
-// first cluster a size that reaches to the end of the file, so that the others lie inside it. WebKit does not play that.
-/** The same file with the sizes of the segment and the first cluster "unknown", as the browser had written them. @param {Buffer} broken */
-function streamedAgain(broken) {
-  const streamed = Buffer.from(broken);
-  const [segment, first] = ['18538067', '1f43b675'].map(id => [...elements(broken)].find(element => element.id === id) ?? assert.fail(id));
-  for (const { at, body } of [segment, first]) {
-    streamed.fill(0xff, at + 4, body);
-    streamed[at + 4] = 0x1ff >> body - at - 4;
-  }
-  const { body, end } = [...elements(streamed)].find(({ id }) => id === '1549a966') ?? assert.fail('no Info');
-  const length = body + (inside(streamed, { body, end }).find(({ id }) => id === '4489') ?? assert.fail('no duration')).body;
-  return streamed.fill(0, length, length + 8);
-}
-for (const [name, by] of /** @type {const} */ ([
-  ['chromium-video', 'fix-webm-duration'], ['firefox-video', 'fix-webm-duration'], ['webkit-video', 'fix-webm-duration'], ['chromium-sound', 'fix-webm-duration-scoped'],
-])) test(`a recording that another package has broken is repaired: ${name}.${by}`, async () => {
-  const [native, broken] = [await fixture(`${name}.webm`), await fixture(`${name}.${by}.webm`)];
-  const [first, second] = [...elements(broken)].filter(({ id }) => id === '1f43b675');
-  const width = first.body - first.at - 4;
-  assert(broken.readUIntBE(first.at + 4, width) - 2 ** (7 * width) === broken.length - first.body && second, 'the fixture is broken in the way this is about');
-  const blob = new Blob([broken], { type: TYPE });
-  const repaired = await fixWebmDuration(blob);
-  assert.notEqual(repaired, blob);
-  assert.equal(repaired.type, TYPE);
-  const bytes = Buffer.from(await repaired.arrayBuffer());
-  assert.deepEqual(gained(bytes, streamedAgain(broken)), await complete(native));
+test('a repaired file holds the frames that the browser had written, also if an upload broke off', async () => {
   const frames = (/** @type {Buffer} */ file) => [...elements(file)].filter(({ id }) => ['a3', 'a1', 'e7'].includes(id)).map(({ body, end }) => file.toString('hex', body, end));
-  assert.deepEqual(frames(bytes), frames(native));
-  assert.equal(await fixWebmDuration(repaired), repaired, 'it is complete now');
-  // An upload that broke off is repaired as far as it goes.
-  for (const lost of [1, 1000]) {
-    const cut = broken.subarray(0, -lost);
-    const saved = Buffer.from(await (await fixWebmDuration(new Blob([cut]))).arrayBuffer());
-    assert.deepEqual(gained(saved, streamedAgain(cut)), await complete(native.subarray(0, -lost)));
+  for (const name of ['chromium-video', 'firefox-video', 'webkit-video']) {
+    const [native, broken] = [await fixture(`${name}.webm`), await fixture(`${name}.fix-webm-duration.webm`)];
+    assert.deepEqual(frames(Buffer.from(await (await fixWebmDuration(new Blob([broken]))).arrayBuffer())), frames(native));
+    for (const lost of [1, 1000]) assert.deepEqual(await complete(broken.subarray(0, -lost)), await complete(native.subarray(0, -lost)), `${name} without its last ${lost} bytes`);
   }
 });
 
@@ -228,46 +227,70 @@ test('so are the other files that these packages can leave', async () => {
   const stated = Buffer.alloc(8);
   stated.writeDoubleBE(4000);
   const [info, zero] = [stated, Buffer.alloc(8)].map(length => element('1549a966', SCALE, element('4489', length)));
-  const repaired = async (/** @type {Buffer} */ broken) => gained(Buffer.from(await (await fixWebmDuration(new Blob([broken]))).arrayBuffer()), streamedAgain(broken));
   // Above 256 MB, @fix-webm-duration/parser 1.0.1 writes the lowest three bytes of a size twice: 0x10000007 becomes this.
   const beyond = Buffer.concat([Buffer.from('1f43b675', 'hex'), Buffer.from('0100000710000007', 'hex'), element('e7', uint(0)), block(0), cluster(2000, block(0)), cluster(4000, block(0))]);
-  assert.deepEqual(await repaired(recording({ info, clusters: [beyond] })), { duration: 4020, points: [[0, 1], [2000, 1], [4000, 1]] });
+  assert.deepEqual(await complete(recording({ info, clusters: [beyond] })), { duration: 4020, points: [[0, 1], [2000, 1], [4000, 1]] });
+  // Chromium keeps room in front of Info, for a list that it writes only if it can go back.
+  const stop = [cluster(0, block(0), block(20)), cluster(2000, block(0))];
+  const swallowed = element('18538067', element('ec', Buffer.alloc(9)), info, TRACKS, element('1f43b675', Buffer.concat(stop).subarray(open('1f43b675').length)));
+  assert.deepEqual(await complete(Buffer.concat([EBML, swallowed])), { duration: 2020, points: [[0, 1], [20, 1], [2000, 1]] });
   // Given a length of zero, the older one writes that zero. This recording has only one cluster.
   const inside = Buffer.concat([zero, TRACKS, element('1f43b675', element('e7', uint(0)), block(0), block(20))]);
-  assert.deepEqual(await repaired(Buffer.concat([EBML, element('18538067', inside)])), { duration: 40, points: [[0, 1], [20, 1]] });
+  assert.deepEqual(await complete(Buffer.concat([EBML, element('18538067', inside)])), { duration: 40, points: [[0, 1], [20, 1]] });
+});
+
+test('a file without an index gets one, whatever sizes and length it has', async () => {
+  const length = Buffer.alloc(8);
+  length.writeDoubleBE(4300);
+  for (const name of ['chromium-sound', 'firefox-video', 'webkit-sound']) {
+    const native = await fixture(`${name}.webm`);
+    const expected = await complete(native);
+    const [info, ...clusters] = [...elements(native)].filter(({ id }) => id === '1549a966' || id === '1f43b675');
+    const old = inside(native, info).find(({ id }) => id === '4489');
+    const fields = native.subarray(info.body, old ? info.body + old.at : info.end);
+    const rest = native.subarray(info.end, clusters[0].at);
+    const ends = [...clusters.slice(1).map(({ at }) => at), [...elements(native)].find(({ id }) => id === '1c53bb6b')?.at ?? native.length];
+    const closed = clusters.map(({ body }, index) => element('1f43b675', native.subarray(body, ends[index])));
+    // The length that the application has measured, or none, in front of clusters that are open or closed.
+    for (const known of [element('1549a966', fields), element('1549a966', fields, element('4489', length))]) {
+      for (const media of [[native.subarray(clusters[0].at)], closed]) {
+        const parts = [known, rest, ...media];
+        assert.deepEqual(await complete(Buffer.concat([native.subarray(0, info.at), ...parts])), expected, name);
+        const start = [...elements(native)].find(({ id }) => id === '18538067') ?? assert.fail(name);
+        assert.deepEqual(await complete(Buffer.concat([native.subarray(0, start.at), element('18538067', native.subarray(start.body, info.at), ...parts)])), expected, name);
+      }
+    }
+  }
 });
 
 test('a finished recording stays as it is, and only its start is read', async t => {
   const second = Buffer.concat(Array.from({ length: 50 }, (_, index) => block(index * 20, Buffer.concat([PACKET_20_MS, Buffer.alloc(396, 0x1f)]))));
-  /** @param {number} count */
-  const clusters = count => Array.from({ length: count }, (_, index) => element('1f43b675', element('e7', uint(index * 1000)), second));
+  const times = Array.from({ length: 100 }, (_, index) => index * 1000);
+  const closed = Buffer.concat(times.map(time => element('1f43b675', element('e7', uint(time)), second)));
   const length = Buffer.alloc(8);
   length.writeDoubleBE(100_000);
   const stated = element('1549a966', SCALE, element('4489', length));
-  const finished = (/** @type {Buffer} */ info, /** @type {Buffer[]} */ media) => Buffer.concat([EBML, element('18538067', info, TRACKS, ...media)]);
+  // A list of what is where, or the index itself, in front of the first cluster.
+  const list = element('114d9b74', element('4dbb', element('53ab', Buffer.from('1c53bb6b', 'hex')), element('53ac', uint(closed.length + 200))));
+  const index = element('1c53bb6b', element('bb', element('b3', Buffer.from([0])), element('b7', element('f7', Buffer.from([1])), element('f1', Buffer.from([60])))));
   /** @type {number[]} */
   const reads = [];
   const read = Blob.prototype.arrayBuffer;
   t.after(() => { Blob.prototype.arrayBuffer = read; });
   Blob.prototype.arrayBuffer = function () { reads.push(this.size); return read.call(this); };
-  // Every way to say that a file is finished. The last one has clusters of unknown size behind its duration, as webm-duration-fix writes it.
+  const finished = Buffer.concat([EBML, element('18538067', list, stated, TRACKS, closed, index)]);
   for (const [what, bytes] of Object.entries({
-    'its size and its duration are there': finished(stated, clusters(100)),
-    'only its size is there': finished(INFO, clusters(100)),
-    'only its duration is there': recording({ info: stated, clusters: clusters(100) }),
-    'more bytes follow than its size says': Buffer.concat([finished(stated, clusters(100)), Buffer.alloc(4)]),
-    'its clusters are open': recording({ info: stated, clusters: Array.from({ length: 100 }, (_, index) => cluster(index * 1000, second)) }),
+    'the browser finished it': finished,
+    'more bytes follow than its size says': Buffer.concat([finished, Buffer.alloc(4)]),
+    'its index comes first': Buffer.concat([EBML, element('18538067', stated, TRACKS, index, closed)]),
+    // As webm-duration-fix writes it.
+    'its clusters are open, behind an index': recording({ info: stated, tracks: Buffer.concat([TRACKS, index]), clusters: times.map(time => cluster(time, second)) }),
+    'it has an index and no length': recording({ tracks: Buffer.concat([TRACKS, index]), clusters: times.map(time => cluster(time, second)) }),
   })) {
     reads.length = 0;
     const blob = new Blob([bytes]);
     assert.equal(await fixWebmDuration(blob), blob, what);
     assert.equal(reads.length, 1, what);
-  }
-  // The only cluster also reaches to the end, but nothing lies inside it. This takes a look at the whole file.
-  const only = element('1f43b675', element('e7', uint(0)), ...Array.from({ length: 20 }, () => second));
-  for (const info of [stated, INFO]) {
-    const blob = new Blob([finished(info, [only])]);
-    assert.equal(await fixWebmDuration(blob), blob);
   }
 });
 
@@ -276,15 +299,12 @@ test('damaged recordings gain what they can, and nothing else changes', async ()
   let seed = 1;
   const random = (/** @type {number} */ limit) => { seed = seed * 48_271 % 0x7fffffff; return seed % limit; };
   let completed = 0;
-  for (const name of ['chromium-canvas', 'chromium-video', 'firefox-video', 'webkit-canvas']) {
+  for (const name of ['chromium-canvas', 'chromium-video', 'chromium-video.request-data', 'firefox-video', 'webkit-canvas']) {
     const native = await fixture(`${name}.webm`);
-    const size = [...elements(native)].find(({ id }) => id === '1f43b675') ?? assert.fail('no cluster');
     for (let round = 0; round < 500; round++) {
       // Most of what the library reads is in the first bytes and around the borders of clusters.
       const damaged = Buffer.from(native.subarray(0, random(4) ? native.length : random(native.length)));
       for (let count = random(3); count > 0; count--) damaged[random(random(2) ? 400 : damaged.length)] = random(256);
-      // Damage to this size looks like what the packages above do, and is repaired.
-      native.copy(damaged, size.at, size.at, size.body);
       if (await complete(damaged)) completed++;
     }
   }
@@ -300,12 +320,48 @@ test('a recording streamed by Firefox has its zero duration filled in, in place,
   assert.deepEqual(await outcome(env, native), { duration: 2506, points: [[6, 2], [26, 2], [2006, 2]] });
   // The length needs no room, so a recording that fills maxBytes gains it too.
   assert.deepEqual(await outcome(env, native, { maxBytes: native.length }), { duration: 2506, points: [] });
-  // A duration in fewer bytes, or given twice, is a layout no engine writes.
-  const zero = element('4489', Buffer.alloc(8));
-  for (const fields of [[element('4489', Buffer.alloc(4))], [element('4489')], [zero, zero]]) {
-    assert.equal(await complete(recording({ info: element('1549a966', SCALE, ...fields) })), null);
+  // Chromium keeps four bytes for it. A duration of another size, or given twice, is a layout no engine writes.
+  const zero = (/** @type {number} */ width) => element('4489', Buffer.alloc(width));
+  for (const width of [4, 8]) assert.equal(await lengthOf(recording({ info: element('1549a966', SCALE, zero(width)) })), 40);
+  for (const fields of [[zero(0)], [zero(3)], [zero(10)], [zero(8), zero(8)]]) assert.equal(await complete(recording({ info: element('1549a966', SCALE, ...fields) })), null);
+});
+
+test('the length is never more than what Firefox derives from the times of the frames', async () => {
+  // Firefox takes the last frame to be as long as the one before, and starts to count at the first. If the file says more,
+  // it waits 15 seconds for the rest before it plays a recording of two to five seconds from a blob: address.
+  for (const [times, expected] of /** @type {const} */ ([
+    [[0, 20, 40], 60],
+    [[0, 20, 37], 54], // The last packet came early.
+    [[0, 20, 45], 65], // It came late, and ends when it ends.
+    [[6, 26, 46], 60], // Firefox's encoder begins with 6 ms that nobody hears.
+    [[0, 20, 20], 20], // Two frames at once: the last packet does not count.
+    [[0, 20, 40, 30], 60], // A frame that comes too late in the file is not the last one.
+    [[3000, 3020, 3040], 3040], // Every other player starts at zero here, so no more than the last packet is left out.
+    [[0], 20], // Too little to derive anything from.
+    [[0, 0], 20],
+  ])) assert.equal(await lengthOf(recording({ clusters: [cluster(0, ...times.map(time => block(time)))] })), expected, times.join());
+  // The frames of both tracks count, in the order in which they are stored.
+  assert.equal(await lengthOf(recording({ tracks: PICTURE_AND_SOUND, clusters: [cluster(0, picture(0, true), sound(0), sound(20), picture(33), sound(40))] })), 47);
+});
+
+test('uncompressed sound from Chromium says by its size how long it is', async () => {
+  // Ten milliseconds in 480 samples of four bytes.
+  const packets = (/** @type {number} */ count) => Array.from({ length: count }, (_, index) => block(index * 10, Buffer.alloc(1920, 0x3a)));
+  const native = Buffer.concat([PCM_HEAD, ...packets(100), cluster(1000, ...packets(150)), cluster(2500, ...packets(3), block(30, Buffer.alloc(960, 0x3a)))]);
+  assert.deepEqual(await complete(native), { duration: 2535, points: [[0, 1], [10, 1], [2500, 1]] });
+  const sample = (/** @type {Buffer} */ format, codec = 'A_PCM/FLOAT/IEEE', times = [0, 50]) => recording({
+    tracks: element('1654ae6b', element('ae', element('d7', Buffer.from([1])), element('83', Buffer.from([2])), element('86', codec), element('e1', format))),
+    clusters: [cluster(0, ...times.map(time => block(time, Buffer.alloc(3840))))],
+  });
+  const [rate, precise, channels, depth] = [element('b5', Buffer.from('473b8000', 'hex')), element('b5', Buffer.from('40e7700000000000', 'hex')), element('9f', Buffer.from([2])), element('6264', Buffer.from([16]))];
+  // Two channels with 16 bits need as many bytes, so these are 20 ms. The rate can have twice the precision.
+  for (const codec of ['A_PCM/FLOAT/IEEE', 'A_PCM/INT/LIT']) for (const hertz of [rate, precise]) assert.equal(await lengthOf(sample(Buffer.concat([hertz, channels, depth]), codec)), 70);
+  // A rate of almost nothing makes a packet last for ever.
+  assert.equal(await complete(sample(Buffer.concat([element('b5', Buffer.from('0000100000000000', 'hex')), channels, depth]), 'A_PCM/INT/LIT', [0])), null);
+  // Without one of the three, or with nonsense, there is no telling.
+  for (const format of [[], [rate, channels], [rate, depth], [channels, depth], [element('b5', Buffer.alloc(4)), channels, depth], [element('b5', Buffer.from('7fc00000', 'hex')), channels, depth], [rate, channels, element('6264', Buffer.from([0]))]]) {
+    assert.equal(await complete(sample(Buffer.concat(format))), null);
   }
-  assert.equal(await lengthOf(recording({ info: element('1549a966', SCALE, zero) })), 40);
 });
 
 test('the index that WebKit writes behind the recording moves to the front', async () => {
@@ -376,7 +432,45 @@ test('a video is indexed at its key frames, and its first entry serves every tra
   assert.equal(await lengthOf(recording({ tracks: element('1654ae6b', track('V_VP9')), clusters: [cluster(0, picture(0, true), picture(50))] })), 50);
   // The sound can begin before the first picture, or be alone in Firefox's layout without marks.
   const late = [cluster(0, sound(3, 0), sound(23, 0)), cluster(2500, picture(0, true), sound(9, 0))];
-  assert.deepEqual(await complete(recording({ tracks: PICTURE_AND_SOUND, clusters: late })), { duration: 2529, points: [[3, 1, 2], [23, 2], [2500, 1]] });
+  assert.deepEqual(await complete(recording({ tracks: PICTURE_AND_SOUND, clusters: late })), { duration: 2515, points: [[3, 1, 2], [23, 2], [2500, 1]] });
+});
+
+test('only a clock knows how long a still picture was there, and it counts where no sound does', async () => {
+  const silent = element('1654ae6b', track('V_VP9'));
+  const stated = (/** @type {number} */ length, scale = SCALE) => { const field = Buffer.alloc(8); field.writeDoubleBE(length); return element('1549a966', scale, element('4489', field)); };
+  const moving = recording({ tracks: silent, clusters: [cluster(0, picture(0, true), picture(50))] });
+  assert.deepEqual(await complete(moving, 8000), { duration: 8000, points: [[0, 1]] });
+  // Nothing in here says how long this picture was there.
+  const still = recording({ tracks: silent, clusters: [cluster(0, transparent(0, true))] });
+  assert.deepEqual(await complete(still, 4999.5), { duration: 4999.5, points: [[0, 1]] });
+  // Within a second, a clock only shows that a recorder takes some time to start and to stop.
+  for (const useless of [undefined, 0, -1, NaN, Infinity, 49, 1049]) assert.deepEqual(await complete(moving, useless), { duration: 50, points: [[0, 1]] }, String(useless));
+  for (const useless of [undefined, 0, -1, NaN, Infinity, 999]) assert.equal(await complete(still, useless), null, String(useless));
+  const tenths = element('2ad7b1', Buffer.from('0186a0', 'hex'));
+  const fine = recording({ info: element('1549a966', tenths), tracks: silent, clusters: [cluster(0, picture(0, true))] });
+  assert.equal((await complete(fine, 1200))?.duration, 12_000, 'in units of 0.1 ms');
+  // The second one is more than the file can say.
+  for (const useless of [999, Number.MAX_VALUE]) assert.equal(await complete(fine, useless), null, String(useless));
+  // Sound goes on when nothing moves, and it knows nothing of a pause that somebody forgot to subtract.
+  for (const [tracks, frames, duration] of /** @type {const} */ ([[TRACKS, [block(0), block(20)], 40], [PICTURE_AND_SOUND, [picture(0, true), sound(0), sound(20)], 40]])) {
+    assert.equal((await complete(recording({ tracks, clusters: [cluster(0, ...frames)] }), 8000))?.duration, duration);
+  }
+  assert.equal(await complete(recording({ tracks: silent, clusters: [cluster(0)] }), 8000), null, 'without a picture there is nothing to show');
+  // Another tool may have written the measured length already. It counts the same way, and before the application's.
+  for (const [length, expected] of [[8000, 8000], [20, 50], [1049, 50], [NaN, 50], [Infinity, 50]]) {
+    const known = recording({ info: stated(length), tracks: silent, clusters: [cluster(0, picture(0, true), picture(50))] });
+    assert.equal(await lengthOf(known), expected, `${length} in the file`);
+    assert.equal((await complete(known, 9000))?.duration, length > 1 && length < Infinity ? expected : 9000, `${length} in the file, and 9000 measured`);
+    assert.equal(await lengthOf(recording({ info: stated(length), tracks: PICTURE_AND_SOUND, clusters: [cluster(0, picture(0, true), sound(0), sound(20))] })), 40);
+  }
+  // Chromium writes 1 ms to keep the place, so there the application's counts.
+  const one = Buffer.alloc(4);
+  one.writeFloatBE(1);
+  assert.deepEqual(await complete(recording({ info: element('1549a966', SCALE, element('4489', one)), tracks: silent, clusters: [cluster(0, picture(0, true), picture(50))] }), 8000), { duration: 8000, points: [[0, 1]] });
+  // What a clock says about a recording is not true for the part of it that is left.
+  const whole = recording({ info: stated(8000), tracks: silent, clusters: [cluster(0, picture(0, true), picture(50)), cluster(7000, picture(0, true))] });
+  assert.equal(await lengthOf(whole), 8000);
+  for (const lost of [1, 14, 16, 25, 27]) assert.deepEqual(await complete(whole.subarray(0, -lost), 8000), { duration: 50, points: [[0, 1]] }, `without its last ${lost} bytes`);
 });
 
 test('pictures with transparency are indexed where a frame needs no earlier one', async () => {
@@ -392,14 +486,14 @@ test('pictures with transparency are indexed where a frame needs no earlier one'
 });
 
 test('packet durations follow the Opus table and the timestamp scale', async () => {
-  const last = (/** @type {number[]} */ packet) => lengthOf(recording({ clusters: [cluster(0, block(0), block(100, Buffer.from(packet)))] }));
+  const last = (/** @type {number[]} */ packet) => lengthOf(recording({ clusters: [cluster(0, block(0), block(120, Buffer.from(packet)))] }));
   // Configuration, frames per packet, expected milliseconds.
   for (const [config, code, count, expected] of [[0, 0, 0, 10], [3, 0, 0, 60], [11, 1, 0, 120], [12, 0, 0, 10], [15, 2, 0, 40],
     [16, 0, 0, 2.5], [31, 0, 0, 20], [31, 3, 3, 60], [31, 3, 0x83, 60], [28, 3, 48, 120]]) {
-    assert.equal(await last([config << 3 | code, count, 9]), 100 + expected, `configuration ${config}, code ${code}`);
+    assert.equal(await last([config << 3 | code, count, 9]), 120 + expected, `configuration ${config}, code ${code}`);
   }
-  assert.equal(await last([31 << 3]), 120, 'a packet can be a single byte');
-  assert.equal(await last([]), 100, 'an empty one has no length');
+  assert.equal(await last([31 << 3]), 140, 'a packet can be a single byte');
+  assert.equal(await last([]), 120, 'an empty one has no length');
   assert.equal(await last([31 << 3 | 3, 0, 9]), null, 'a packet without frames is malformed');
   assert.equal(await last([3 << 3 | 3, 3, 9]), null, 'a packet cannot exceed 120 ms');
   const scale = (/** @type {string} */ value) => element('1549a966', element('2ad7b1', Buffer.from(value, 'hex')));
@@ -426,16 +520,13 @@ test('the size of Info stays readable at every width', async () => {
 });
 
 test('any other layout comes back as it is', async t => {
-  const known = Buffer.concat([INFO, TRACKS, cluster(0, block(0))]);
   const layouts = {
     'an index in front': recording({ tracks: Buffer.concat([TRACKS, element('1c53bb6b', element('bb', element('b3', Buffer.from([0]))))]) }),
     'a seek head': recording({ before: element('114d9b74', Buffer.alloc(8)) }),
-    'an existing duration': recording({ info: element('1549a966', SCALE, element('4489', Buffer.alloc(8, 0x40))) }),
-    'a segment of known size': Buffer.concat([EBML, Buffer.from('18538067', 'hex'), size(known.length), known]),
-    // As fix-webm-duration would leave it, but there is no room for a length of eight bytes.
-    'clusters inside the first one, with a duration of four bytes': recording({ info: element('1549a966', SCALE, element('4489', Buffer.from('447a0000', 'hex'))),
-      clusters: [element('1f43b675', element('e7', uint(0)), block(0), cluster(1000, block(0)))] }),
-    'uncompressed sound': recording({ tracks: element('1654ae6b', track('A_PCM/FLOAT/IEEE')) }),
+    'another kind of sound': recording({ tracks: element('1654ae6b', track('A_VORBIS')) }),
+    'uncompressed sound that does not say its format': recording({ tracks: element('1654ae6b', track('A_PCM/FLOAT/IEEE')) }),
+    'subtitles': recording({ tracks: element('1654ae6b', track('V_VP9'), element('ae', element('d7', Buffer.from([2])), element('83', Buffer.from([17])), element('86', 'S_TEXT/UTF8'))), clusters: [cluster(0, picture(0, true), picture(50))] }),
+    'room for more behind Info': recording({ tracks: Buffer.concat([element('ec', Buffer.alloc(9)), TRACKS]) }),
     'an empty track list': recording({ tracks: element('1654ae6b') }),
     'a track without a number': recording({ tracks: element('1654ae6b', element('ae', element('83', Buffer.from([2])), element('86', 'A_OPUS'))) }),
     'a track without a type': recording({ tracks: element('1654ae6b', element('ae', element('d7', Buffer.from([1])), element('86', 'A_OPUS'))) }),
@@ -474,7 +565,7 @@ test('any other layout comes back as it is', async t => {
 });
 
 test('a recording cut at any byte keeps every byte and gains the length of its whole packets', async () => {
-  const ends = { 175: 60, 189: 120, 203: 179, 217: 239, 231: 300 };
+  const ends = { 175: 60, 189: 120, 203: 178, 217: 239, 231: 300 };
   let expected = null;
   for (let length = 0; length <= CHROMIUM.length; length++) {
     expected = ends[length] ?? expected;

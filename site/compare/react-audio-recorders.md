@@ -20,7 +20,7 @@ We make one of these, so do not take our word for it. [The script](https://githu
 | A refusal gives | A code | A code | An error, briefly | An error |
 | Camera, screen | No | Yes | No | No |
 | Waveform | [Yes](../components/voice-input.md#the-waveform-alone) | No | Yes | Small |
-| Compressed | 9 KB | 76 KB | 9 KB | 3 KB |
+| Compressed | 10 KB | 76 KB | 9 KB | 3 KB |
 
 - **React 19:** `react-audio-voice-recorder` does not start with it. Its other answers are from React 18.
 - **Leaving** means that the component is removed while it records, as when somebody follows a link in your app. The browser then goes on to show that the page uses the microphone, and it does. You can see this for yourself: start a recording, go to another page of your app, and look at the sign for it in the tab.

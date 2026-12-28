@@ -19,7 +19,7 @@ license: MIT
 | An interface of your own in React | `useRecorder` from `recstead/react` |
 | No React | `createRecorder` from `recstead` |
 | A service or a model that takes only WAV or samples | `toWav`, `toSamples` from `recstead/wav` |
-| A WebM file from any recorder, sound or video, that shows no length, does not seek, or was made in Firefox and does not play in Chrome | `fixWebmDuration` from `recstead/webm` |
+| A WebM file from any recorder, sound or video, that shows no length or 0.001 seconds, does not seek, or was made in Firefox and does not play in Chrome | `fixWebmDuration` from `recstead/webm` |
 | A project that uses `fix-webm-duration`, or files that it has repaired and that do not play in Safari | The same function |
 
 It records sound only. It does not record a camera or a screen, encode MP3, or upload.
@@ -108,7 +108,9 @@ export async function finish(chunks: Blob[]) {
 }
 ```
 
-It takes what any `MediaRecorder` has made, of any size, and finds the length itself. It returns the same object if nothing is missing, so call it on every recording. Do not add `fix-webm-duration` for this: [what it writes does not play in WebKit](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration.md), and above 2 GB it repairs nothing.
+It takes what any `MediaRecorder` has made, of any size, and finds the length itself, also after `requestData()`. Only for a video without sound, which can end on a still picture, pass the measured milliseconds, without pauses, as the second argument. It returns the same object if nothing is missing, so call it on every recording.
+
+Do not add `fix-webm-duration` for this: [what it writes does not play in WebKit](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration.md), and above 2 GB or after `requestData()` it repairs nothing. In a project that has it, change more than the import: this function is a named export, returns a promise, and takes no callback and no options.
 
 ## Rules
 

@@ -42,7 +42,7 @@ async function rows(page: Page, engine: string): Promise<Record<string, string>[
 }
 
 /** Record with the browser's own MediaRecorder, as the page's reader would, and leave the result in a player. */
-async function recordNatively(page: Page, mimeType: string | undefined, timeslice: number | undefined, video = false): Promise<{ type: string; typeAfterStop: string; bytes: Buffer }> {
+async function recordNatively(page: Page, mimeType: string | undefined, timeslice: number | undefined, { video = false, request = false } = {}): Promise<{ type: string; typeAfterStop: string; bytes: Buffer }> {
   await page.evaluate(async ({ mimeType, timeslice, video }) => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     if (video) {
@@ -60,9 +60,10 @@ async function recordNatively(page: Page, mimeType: string | undefined, timeslic
     await started;
   }, { mimeType, timeslice, video });
   await captureFor(page, 1_300);
-  const { data, ...result } = await page.evaluate(async () => {
+  const { data, ...result } = await page.evaluate(async request => {
     const recorder = window.captureTest.recorders.at(-1);
     if (!recorder) throw new Error('No recorder');
+    if (request) recorder.requestData();
     const stopped = new Promise(done => { recorder.onstop = done; });
     recorder.stop();
     await stopped;
@@ -76,18 +77,23 @@ async function recordNatively(page: Page, mimeType: string | undefined, timeslic
     player.src = URL.createObjectURL(new Blob(chunks, { type }));
     document.body.append(player);
     return { type, typeAfterStop: recorder.mimeType, data: Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer())) };
-  });
+  }, request);
   return { ...result, bytes: Buffer.from(data) };
+}
+
+/** Recordings that engines have made, for the page to load. */
+async function serveRecordings(page: Page): Promise<void> {
+  await page.route('**/recordings/*', route => route.fulfill({ path: `tests/fixtures/recordings/${route.request().url().split('/').at(-1)}` }));
 }
 
 interface Play { complete: boolean; toldTheEnd: boolean; promise: string; error: string }
 
 /**
- * Recordings that engines have made, in an ordinary player, or in one of an application's own that loads them in another way.
+ * Recordings in an ordinary player, or in one of an application's own that loads them in another way.
  * After some seconds somebody presses play, and then again.
  */
 async function playTwice(page: Page, files: string[], preload?: 'auto' | 'none', seconds = 1): Promise<{ first: Play; second: Play }[]> {
-  await page.route('**/recordings/*', route => route.fulfill({ path: `tests/fixtures/recordings/${route.request().url().split('/').at(-1)}` }));
+  await serveRecordings(page);
   // Now and then WebKit ends a WebM recording again at once, or hangs, whoever wrote the file. Another press starts it over.
   const presses = page.context().browser()?.browserType().name() === 'webkit' ? 3 : 1;
   return page.evaluate(([files, preload, seconds, presses]) => Promise.all(files.map(async file => {
@@ -140,14 +146,14 @@ async function firstLengths(page: Page, files: string[]): Promise<number[]> {
   })), [files, players] as const);
 }
 
-/** Whether a WebM file states its length, as a number of four or eight bytes. Firefox writes a zero, which says nothing. */
-function statesLength(webm: Buffer): boolean {
+/** The milliseconds that a WebM file states, in four or eight bytes. Firefox writes a zero, which says nothing. */
+function statedLength(webm: Buffer): number {
   for (const element of elements(webm)) {
     if (element.id !== '1549a966') continue;
     const length = inside(webm, element).find(({ id }) => id === '4489')?.bytes;
-    return (length?.length === 4 ? length.readFloatBE() : length?.readDoubleBE() ?? 0) > 0;
+    return length?.length === 4 ? length.readFloatBE() : length?.readDoubleBE() ?? 0;
   }
-  return false;
+  return 0;
 }
 
 type Site = Record<string, { body?: string; headers?: Record<string, string> }>;
@@ -257,19 +263,40 @@ test('the duration page describes this engine, and its player fix works', async 
   await expect(page.getByText(`${engine} ${browser.version().split('.').slice(0, browserName === 'webkit' ? 2 : 1).join('.')}`).first()).toBeVisible();
   for (const row of await rows(page, engine)) {
     const container = /^(\w+)/.exec(row.Format ?? '')?.[1] ?? '';
-    for (const [column, timeslice] of [['start()', undefined], ['start(1000)', 1000]] as const) {
-      const { type, bytes } = await recordNatively(page, row.Format?.includes('default') ? undefined : TYPES[container], timeslice, row.Format?.includes('video'));
+    for (const [column, timeslice] of [['start()', undefined], ['start(1000)', 1000], ['requestData()', undefined]] as const) {
+      const { type, bytes } = await recordNatively(page, row.Format?.includes('default') ? undefined : TYPES[container], timeslice, { video: row.Format?.includes('video'), request: column === 'requestData()' });
       expect(type.replace('video/', 'audio/')).toContain(TYPES[container]);
       const claim = `${engine}, ${row.Format}, ${column}`;
-      expect(['Correct', 'Infinity'], claim).toContain(row[column]);
+      expect(['Correct', 'Infinity', '0.001 seconds'], claim).toContain(row[column]);
       // Whether WebM shows its length in Chromium depends on the file alone. The other engines measure some recordings themselves.
-      if (container === 'WebM') expect(statesLength(bytes), claim).toBe(row[column] === 'Correct');
+      if (container === 'WebM') {
+        if (row[column] === 'Correct') expect(statedLength(bytes), claim).toBeGreaterThan(1_000);
+        else expect(statedLength(bytes), claim).toBe(row[column] === 'Infinity' ? 0 : 1);
+      }
       if (container !== 'WebM' || browserName === 'chromium') {
         const { durationSeconds } = await playback(page, 'Measured');
-        if (row[column] === 'Infinity') expect(durationSeconds, claim).toBe(-1);
-        else expect(Math.abs(durationSeconds - await decodedSeconds(page, 'Measured')), claim).toBeLessThan(0.2);
+        if (row[column] === 'Correct') expect(Math.abs(durationSeconds - await decodedSeconds(page, 'Measured')), claim).toBeLessThan(0.2);
+        else expect(durationSeconds, claim).toBe(row[column] === 'Infinity' ? -1 : 0.001);
       }
     }
+  }
+
+  // What such a millisecond does in a player, with recordings of 4.3 seconds. WebKit finds out the real length.
+  await serveRecordings(page);
+  const jumps = await page.evaluate(() => Promise.all(['sound', 'video'].map(async kind => {
+    const player = document.createElement(kind === 'sound' ? 'audio' : 'video');
+    player.src = URL.createObjectURL(await (await fetch(`/recordings/chromium-${kind}.request-data.webm`)).blob());
+    await new Promise(done => { player.onloadeddata = done; });
+    const first = player.duration;
+    await new Promise(done => { setTimeout(done, 1_000); });
+    player.currentTime = 3;
+    await new Promise(done => { player.onseeked = done; });
+    return { first, later: player.duration, reached: player.currentTime };
+  })));
+  for (const { first, later, reached } of jumps) {
+    if (browserName === 'webkit') { expect(reached).toBe(3); continue; }
+    expect(first).toBe(0.001);
+    for (const seconds of [later, reached]) expect(seconds).toBeLessThanOrEqual(browserName === 'chromium' ? 2.5 : 0.001);
   }
 
   const blocks = codeBlocks(await readFile('site/problems/no-duration.md', 'utf8'));
@@ -293,6 +320,28 @@ test('the duration page describes this engine, and its player fix works', async 
   expect(repaired).toEqual({ known: browserName !== 'firefox', currentTime: 0 });
 });
 
+test('Firefox starts a short recording late if its length is a little too long, as the page about fix-webm-duration says', async ({ page, browserName }) => {
+  test.setTimeout(60_000);
+  await page.goto('compare/fix-webm-duration');
+  const [, claim = ''] = /then waits for (\d+) seconds/.exec(await page.locator('main').innerText()) ?? [];
+  expect(Number(claim)).toBeGreaterThan(0);
+  await serveRecordings(page);
+  const starts = (preload?: 'auto') => page.evaluate(async preload => {
+    const player = Object.assign(document.createElement('video'), { muted: true, controls: true }, preload && { preload });
+    player.src = URL.createObjectURL(await (await fetch('/recordings/chromium-video.fix-webm-duration.webm')).blob());
+    document.body.append(player);
+    await new Promise(done => { player.onloadeddata = done; });
+    await new Promise(done => { setTimeout(done, 1_000); });
+    const pressed = performance.now();
+    void player.play().catch(() => {});
+    while (player.currentTime < 0.05 && performance.now() - pressed < 30_000) await new Promise(done => { setTimeout(done, 20); });
+    return (performance.now() - pressed) / 1_000;
+  }, preload);
+  const [ordinary, eager] = await Promise.all([starts(), starts('auto')]);
+  if (browserName === 'firefox') expect(Math.abs(ordinary - Number(claim))).toBeLessThan(2);
+  if (browserName !== 'webkit') expect(browserName === 'firefox' ? eager : ordinary).toBeLessThan(5);
+});
+
 test('the Firefox page describes what this engine does with recordings from Firefox', async ({ page, browserName }) => {
   test.setTimeout(60_000);
   await page.goto('problems/firefox-webm');
@@ -300,22 +349,36 @@ test('the Firefox page describes what this engine does with recordings from Fire
   expect(message).not.toBe('');
   const files = ['firefox-sound.webm', 'firefox-video.webm'];
   const ways = await table(page, 0);
-  const [ordinary = [], auto = [], none = []] = await Promise.all([playTwice(page, files), playTwice(page, files, 'auto'), playTwice(page, files, 'none')]);
+  const [ordinary, auto, none, late] = await Promise.all([
+    playTwice(page, files), playTwice(page, files, 'auto'), playTwice(page, files, 'none'), browserName === 'chromium' ? playTwice(page, files, 'auto', 20) : [],
+  ]);
   if (browserName === 'chromium') {
     // The table names three ways to load a recording. With the second one, the player gives up what it has loaded after a while.
     expect(ways.map(row => /auto|none/.exec(row['In your page'] ?? '')?.[0])).toEqual([undefined, 'auto', 'none']);
     expect(ways.map(row => row['In Chrome'])).toEqual(['It does not play', 'It plays once, if people press play soon, within about 15 seconds', 'It plays once']);
-    for (const { first } of [...ordinary, ...await playTwice(page, files, 'auto', 20)]) expect(first).toMatchObject({ complete: false, promise: 'resolved', error: message });
+    for (const { first } of [...ordinary, ...late]) expect(first).toMatchObject({ complete: false, promise: 'resolved', error: message });
     const [, reason = ''] = /rejects with "([^"]+)"/.exec(await page.locator('main').innerText()) ?? [];
     expect(reason).not.toBe('');
     for (const [plays, promise] of [[auto, expect.stringContaining(reason)], [none, 'pending']] as const) for (const { first, second } of plays) {
       expect(first).toMatchObject({ complete: true, toldTheEnd: true });
       expect(second).toMatchObject({ complete: false, promise, error: message });
     }
+    // Where it plays, a jump stops the sound recording. In the video, Chrome finds its way with the pictures.
+    expect(await page.evaluate(async file => {
+      const player = Object.assign(new Audio(URL.createObjectURL(await (await fetch(`/recordings/${file}`)).blob())), { muted: true });
+      await player.play();
+      await new Promise<void>(done => { player.ontimeupdate = () => { if (player.currentTime > 0.5) done(); }; });
+      return new Promise<string>(done => {
+        player.onerror = () => { done(player.error?.message ?? ''); };
+        player.onseeked = () => { done('It jumped'); };
+        player.currentTime = 3;
+      });
+    }, 'firefox-sound.webm')).toBe(message);
   } else if (browserName === 'webkit') {
     // Whether play() then plays anything depends on when WebKit corrects the length, so only the cause can be tested.
+    // It is the same with "ended", which was missing in 8 of 8 tries on a quiet machine and in 4 of 8 on a busy one.
     expect(await firstLengths(page, files)).toEqual([0, 0]);
-    expect(ordinary[0]?.first).toMatchObject({ complete: true, toldTheEnd: false });
+    expect(ordinary[0]?.first).toMatchObject({ complete: true });
   } else for (const { first, second } of [...ordinary, ...auto, ...none]) expect([first, second]).toMatchObject([{ complete: true, toldTheEnd: true }, { complete: true, toldTheEnd: true }]);
 });
 
@@ -374,7 +437,7 @@ test('the file tool repairs and converts recordings, and says when it cannot', a
   expect(sound).toMatchObject({ name: 'chromium-sound-fixed.webm', picture: false });
   expect(sound.seconds).toBeGreaterThan(4);
   expect(sound.seconds).toBeLessThan(5);
-  expect(statesLength(Buffer.from(sound.bytes))).toBe(true);
+  expect(statedLength(Buffer.from(sound.bytes))).toBeGreaterThan(1_000);
   await choose('firefox-video.webm');
   await expect(tool.getByRole('link')).toHaveText('Download firefox-video-fixed.webm');
   expect(await result()).toMatchObject({ picture: true });

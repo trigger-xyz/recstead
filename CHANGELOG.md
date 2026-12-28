@@ -28,17 +28,18 @@ Core and React:
 - `result.blob` is now a `File` named after its format: `recording.webm`, `recording.ogg` or `recording.m4a`. A form upload sends that name, which many servers and speech-to-text services read the format from. `result.extension` has the extension for a name of your own.
 - New `useRecordingTime()` hook: a clock for the recording that leaves out pauses, and renders only when the time it shows changes.
 - A complete WebM recording now has an index as well as its length, so players seek at once and can always play it. Before, Chrome loaded everything up to the place you chose, and did not play WebM from Firefox in an ordinary player. This also covers the WebM that WebKit records on request. `bytes` is larger than `receivedBytes` by about 70, and by 27 more for every two seconds.
+- Firefox plays short WebM recordings at once. Before, it could wait 15 seconds before it started one of two to five seconds, because the length in the file was a few milliseconds more than Firefox finds out from the frames. This happened only if your application asked for WebM there. The length can now be up to 60 milliseconds less than the sound.
 - Disposal is announced like every other change: one last call of the `subscribe` listeners and one last `state` event, with the status `disposed`. Before, a component that showed a recorder it did not own went on showing it as recording.
 
 For recordings made without Recstead:
 
-- New `fixWebmDuration()` in `recstead/webm`: adds the missing length and index to a WebM recording with sound or video, from your own `MediaRecorder` or from a file you have stored. H.264 from Chrome, which is Matroska, counts too. It works in the browser and in Node.js, takes files of any size, and finds the length in the recording itself. It also repairs files that the package `fix-webm-duration` [has made unplayable in WebKit](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration).
+- New `fixWebmDuration()` in `recstead/webm`: adds the missing length and index to a WebM recording with sound or video, from your own `MediaRecorder` or from a file you have stored. H.264 from Chrome, which is Matroska, counts too. It works in the browser and in Node.js, takes files of any size, and finds the length in the recording itself. It corrects the length of 0.001 seconds that Chromium leaves behind [after `requestData()`](https://trigger-xyz.github.io/recstead/problems/no-duration#why-it-happens). For a video without sound, which can end on a still picture, you can pass the time that you measured. It also repairs files that the package `fix-webm-duration` [has made unplayable in WebKit](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration), and adds the index to files that have only been given their length.
 - New `toWav()` and `toSamples()` in `recstead/wav`: convert any recording that the browser can decode to a 16-bit WAV file, or to the samples that a speech model takes, at the rate you ask for.
 
 Checks:
 
 - The browser workflows also run in Google Chrome itself, and a release requires them to pass there.
-- WebM recordings from Chromium, Firefox and WebKit are completed and then played twice in every engine. A video of 2.1 GB is completed too.
+- WebM recordings from Chromium, Firefox and WebKit are completed and then played twice in every engine, also after `requestData()`. They have to start at once. A video of 2.1 GB is completed too.
 - A level meter runs in every engine, and the application stops its copy of the microphone in the middle of a recording.
 - The lifecycle model asks for the live stream at random moments, stops it and removes its track. After every step it checks that no copy outlives its session.
 - The components are tested in every engine on the documentation site. A separate workflow installs them with the current shadcn into a new Next.js application and into shadcn's chatbot template, builds the code from their pages and uses it.

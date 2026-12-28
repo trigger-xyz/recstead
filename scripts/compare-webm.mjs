@@ -10,11 +10,12 @@ import { codeBlocks } from './lib/docs.mjs';
 import { firefoxHome } from './lib/firefox.mjs';
 import { runNpm } from './lib/npm.mjs';
 
-// What packages that repair WebM recordings make of nine short ones and of some that are very large. The results are
-// on the site, in problems/no-duration.md and compare/fix-webm-duration.md. This needs npm's registry, so no check
-// depends on it: run it by hand when one of the packages has a new version.
-// Usage: npm run compare:webm [-- chrome|chromium|firefox|webkit [megabytes...]]. With sizes it leaves out the short ones.
-const [engine = 'chrome', ...sizes] = process.argv.slice(2);
+// What packages that repair WebM recordings make of nine short ones, of three after requestData(), and of some that are
+// very large. The results are on the site, in problems/no-duration.md and compare/fix-webm-duration.md. This needs npm's
+// registry, so no check depends on it: run it by hand when one of the packages has a new version.
+// Usage: npm run compare:webm [-- chrome|chromium|firefox|webkit [short | megabytes...]]. With sizes it leaves out the short ones.
+const [engine = 'chrome', ...rest] = process.argv.slice(2);
+const sizes = rest.filter(size => size !== 'short').map(Number);
 
 /** The function on the page that gives a package only the start of the recording. */
 const onlyStart = codeBlocks((await readFile('site/compare/fix-webm-duration.md', 'utf8')).replaceAll('\r\n', '\n')).find(({ code }) => code.includes('function fixLongRecording'))?.code;
@@ -34,7 +35,11 @@ const PACKAGES = [
   };` },
   { name: 'recstead/webm', code: `import { fixWebmDuration } from ${JSON.stringify(resolve('dist/webm.js'))}; export default blob => fixWebmDuration(blob);` },
 ];
-const RECORDINGS = ['chromium', 'firefox', 'webkit'].flatMap(engine => ['sound', 'video', 'canvas'].map(kind => `${engine}-${kind}.webm`));
+const KINDS = ['sound', 'video', 'canvas'];
+const RECORDINGS = {
+  'made in chunks': ['chromium', 'firefox', 'webkit'].flatMap(engine => KINDS.map(kind => `${engine}-${kind}.webm`)),
+  'after requestData()': KINDS.map(kind => `chromium-${kind}.request-data.webm`),
+};
 
 /** A private window would keep every Blob in memory, and has less room for them. @type {Record<string, (profile: string) => Promise<import('@playwright/test').BrowserContext>>} */
 const BROWSERS = {
@@ -44,7 +49,7 @@ const BROWSERS = {
   webkit: profile => webkit.launchPersistentContext(profile),
 };
 const launch = BROWSERS[engine];
-if (!launch) throw new Error(`Usage: npm run compare:webm [-- ${Object.keys(BROWSERS).join('|')} [megabytes...]]`);
+if (!launch || sizes.some(Number.isNaN)) throw new Error(`Usage: npm run compare:webm [-- ${Object.keys(BROWSERS).join('|')} [short | megabytes...]]`);
 
 /** The memory of the page, in megabytes. Only Chromium's processes tell which profile they belong to. @param {string} profile */
 function memoryOf(profile) {
@@ -55,24 +60,38 @@ function memoryOf(profile) {
 }
 
 /** @typedef {{ repairs: ((recording: Blob, milliseconds: number) => Promise<Blob>)[]; first?: Blob }} Packages */
-/** Runs in the page. How an ordinary player fares with each recording: it shows the length, jumps near the end, and plays to the end twice. @param {[index: number, names: string[]]} task */
+/**
+ * Runs in the page. How an ordinary player fares with each recording: it shows the length, jumps near the end, and plays to
+ * the end twice. Another one starts from the beginning, a second after it was loaded. @param {[index: number, names: string[]]} task
+ */
 async function play([index, names]) {
   const { repairs } = /** @type {Packages} */ (/** @type {unknown} */ (window));
   return Promise.all(names.map(async name => {
-    const recording = await (await fetch(`/${name}`)).blob();
-    const player = document.body.appendChild(Object.assign(document.createElement('video'), { muted: true, controls: true, src: URL.createObjectURL(await /** @type {(typeof repairs)[number]} */ (repairs[index])(recording, 4300)) }));
+    const src = URL.createObjectURL(await /** @type {(typeof repairs)[number]} */ (repairs[index])(await (await fetch(`/${name}`)).blob(), 4300));
+    const [player, other] = [0, 1].map(() => document.body.appendChild(Object.assign(document.createElement('video'), { muted: true, controls: true, src })));
+    if (!player || !other) throw new Error('No player');
     const waitFor = (/** @type {string} */ event) => new Promise(done => { player.addEventListener(event, () => done(true), { once: true }); setTimeout(done, 9000, false); });
-    await waitFor('loadedmetadata');
-    const length = Math.abs(player.duration - 4.3) < 0.2;
-    const seeked = waitFor('seeked');
-    player.currentTime = 3.8;
-    let plays = await seeked && Math.abs(player.currentTime - 3.8) < 0.1;
-    for (let turn = 0; turn < 2 && plays; turn++) {
-      const ended = waitFor('ended');
-      player.play().catch(() => {});
-      plays = Boolean(await ended);
-    }
-    return { name, length, plays };
+    const jumps = async () => {
+      await waitFor('loadedmetadata');
+      const length = Math.abs(player.duration - 4.3) < 0.2;
+      const seeked = waitFor('seeked');
+      player.currentTime = 3.8;
+      let plays = await seeked && Math.abs(player.currentTime - 3.8) < 0.1;
+      for (let turn = 0; turn < 2 && plays; turn++) {
+        const ended = waitFor('ended');
+        player.play().catch(() => {});
+        plays = Boolean(await ended);
+      }
+      return { length, plays };
+    };
+    const begins = async () => {
+      await new Promise(done => { setTimeout(done, 1000); });
+      const pressed = performance.now();
+      other.play().catch(() => {});
+      while (other.currentTime < 0.05 && performance.now() - pressed < 5000) await new Promise(done => { setTimeout(done, 20); });
+      return { starts: other.currentTime >= 0.05 };
+    };
+    return Object.assign({ name }, ...await Promise.all([jumps(), begins()]));
   }));
 }
 /** Runs in the page. Repairs a long recording, and reads what the start of the result says. @param {{ recording: Blob; milliseconds: number }} long @param {number} index */
@@ -123,7 +142,7 @@ try {
     } }] });
   const listening = server = createServer((request, response) => {
     void (async () => {
-      const name = RECORDINGS.find(name => request.url === `/${name}`);
+      const name = Object.values(RECORDINGS).flat().find(name => request.url === `/${name}`);
       response.writeHead(200, { 'Content-Type': name ? 'video/webm' : request.url === '/packages.js' ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8' });
       response.end(name ? await readFile(`tests/fixtures/recordings/${name}`) : request.url === '/packages.js' ? script?.text : '<!doctype html><script src="/packages.js"></script>');
     })();
@@ -147,16 +166,20 @@ try {
   visits = await open();
   console.log(`${engine} ${/(?:Chrome|Firefox|Version)\/([\d.]+)/.exec(await /** @type {(typeof visits)[number]} */ (visits[0]).page.evaluate(() => navigator.userAgent))?.[1]}, ${new Date().toISOString().slice(0, 10)}`);
   if (!sizes.length) {
-    console.log(`\n${RECORDINGS.length} recordings of 4.3 s: ${RECORDINGS.join(', ')}`);
-    const seen = await Promise.all(visits.map(({ page }, index) => page.evaluate(play, /** @type {[number, string[]]} */ ([index, RECORDINGS]))));
-    for (const [index, results] of seen.entries()) {
-      const failed = (/** @type {'length' | 'plays'} */ what) => results.filter(result => !result[what]).map(({ name }) => name.replace('.webm', ''));
-      const count = (/** @type {'length' | 'plays'} */ what) => `${RECORDINGS.length - failed(what).length} of ${RECORDINGS.length}${failed(what).length && failed(what).length < RECORDINGS.length ? ` (not ${failed(what).join(', ')})` : ''}`;
-      console.log(`  ${(PACKAGES[index]?.name ?? '').padEnd(30)} right length ${count('length')}; seeks and plays twice ${count('plays')}`);
+    for (const [what, names] of Object.entries(RECORDINGS)) {
+      console.log(`\n${names.length} recordings of 4.3 s ${what}: ${names.join(', ')}`);
+      const seen = await Promise.all(visits.map(({ page }, index) => page.evaluate(play, /** @type {[number, string[]]} */ ([index, names]))));
+      for (const [index, results] of seen.entries()) {
+        const count = (/** @type {'length' | 'plays' | 'starts'} */ what) => {
+          const failed = results.filter(result => !result[what]).map(({ name }) => name.replace('.webm', ''));
+          return `${names.length - failed.length} of ${names.length}${failed.length && failed.length < names.length ? ` (not ${failed.join(', ')})` : ''}`;
+        };
+        console.log(`  ${(PACKAGES[index]?.name ?? '').padEnd(30)} right length ${count('length')}; seeks and plays twice ${count('plays')}; starts at once ${count('starts')}`);
+      }
     }
   }
   const start = await readFile('tests/fixtures/recordings/chromium-canvas.webm', 'base64');
-  for (const megabytes of sizes.length ? sizes.map(Number) : [1000, 1900, 2300]) {
+  for (const megabytes of rest.length ? sizes : [1000, 1900, 2300]) {
     if (!visits.length) visits = await open();
     console.log(`\n${megabytes} MB`);
     for (const [index, { profile, page }] of visits.entries()) {
