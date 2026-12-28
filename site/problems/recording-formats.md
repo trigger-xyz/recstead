@@ -15,7 +15,7 @@ Measured with Chromium 159, Firefox 159 and WebKit 27.2:
 | --- | --- | --- | --- | --- |
 | Chromium | `audio/webm;codecs=opus` | Yes | Yes | No |
 | Firefox | `audio/ogg; codecs=opus` | Yes | No | Yes |
-| WebKit | `audio/mp4; codecs=mp4a.40.2` | Yes | Yes | No |
+| WebKit | `audio/mp4; codecs=mp4a.40.2` | Yes. In Safari [since 18.4](https://webkit.org/blog/16574/webkit-features-in-safari-18-4/) | Yes | No |
 
 Older versions differ, and so can platforms, so ask the browser:
 

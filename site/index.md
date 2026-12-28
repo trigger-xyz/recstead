@@ -27,6 +27,8 @@ A microphone button for your text field, installed as source with shadcn. It sho
 npx shadcn@latest add trigger-xyz/recstead/voice-input
 ```
 
+The text comes from a [route on your server](./recipes/transcribe.md) or, without a server and an API key, from [a speech model in the browser](./recipes/transcribe-in-browser.md). For [assistant-ui](./recipes/assistant-ui.md) there is an adapter.
+
 For voice messages and notes, the [voice recorder](./components/voice-recorder.md) adds pause, playback, and a decision to send or discard.
 
 ## A recorder in one component

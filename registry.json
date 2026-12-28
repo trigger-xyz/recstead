@@ -70,6 +70,31 @@
       ],
       "envVars": { "OPENAI_API_KEY": "" },
       "docs": "Put your key in OPENAI_API_KEY, in .env.local. Before you deploy, check who may call this route: every call spends your API credit."
+    },
+    {
+      "name": "transcribe-in-browser",
+      "type": "registry:lib",
+      "title": "Speech to text in the browser",
+      "description": "Turns a recording into text on the visitor's own device, without a server or an API key. A Whisper model for about 100 languages, in a worker of its own.",
+      "categories": ["ai", "audio"],
+      "dependencies": ["recstead@^1.0.0", "@huggingface/transformers@^4.3.2"],
+      "files": [
+        { "path": "registry/transcribe-in-browser.ts", "type": "registry:lib" },
+        { "path": "registry/speech-worker.ts", "type": "registry:lib" }
+      ],
+      "docs": "Give it to the voice input: <VoiceInput onTranscript={insert} transcribe={transcribeInBrowser} />. The first use downloads a speech model of 80 MB, so tell people before. Usage: https://trigger-xyz.github.io/recstead/recipes/transcribe-in-browser"
+    },
+    {
+      "name": "assistant-ui-dictation",
+      "type": "registry:lib",
+      "title": "Dictation for assistant-ui",
+      "description": "Turns on the microphone button of assistant-ui. It records in any browser, and the text comes from your own speech-to-text service or from a model in the browser.",
+      "categories": ["ai", "chat", "audio"],
+      "dependencies": ["recstead@^1.0.0"],
+      "files": [
+        { "path": "registry/dictation-adapter.ts", "type": "registry:lib" }
+      ],
+      "docs": "Give your runtime adapters: { dictation }, with const dictation = createDictationAdapter(). Then let it follow the threads, so that a recording ends when the user opens another one: useEffect(() => dictation.follow(runtime.threads), [dictation, runtime]). It sends each recording to /api/transcribe and expects { text } back. In a Next.js app, add trigger-xyz/recstead/transcribe-route for that. Usage: https://trigger-xyz.github.io/recstead/recipes/assistant-ui"
     }
   ]
 }

@@ -17,7 +17,8 @@ const problems: string[] = [];
 test.beforeEach(async ({ page, browserName }) => {
   test.skip(lacksNativeRecorder(browserName), 'This build has no MediaRecorder.');
   problems.length = 0;
-  page.on('pageerror', error => problems.push(error.message));
+  // WebKit itself complains about a page that was left while it looked into its cache.
+  page.on('pageerror', error => { if (error.message !== 'Context is stopped') problems.push(error.message); });
   page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
   await observeCapture(page, usesGeneratedSource(browserName));
 });
@@ -361,7 +362,7 @@ test('the formats page describes this engine', async ({ page, browser, browserNa
   expect(standard.typeAfterStop === '').toBe(browserName === 'firefox');
   for (const [container, type] of Object.entries(TYPES)) {
     const supported = await page.evaluate(type => MediaRecorder.isTypeSupported(type), type);
-    expect(supported ? 'Yes' : 'No', `${engine} records ${container}`).toBe(row?.[container]);
+    expect(supported ? 'Yes' : 'No', `${engine} records ${container}`).toBe(row?.[container]?.split('.')[0]);
     if (supported) expect((await recordNatively(page, type, undefined)).type).toContain(type);
   }
   expect(await page.evaluate(() => ['audio/mpeg', 'audio/mp3', 'audio/wav'].filter(type => MediaRecorder.isTypeSupported(type)))).toEqual([]);

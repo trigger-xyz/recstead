@@ -22,11 +22,21 @@ test('the registry lists every component file, for this version of the package',
   const [major] = version.split('.');
   for (const item of items) {
     const sources = await Promise.all(item.files.map(file => readText(file.path)));
-    const imports = pattern => sources.some(source => pattern.test(source));
-    assert.deepEqual(item.dependencies ?? [], imports(/from "recstead(\/react)?"/) ? [`${name}@^${major}.0.0`] : [], item.name);
-    assert.deepEqual(item.registryDependencies ?? [], imports(/from "@\/components\/ui\/button"/) ? ['button'] : [], item.name);
-    // A component that uses another one of ours brings its file along, so that every item can be installed alone.
-    for (const [, used] of sources.join('\n').matchAll(/from "@\/components\/([\w-]+)"/g)) assert(item.files.some(file => file.path === `registry/${used}.tsx`), `${item.name} needs ${used}`);
+    const imported = [...new Set(sources.flatMap(source => [...source.matchAll(/(?:from|new URL\() ?"([^"]+)"/g)].map(([, from]) => from)))];
+    // The package comes in this version. Every project with shadcn has React already, and assistant-ui is where its adapter goes.
+    const packages = [...new Set(imported.filter(from => /^[@\w]/.test(from) && !/^(?:@\/|react$|@assistant-ui\/react$)/.test(from)).map(from => /^(?:@[\w-]+\/)?[\w-]+/.exec(from)[0]))];
+    const versions = Object.fromEntries((item.dependencies ?? []).map(dependency => dependency.split(/@(?=\^)/)));
+    assert.deepEqual(Object.keys(versions).sort(), packages.sort(), item.name);
+    if (name in versions) assert.equal(versions[name], `^${major}.0.0`, item.name);
+    assert.deepEqual(item.registryDependencies ?? [], imported.includes('@/components/ui/button') ? ['button'] : [], item.name);
+    // Whatever uses another file of ours brings it along, so that every item can be installed alone.
+    for (const from of imported) {
+      const [, used] = /^(?:\.|@\/(?:components|hooks|lib(?!\/utils$)))\/([\w-]+)$/.exec(from) ?? [];
+      if (used) assert(item.files.some(file => file.path.replace(/\.tsx?$/, '') === `registry/${used}`), `${item.name} needs ${used}`);
+    }
+    // The preview on the site has no packages of its own, and gets this one from a CDN.
+    const speech = versions['@huggingface/transformers'];
+    if (speech) assert((await readText('site/preview/transformers.js')).includes(`/@huggingface/transformers@${speech.replace('^', '')}/`), 'The preview must use the version that is installed.');
     for (const [link] of item.docs.matchAll(/https:\/\/[^\s]+/g)) assert(link.startsWith('https://trigger-xyz.github.io/recstead/'), link);
   }
 });

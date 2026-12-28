@@ -1,12 +1,12 @@
 # Installs the components with today's shadcn into a new application, as their page says, and uses them.
-# It needs shadcn's servers and builds with the newest Next.js and AI SDK, so no merge and no release waits for it.
+# It needs shadcn's servers and builds with the newest Next.js, AI SDK and assistant-ui, so no merge and no release waits for it.
 name: Components
 on:
   push:
     branches: [main]
-    paths: [registry.json, 'registry/**', 'site/components/**', 'site/recipes/**', 'site/compare/**', 'src/**', scripts/check-registry.mjs, .github/workflows/components.yml]
+    paths: [registry.json, 'registry/**', 'site/components/**', 'site/recipes/**', 'site/compare/**', 'src/**', 'tests/fixtures/speech/**', scripts/check-registry.mjs, scripts/lib/registry.mjs, .github/workflows/components.yml]
   schedule:
-    # Weekly: new versions of shadcn, Next.js and the AI SDK, without a change here.
+    # Weekly: new versions of shadcn, Next.js, the AI SDK and assistant-ui, without a change here.
     - cron: '41 5 * * 1'
   workflow_dispatch:
 permissions:

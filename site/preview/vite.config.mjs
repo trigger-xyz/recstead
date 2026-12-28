@@ -11,11 +11,13 @@ export default defineConfig({
   plugins: [tailwindcss()],
   resolve: { alias: [
     { find: /^@\/components\/ui\//, replacement: path('./shadcn/') },
-    { find: /^@\/(components|hooks)\//, replacement: path('../../registry/') },
-    { find: /^@\/lib\//, replacement: path('./shadcn/') },
-    { find: 'recstead/react', replacement: path('../../dist/react.js') },
+    { find: '@/lib/utils', replacement: path('./shadcn/utils.ts') },
+    { find: /^@\/(components|hooks|lib)\//, replacement: path('../../registry/') },
+    { find: '@huggingface/transformers', replacement: path('./transformers.js') },
+    { find: /^recstead\/(\w+)$/, replacement: path('../../dist/$1.js') },
     { find: 'recstead', replacement: path('../../dist/index.js') },
   ] },
+  worker: { format: 'es' },
   server: { fs: { allow: [path('../..')] } },
   // The bundler drops the 'use client' directives, which have no meaning here.
   build: { outDir: '../.vitepress/dist/preview', emptyOutDir: true, rolldownOptions: { checks: { moduleLevelDirective: false } } },

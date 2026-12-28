@@ -3,13 +3,13 @@ import { Button } from '@/components/ui/button';
 import { VoiceInput, type VoiceInputProps } from '@/components/voice-input';
 
 /** A chat's text field with voice input: the transcript joins what is already typed, and only Send sends. */
-export function Composer(options: Pick<VoiceInputProps, 'transcribe' | 'disabled'>) {
+export function Composer({ note, ...options }: Pick<VoiceInputProps, 'transcribe' | 'disabled'> & { note?: string }) {
   const [draft, setDraft] = useState('');
   const [sent, setSent] = useState<string[]>([]);
 
   return (
     <main className="mx-auto flex min-h-svh max-w-xl flex-col justify-end gap-3 p-3">
-      <p className="text-sm">Press the microphone and tell me something.</p>
+      <p className="text-sm">{note || 'Press the microphone and tell me something.'}</p>
       <ul className="flex flex-col items-end gap-2" aria-label="Sent messages">
         {sent.map((text, index) => (
           <li key={index} className="max-w-[85%] rounded-2xl bg-muted px-3 py-2 text-sm wrap-anywhere">{text}</li>

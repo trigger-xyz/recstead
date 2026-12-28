@@ -16,8 +16,8 @@
       "@/components/ui/*": ["./preview/shadcn/*"],
       "@/components/*": ["../registry/*"],
       "@/hooks/*": ["../registry/*"],
-      "@/lib/*": ["./preview/shadcn/*"]
+      "@/lib/*": ["./preview/shadcn/*", "../registry/*"]
     }
   },
-  "include": ["demo/**/*.tsx", "preview/**/*", "../registry/*", ".vitepress/config.mts", ".vitepress/theme/*.ts"]
+  "include": ["demo/**/*.tsx", "preview/**/*", "../registry/*", "../tests/fixtures/docs/packages.d.ts", ".vitepress/config.mts", ".vitepress/theme/*.ts"]
 }

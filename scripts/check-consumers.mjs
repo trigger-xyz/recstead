@@ -63,7 +63,7 @@ try {
   // 2. Next.js production application.
   const app = join(temp, 'next');
   await cp('tests/fixtures/next', app, { recursive: true });
-  const example = codeBlocks((await readFile('README.md', 'utf8')).replaceAll('\r\n', '\n')).find(({ language }) => language === 'tsx');
+  const example = codeBlocks((await readFile('README.md', 'utf8')).replaceAll('\r\n', '\n')).find(({ code }) => code.includes('export function VoiceRecorder()'));
   assert(example, 'The README has no React example.');
   await writeFile(join(app, 'app/readme/voice-recorder.tsx'), example.code);
   // The recipe's blocks start with the path of the file they are.

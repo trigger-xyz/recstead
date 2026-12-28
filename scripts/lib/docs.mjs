@@ -163,7 +163,8 @@ export async function checkDocs({ root, project, version }) {
   // A block that imports Recstead stands alone, as a reader would copy it. Any other block is a fragment
   // of an application, and compiles against the names the surrounding text introduces.
   const sources = join(project, 'docs-blocks');
-  const compiled = { standalone: ['application.d.ts'], fragments: ['application.d.ts', 'context.d.ts'] };
+  const packages = ['application.d.ts', 'packages.d.ts'];
+  const compiled = { standalone: [...packages], fragments: [...packages, 'context.d.ts'] };
   for (const file of files) {
     const text = await readText(join(root, file));
     problems.push(...wrongVersions(text, version).map(problem => `${file}: ${problem}`));
@@ -178,16 +179,20 @@ export async function checkDocs({ root, project, version }) {
     }
   }
   assert.equal(problems.length, 0, `The documentation does not match the package:\n${problems.join('\n')}`);
-  const blocks = compiled.standalone.length + compiled.fragments.length - 3;
-  assert(compiled.standalone.length > 1 && compiled.fragments.length > 2, 'No TypeScript block was found in the documentation.');
+  const blocks = compiled.standalone.length + compiled.fragments.length - 2 * packages.length - 1;
+  assert(compiled.standalone.length > packages.length && compiled.fragments.length > packages.length + 1, 'No TypeScript block was found in the documentation.');
 
   await cp(join(root, 'tests/fixtures/docs'), sources, { recursive: true });
   // The components, where shadcn puts them. They must compile against this package too.
   await cp(join(root, 'registry'), join(sources, 'registry'), { recursive: true });
-  const paths = Object.fromEntries((await readdir(join(root, 'registry'))).map(name => [`@/${name.startsWith('use-') ? 'hooks' : 'components'}/${name.replace(/\.tsx?$/, '')}`, [`./registry/${name}`]]));
+  /** @type {{ items: import('./registry.mjs').RegistryItem[] }} */
+  const { items } = JSON.parse(await readText(join(root, 'registry.json')));
+  const folders = { 'registry:component': 'components', 'registry:hook': 'hooks', 'registry:lib': 'lib' };
+  const paths = Object.fromEntries(items.flatMap(item => item.files).filter(file => file.type in folders)
+    .map(({ path, type }) => [`@/${folders[/** @type {keyof typeof folders} */ (type)]}/${path.replace(/^registry\/|\.tsx?$/g, '')}`, [`./${path}`]]));
   for (const [name, files] of Object.entries(compiled)) {
     const config = join(sources, `tsconfig.${name}.json`);
-    await writeFile(config, JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', jsx: 'react-jsx',
+    await writeFile(config, JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', jsx: 'react-jsx',
       lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [], strict: true, exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true, noEmit: true, skipLibCheck: false, paths }, files }));
     execFileSync(process.execPath, [join(root, 'node_modules/typescript-7/bin/tsc'), '-p', config], { cwd: sources, stdio: 'inherit' });
   }

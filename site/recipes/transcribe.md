@@ -7,7 +7,7 @@ description: Record the microphone in a React component, send it to a Next.js ro
 
 The browser records, your server adds the API key and forwards the audio, and the text comes back. Both files below are built and run in a real Next.js application on every change, with a stand-in for the API.
 
-To put a microphone button into a chat box, use the finished [voice input component](../components/voice-input.md). This page shows how it works underneath, in a plain component that you can build on.
+To put a microphone button into a chat box, use the finished [voice input component](../components/voice-input.md). This page shows how it works underneath, in a plain component that you can build on. If the recording should not leave the device, or you have no server, [a model in the browser](transcribe-in-browser.md) can write the text.
 
 ## The route
 

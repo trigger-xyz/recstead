@@ -63,7 +63,7 @@ const PACKAGES = [
       useEffect(() => { if (recordingBlob) done(recordingBlob); }, [recordingBlob]);
       return { start: startRecording, stop: stopRecording };
     }` },
-  { name: 'wavesurfer.js', version: '8.1.5', code: `
+  { name: 'wavesurfer.js', version: '8.1.6', code: `
     import { useEffect, useRef } from 'react';
     import WaveSurfer from 'wavesurfer.js';
     import RecordPlugin from 'wavesurfer.js/dist/plugins/record.esm.js';

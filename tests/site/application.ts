@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test as base, expect, type Page } from '@playwright/test';
@@ -25,6 +26,9 @@ export interface Application {
   calls: Call[];
 }
 
+/** What the preview of speech to text gets from a CDN. Here the application's server has a stand-in for it. */
+const LIBRARY = /https:\/\/cdn\.jsdelivr\.net\/npm\/@huggingface\/transformers@[^"']+/;
+
 /** The site with the server routes that the components expect, on one address, as in an application. */
 export const test = base.extend<{ app: Application }>({
   app: async ({ page, baseURL, browserName }, use) => {
@@ -39,10 +43,16 @@ export const test = base.extend<{ app: Application }>({
     const calls: Call[] = [];
     const server = createServer((request, response) => { void (async () => {
       const { url = '/', method = '' } = request;
+      if (url === '/library.js') {
+        response.writeHead(200, { 'Content-Type': 'text/javascript' });
+        response.end(await readFile('tests/site/speech-model.mjs'));
+        return;
+      }
       if (!url.startsWith('/api/')) {
         const file = await fetch(new URL(url, baseURL));
-        response.writeHead(file.status, { 'Content-Type': file.headers.get('content-type') ?? 'text/plain' });
-        response.end(Buffer.from(await file.arrayBuffer()));
+        const type = file.headers.get('content-type') ?? 'text/plain';
+        response.writeHead(file.status, { 'Content-Type': type });
+        response.end(type.startsWith('text/javascript') ? (await file.text()).replace(LIBRARY, '/library.js') : Buffer.from(await file.arrayBuffer()));
         return;
       }
       const parts: Buffer[] = [];

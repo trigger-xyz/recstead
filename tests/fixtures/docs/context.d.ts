@@ -19,6 +19,12 @@ declare global {
   const VoiceInput: typeof import('@/components/voice-input').VoiceInput;
   const VoiceRecorder: typeof import('@/components/voice-recorder').VoiceRecorder;
   const { useSilence, watchSilence }: typeof import('@/hooks/use-silence');
+  const { transcribeInBrowser }: typeof import('@/lib/transcribe-in-browser');
+  const file: File;
+  // The settings of Transformers.js, inside the worker.
+  const env: typeof import('@huggingface/transformers').env;
+  const runtime: import('@assistant-ui/react').AssistantRuntime;
+  const { createDictationAdapter }: typeof import('@/lib/dictation-adapter');
   const options: Core.RecorderOptions;
   const onEvent: (event: Core.RecorderEvent) => void;
   const result: Core.RecordingResult;

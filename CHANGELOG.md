@@ -9,6 +9,8 @@ Components, which [shadcn](https://ui.shadcn.com/docs/cli) copies into your proj
 - New [voice input](https://trigger-xyz.github.io/recstead/components/voice-input): a microphone button for a chat box or any text field, with a waveform, the time, and a message for each failure. A recording survives a failed request, so nobody has to repeat what they said.
 - New [voice recorder](https://trigger-xyz.github.io/recstead/components/voice-recorder) for voice messages and notes: record, pause, listen, and then send or discard. It keeps the recording until your code has stored it.
 - New `useSilence()` hook, which [ends a recording when the user stops talking](https://trigger-xyz.github.io/recstead/recipes/stop-on-silence). Its core is a plain function that takes any microphone.
+- New `transcribeInBrowser()`, which turns speech into text [on the visitor's device](https://trigger-xyz.github.io/recstead/recipes/transcribe-in-browser), without a server or an API key. It runs Whisper in a worker, finds the language, usually returns nothing for silence, and loses much less of long recordings than the library does by itself.
+- New adapter for [assistant-ui](https://trigger-xyz.github.io/recstead/recipes/assistant-ui), which turns on its microphone button. The text comes from your server or from the model in the browser.
 - New transcription route for Next.js, the one that the recipe explains. It now says when the API key is missing, stops when the user cancels, and answers 502 when the speech service cannot be reached or sends no text.
 
 Core and React:

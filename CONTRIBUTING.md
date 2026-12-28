@@ -58,7 +58,7 @@ Changes affecting native capture, codecs or cleanup also need the [browser check
 
 `registry/` holds the components that people install with shadcn, and `registry.json` lists them. shadcn reads both from the `main` branch, so a change there reaches new installations as soon as it is pushed.
 
-The files become part of someone else's project. Keep them short, in shadcn's code style, and free of other dependencies than `recstead` and shadcn's own parts. They may use only what the published version of the package has.
+The files become part of someone else's project. Keep them short, in shadcn's code style, and free of other dependencies than `recstead` and shadcn's own parts. Only `transcribe-in-browser` needs another package, for its speech model. The preview gets that package from a CDN, in the version that `registry.json` names. The adapter for assistant-ui only uses its types. They may use only what the published version of the package has.
 
 ```sh
 npm run build

@@ -267,7 +267,7 @@ test('a documentation block that does not compile fails at its own line of the d
   for (const name of ['@types/react', 'csstype']) await symlink(resolve('node_modules', name), join(project, 'node_modules', name), linkType);
   for (const name of ['dist', 'package.json']) await cp(name, join(project, 'node_modules/recstead', name), { recursive: true });
   await writeFile(join(project, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
-  for (const name of ['package-lock.json', 'CHANGELOG.md', 'docs/api.md', 'registry', 'tests/fixtures/docs']) await cp(name, join(root, name), { recursive: true });
+  for (const name of ['package-lock.json', 'CHANGELOG.md', 'docs/api.md', 'registry.json', 'registry', 'tests/fixtures/docs']) await cp(name, join(root, name), { recursive: true });
   for (const name of ['CONTRIBUTING.md', 'SECURITY.md', 'examples/README.md', 'site/recipes/recipe.md', 'site/node_modules/README.md', 'skills/recstead/SKILL.md']) await writeFile(join(root, name), 'Text\n');
   /** @type {{ version: string }} */
   const { version } = JSON.parse(await readFile('package.json', 'utf8'));

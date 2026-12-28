@@ -11,6 +11,8 @@ license: MIT
 | The task | Use |
 | --- | --- |
 | Speech into a text field or a chat box, with shadcn/ui | The component `voice-input`, and `transcribe-route` in Next.js |
+| Speech to text without a server or an API key | `transcribe-in-browser`, a model of 80 MB that runs on the device |
+| Voice input in assistant-ui | `assistant-ui-dictation`, an adapter for its own microphone button |
 | Voice messages, notes or a form field, with shadcn/ui | The component `voice-recorder` |
 | An interface of your own in React | `useRecorder` from `recstead/react` |
 | No React | `createRecorder` from `recstead` |
@@ -27,6 +29,8 @@ They need a project with [shadcn/ui](https://ui.shadcn.com/docs/installation). E
 npx shadcn@latest add trigger-xyz/recstead/voice-input
 npx shadcn@latest add trigger-xyz/recstead/transcribe-route
 npx shadcn@latest add trigger-xyz/recstead/voice-recorder
+npx shadcn@latest add trigger-xyz/recstead/transcribe-in-browser
+npx shadcn@latest add trigger-xyz/recstead/assistant-ui-dictation
 ```
 
 ```tsx
@@ -51,6 +55,8 @@ npx shadcn@latest add trigger-xyz/recstead/voice-recorder
 
 - `VoiceInput` posts the recording to `/api/transcribe`. Pass `transcribe` for another server.
 - `transcribe-route` needs `OPENAI_API_KEY` on the server.
+- `transcribe-in-browser` needs no server: `<VoiceInput transcribe={transcribeInBrowser} onTranscript={insert} />`. Tell people about the download first. For languages other than English, [take the larger model](https://trigger-xyz.github.io/recstead/recipes/transcribe-in-browser.md).
+- For assistant-ui, give the runtime `adapters: { dictation: createDictationAdapter() }`. It takes the same `transcribe` functions as `VoiceInput`, and [its page](https://trigger-xyz.github.io/recstead/recipes/assistant-ui.md) shows how to display failures.
 - `VoiceRecorder` keeps the recording if `onSave` rejects, so the user can try again.
 
 ## Your own interface

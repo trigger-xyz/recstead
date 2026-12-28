@@ -24,6 +24,8 @@ const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string
   ] },
   { text: 'Recipes', items: [
     { text: 'Record and transcribe', link: '/recipes/transcribe' },
+    { text: 'Speech to text in the browser', link: '/recipes/transcribe-in-browser' },
+    { text: 'Voice input for assistant-ui', link: '/recipes/assistant-ui' },
     { text: 'Stop on silence', link: '/recipes/stop-on-silence' },
     { text: 'Record WAV', link: '/recipes/wav' },
   ] },

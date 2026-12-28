@@ -23,7 +23,17 @@ npx shadcn@latest add trigger-xyz/recstead/voice-input
 npx shadcn@latest add trigger-xyz/recstead/transcribe-route
 ```
 
-The files land in your project and are yours to change. [How to use it](https://trigger-xyz.github.io/recstead/components/voice-input), also in an AI SDK chat or with your own server.
+The files land in your project and are yours to change. [How to use it](https://trigger-xyz.github.io/recstead/components/voice-input), also in an AI SDK chat, in [assistant-ui](https://trigger-xyz.github.io/recstead/recipes/assistant-ui) or with your own server.
+
+To do without a server and an API key, take a speech model that runs in the browser instead of the route. The recording then [never leaves the device](https://trigger-xyz.github.io/recstead/recipes/transcribe-in-browser). Add the model, and give it to the button:
+
+```sh
+npx shadcn@latest add trigger-xyz/recstead/transcribe-in-browser
+```
+
+```tsx
+<VoiceInput onTranscript={insert} transcribe={transcribeInBrowser} />
+```
 
 For voice messages and notes there is a [voice recorder](https://trigger-xyz.github.io/recstead/components/voice-recorder), where people record, pause, listen, and then send or discard:
 
@@ -166,6 +176,8 @@ Every release records in Google Chrome, Chromium, Firefox and WebKit, each with 
 - [API reference](docs/api.md): every option, command, state and error code
 - [Voice input](https://trigger-xyz.github.io/recstead/components/voice-input) and [voice recorder](https://trigger-xyz.github.io/recstead/components/voice-recorder): the components above, with a live preview, their props and what people see in each step
 - [Record and transcribe](https://trigger-xyz.github.io/recstead/recipes/transcribe): a Next.js route that turns speech into text
+- [Speech to text in the browser](https://trigger-xyz.github.io/recstead/recipes/transcribe-in-browser): Whisper on the visitor's device, with what it gets wrong and how fast it is
+- [Voice input for assistant-ui](https://trigger-xyz.github.io/recstead/recipes/assistant-ui): an adapter that turns on its microphone button
 - [Stop on silence](https://trigger-xyz.github.io/recstead/recipes/stop-on-silence): a hook that ends the recording when the user stops talking
 - [Record WAV](https://trigger-xyz.github.io/recstead/recipes/wav): for speech services and models that take nothing else
 - [Browser recording problems](https://trigger-xyz.github.io/recstead/problems/no-duration): recordings without a length, Firefox recordings that other browsers do not play, formats a server refuses, a microphone that stays on, `mediaDevices` that is undefined, and refused permission

@@ -25,6 +25,14 @@ declare module '@ai-sdk/react' {
     sendMessage(message: { text: string }): Promise<void>;
   };
 }
+declare module '@assistant-ui/ai-sdk' {
+  import type { AssistantRuntime, DictationAdapter } from '@assistant-ui/react';
+  export function useChatRuntime(options: { adapters: { dictation: DictationAdapter } }): AssistantRuntime;
+}
+declare module '@/components/assistant-ui/elements/thread.aui' {
+  import type { JSX } from 'react';
+  export function Thread(): JSX.Element;
+}
 declare module '@ai-sdk/openai' {
   export const openai: { transcription(model: string): { readonly modelId: string } };
 }

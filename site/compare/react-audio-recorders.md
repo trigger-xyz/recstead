@@ -62,7 +62,7 @@ It has nothing to stop while the browser still asks for the microphone. If the u
 
 None of the four converts the recording that it gives you, unless you ask `react-media-recorder` for a WAV. You get WebM from Chromium, Ogg from Firefox and MP4 from Safari, and your server has to [accept all three](../problems/recording-formats.md).
 
-The Record plugin of wavesurfer.js 8.1.5 is different: it makes WebM in every browser that can. Players do not know [how long](../problems/no-duration.md) such a recording from Firefox or Safari is, and Chrome plays the one from Firefox [only once](../problems/firefox-webm.md). `fixWebmDuration` cures both, whatever made the file:
+The Record plugin of wavesurfer.js 8.1.6 is different: it makes WebM in every browser that can. Players do not know [how long](../problems/no-duration.md) such a recording from Firefox or Safari is, and Chrome plays the one from Firefox [only once](../problems/firefox-webm.md). `fixWebmDuration` cures both, whatever made the file:
 
 ```ts
 import { fixWebmDuration } from 'recstead/webm';

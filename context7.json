@@ -6,6 +6,8 @@
   "excludeFiles": ["CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md"],
   "rules": [
     "For a finished interface, install a component: npx shadcn@latest add trigger-xyz/recstead/voice-input (speech into a text field) or trigger-xyz/recstead/voice-recorder (voice messages and notes).",
+    "For speech to text without a server or an API key, add trigger-xyz/recstead/transcribe-in-browser and pass transcribeInBrowser as the transcribe prop of VoiceInput. It downloads a model of 80 MB once.",
+    "For assistant-ui, add trigger-xyz/recstead/assistant-ui-dictation and give the runtime adapters: { dictation: createDictationAdapter() }.",
     "In React, use useRecorder from recstead/react. Without React, use createRecorder from recstead and call dispose() at the end.",
     "Send result.blob as it is. It is a File with its real type and name: WebM in Chromium, Ogg in Firefox, MP4 in Safari. Never relabel it as MP3 or WAV.",
     "Call start() from a click, on HTTPS or localhost. Handle its rejection, and show recorder.error to the user."

@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { elements } from '../helpers/webm.mjs';
 
 declare global {
   interface Window {
@@ -226,11 +227,48 @@ export async function decodedSeconds(page: Page, label: string): Promise<number>
   });
 }
 
+/**
+ * How much sound a WebM recording is missing, in seconds. On a busy machine Chromium loses pieces of 10 ms. Its clock
+ * goes on, so the times in the file have gaps there, and the recording is that much longer than its sound.
+ */
+export async function lostSeconds(page: Page, label: string): Promise<number> {
+  const base64 = await page.getByLabel(label, { exact: true }).evaluate(async element => {
+    if (!(element instanceof HTMLAudioElement)) throw new Error('Expected an audio player');
+    const reader = new FileReader();
+    const read = new Promise(done => { reader.onload = done; });
+    reader.readAsDataURL(await (await fetch(element.src)).blob());
+    await read;
+    return String(reader.result).split(',')[1];
+  });
+  const bytes = Buffer.from(base64, 'base64');
+  if (bytes.subarray(0, 4).toString('hex') !== '1a45dfa3') return 0;
+  let cluster = 0;
+  let expected: number | undefined;
+  let lost = 0;
+  for (const { id, body, end } of elements(bytes)) {
+    if (id === 'e7') cluster = bytes.readUIntBE(body, end - body);
+    if (id !== 'a3') continue;
+    const time = cluster + bytes.readInt16BE(body + 1);
+    lost += time - (expected ?? time);
+    expected = time + packetMs(bytes.subarray(body + 4));
+  }
+  return lost / 1000;
+}
+
+/** An Opus packet says in its first byte how long it is: RFC 6716, section 3.1. */
+function packetMs([first, second]: Uint8Array): number {
+  const kind = first >> 3;
+  const frame = kind < 12 ? [10, 20, 40, 60][kind & 3] : kind < 16 ? [10, 20][kind & 1] : [2.5, 5, 10, 20][kind & 3];
+  return frame * [1, 2, 2, second & 63][first & 3];
+}
+
 export interface Playback { durationSeconds: number; seekableSeconds: number; seekedSeconds: number; ended: boolean; replayed: boolean }
 
 /** What a person sees in the player: its length, how far it seeks, whether it reaches the end and whether it plays again. */
 export async function playback(page: Page, label: string): Promise<Playback> {
-  return page.getByLabel(label, { exact: true }).evaluate(async element => {
+  // Now and then WebKit ends a WebM recording again at once, or hangs, whoever wrote the file. Another press starts it over.
+  const presses = page.context().browser()?.browserType().name() === 'webkit' ? 3 : 1;
+  return page.getByLabel(label, { exact: true }).evaluate(async (element, presses) => {
     if (!(element instanceof HTMLMediaElement)) throw new Error('Expected a player');
     // Firefox reports an error for every sound that it plays aloud on a host without a sound output.
     element.muted = true;
@@ -253,17 +291,23 @@ export async function playback(page: Page, label: string): Promise<Playback> {
     const ended = reached('ended', () => element.ended);
     void element.play().catch(() => {});
     if (!await ended) return { durationSeconds, seekableSeconds, seekedSeconds, ended: false, replayed: false };
-    void element.play().catch(() => {});
-    const replayed = await new Promise<boolean>(resolve => {
-      const timer = setTimeout(() => { resolve(false); }, 5_000);
-      element.addEventListener('timeupdate', () => {
-        if (element.ended || element.seeking || element.currentTime < 0.05 || element.currentTime > seekedSeconds) return;
-        clearTimeout(timer); resolve(element.error === null);
+    let replayed = false;
+    for (let press = 0; press < presses && !replayed; press++) {
+      element.pause();
+      void element.play().catch(() => {});
+      replayed = await new Promise<boolean>(resolve => {
+        const timer = setTimeout(() => { resolve(false); }, 5_000);
+        const give = (result: boolean): void => { clearTimeout(timer); resolve(result); };
+        element.addEventListener('timeupdate', () => {
+          if (element.ended || element.seeking || element.currentTime < 0.05 || element.currentTime > seekedSeconds) return;
+          give(element.error === null);
+        });
+        element.addEventListener('ended', () => { give(false); }, { once: true });
       });
-    });
+    }
     element.pause();
     return { durationSeconds, seekableSeconds, seekedSeconds, ended: true, replayed };
-  });
+  }, presses);
 }
 
 /** Size, hash and type of the audio exactly as the latest native recorder delivered it. */

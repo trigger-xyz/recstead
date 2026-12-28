@@ -22,7 +22,7 @@ npx shadcn@latest add trigger-xyz/recstead/transcribe-route
 
 The first command copies the component and its waveform into your project, and installs `recstead`. The files are yours to change, texts and icons included. They work with each library that shadcn can build on: Base UI, Radix, React Aria and UI SDK.
 
-The second adds the route `/api/transcribe`, and an empty `OPENAI_API_KEY` in `.env.local`. Put your key there. In an app without Next.js, leave this command out and see [your own server](#your-own-server).
+The second adds the route `/api/transcribe`, and an empty `OPENAI_API_KEY` in `.env.local`. Put your key there. In an app without Next.js, leave this command out and see [your own server](#your-own-server). To do without a server and a key, [let the browser turn speech into text](../recipes/transcribe-in-browser.md).
 
 ::: warning Protect the route
 Anyone who can call `/api/transcribe` spends your API credit. Check who the user is, and limit how often they can call it, before you deploy.
@@ -121,6 +121,8 @@ In the `PromptInput` of [AI Elements](https://elements.ai-sdk.dev), the button g
   </PromptInputFooter>
 </PromptInput>
 ```
+
+[assistant-ui](../recipes/assistant-ui.md) has a microphone button of its own. One command turns it on.
 
 ## What people see
 
