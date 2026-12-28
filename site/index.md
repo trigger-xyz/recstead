@@ -15,7 +15,17 @@ hero:
       link: https://github.com/trigger-xyz/recstead
 ---
 
-<div class="home-body">
+<main class="home-body">
+
+## Voice input for a chat box
+
+<ComponentPicture name="voice-input" alt="A chat box with a microphone button. While someone speaks, a waveform moves and a clock counts. Then the words appear in the text field." />
+
+A microphone button for your text field, installed as source with shadcn. It shows the sound while someone speaks, puts the words where they can still be corrected, and never loses a recording to a failed request. [Try it and see how to use it](./components/voice-input.md).
+
+```sh
+npx shadcn@latest add trigger-xyz/recstead/voice-input
+```
 
 ## A recorder in one component
 
@@ -60,4 +70,4 @@ The browser's own recorder is easy to start. These are the parts that fail later
 
 Every release records in Chromium, Firefox and WebKit, each with its own encoder, then plays, decodes and uploads the result. The checks use generated audio and automation builds of the engines. Physical microphones, Safari itself and mobile devices are [not verified](./guide/testing#not-verified).
 
-</div>
+</main>

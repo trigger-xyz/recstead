@@ -54,6 +54,20 @@ Update the public docs and changelog when behavior changes. `npm run check` comp
 
 Changes affecting native capture, codecs or cleanup also need the [browser checks](docs/testing.md) in every engine.
 
+## Components
+
+`registry/` holds the components that people install with shadcn, and `registry.json` lists them. shadcn reads both from the `main` branch, so a change there reaches new installations as soon as it is pushed.
+
+The files become part of someone else's project. Keep them short, in shadcn's code style, and free of other dependencies than `recstead` and shadcn's own parts. They may use only what the published version of the package has.
+
+```sh
+npm run build
+npm --prefix site ci
+npm --prefix site run components
+```
+
+This opens a component in a page that updates while you edit. The same page is the preview on the site, and the one that `npm run check:site` tests in each engine. `npm run check:registry` installs the components into a new application with the real command, and builds the code blocks from their page. A component that uses another one lists that file as its own, so that each can be installed alone.
+
 ## Documentation site
 
 The [site](https://trigger-xyz.github.io/recstead/) is built from `site/` with VitePress. Its guides include the files in `docs/`, so edit them there. `npm run site` serves it while you write.

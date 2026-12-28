@@ -1,0 +1,311 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import {
+  isRecorderFailure,
+  type RecorderFailure,
+  type RecordingResult,
+} from "recstead"
+import {
+  useRecorder,
+  useRecordingTime,
+  type RecorderView,
+} from "recstead/react"
+
+import { LiveWaveform } from "@/components/live-waveform"
+import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+
+/** The route accepts no more. Three minutes fit even in WebKit, which ignores the bitrate below. */
+const MAX_BYTES = 4 * 1024 * 1024
+const MAX_SECONDS = 180
+
+export interface VoiceInputProps {
+  /** Receives the text of each recording, once. Put it where the user can still edit it. */
+  onTranscript: (text: string) => void
+  /** Turns a recording into text. By default it goes to /api/transcribe, which answers { text }. */
+  transcribe?: (
+    recording: RecordingResult,
+    signal: AbortSignal
+  ) => Promise<string>
+  disabled?: boolean
+  className?: string
+}
+
+async function transcribeOnServer(
+  { blob, mimeType }: RecordingResult,
+  signal: AbortSignal
+) {
+  const response = await fetch("/api/transcribe", {
+    method: "POST",
+    headers: { "Content-Type": mimeType },
+    body: blob,
+    signal,
+  })
+  if (!response.ok) throw new Error(`The server answered ${response.status}`)
+  const { text } = (await response.json()) as { text: string }
+  return text
+}
+
+/** A microphone button for a text field: record, then confirm or cancel, and get the text. */
+export function VoiceInput({
+  onTranscript,
+  transcribe = transcribeOnServer,
+  disabled = false,
+  className,
+}: VoiceInputProps) {
+  const recorder = useRecorder({
+    maxActiveMs: MAX_SECONDS * 1000,
+    maxBytes: MAX_BYTES,
+    audioBitsPerSecond: 32_000,
+  })
+  const [sending, setSending] = useState(false)
+  const [problem, setProblem] = useState("")
+  const [inserted, setInserted] = useState(false)
+  const request = useRef<AbortController | null>(null)
+  const group = useRef<HTMLDivElement>(null)
+  const mainButton = useRef<HTMLButtonElement>(null)
+  // People go on typing while the text is on its way, so it goes to the function of that moment.
+  const deliver = useRef(onTranscript)
+  useEffect(() => {
+    deliver.current = onTranscript
+  })
+  // Leaving the page ends the request, and so does hiding it with <Activity>, which keeps the state.
+  useEffect(
+    () => () => {
+      request.current?.abort()
+      request.current = null
+      setSending(false)
+    },
+    []
+  )
+
+  const { status, error } = recorder
+  const starting = status === "acquiring" || status === "initializing"
+  const recording = status === "recording" || status === "paused"
+  // Kept until its text has arrived, so a failed request can be repeated. A recording that broke
+  // off, because the microphone was unplugged for example, leaves what it has here too.
+  const kept = recorder.result !== null && !sending
+  const busy =
+    starting || sending || status === "stopping" || status === "finalizing"
+  const active = busy || recording || kept
+  const unavailable = disabled && !active
+
+  function start() {
+    setProblem("")
+    setInserted(false)
+    recorder.start().catch((cause) => {
+      // Any other reason is in recorder.error.
+      if (isRecorderFailure(cause) && cause.code === "ACQUISITION_PENDING")
+        setProblem("Answer the browser's microphone request first.")
+    })
+  }
+
+  async function send() {
+    const controller = new AbortController()
+    request.current = controller
+    setSending(true)
+    setProblem("")
+    let text: string | null = null
+    try {
+      const result = recorder.result ?? (await recorder.stop())
+      if (result) text = (await transcribe(result, controller.signal)).trim()
+    } catch (cause) {
+      if (!controller.signal.aborted && !isRecorderFailure(cause)) {
+        console.error(cause)
+        setProblem("The recording could not be transcribed.")
+      }
+    }
+    // Cancelled or unmounted in the meantime: whatever arrived is not wanted.
+    if (controller.signal.aborted) return
+    request.current = null
+    setSending(false)
+    if (text === null) return
+    keepFocus()
+    recorder.reset().catch(() => {})
+    setInserted(text !== "")
+    if (text) deliver.current(text)
+    else setProblem("No speech was heard.")
+  }
+
+  function cancel() {
+    request.current?.abort()
+    request.current = null
+    setSending(false)
+    setProblem("")
+    keepFocus()
+    recorder.cancel().catch(() => {})
+  }
+
+  /** The cancel button is about to disappear, and focus must not go with it. */
+  function keepFocus() {
+    if (group.current?.contains(document.activeElement))
+      mainButton.current?.focus()
+  }
+
+  // Escape cancels. The window is the first to see a key, so a dialog around this stays open.
+  useEffect(() => {
+    if (!active) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      if (!group.current || !event.composedPath().includes(group.current)) return
+      event.preventDefault()
+      event.stopPropagation()
+      cancel()
+    }
+    window.addEventListener("keydown", onKeyDown, true)
+    return () => window.removeEventListener("keydown", onKeyDown, true)
+  })
+
+  const message =
+    problem ||
+    (error && describe(error)) ||
+    (recording && recorder.trackMuted && "The microphone is muted.")
+  const [label, Icon] = starting
+    ? ["Waiting for the microphone", Spinner]
+    : sending
+      ? ["Transcribing", Spinner]
+      : busy
+        ? ["Finishing the recording", Spinner]
+        : recording || (kept && !problem)
+          ? ["Insert as text", CheckIcon]
+          : kept
+            ? ["Try again", RetryIcon]
+            : ["Start voice input", MicrophoneIcon]
+
+  return (
+    <div
+      ref={group}
+      role="group"
+      aria-label="Voice input"
+      className={cn(
+        "flex min-w-0 items-center gap-1",
+        (active || message) && "flex-1",
+        className
+      )}
+    >
+      {active && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Cancel voice input"
+          onClick={cancel}
+        >
+          <CancelIcon />
+        </Button>
+      )}
+      {message ? (
+        <p
+          role="alert"
+          className="min-w-0 flex-1 px-1 text-xs text-destructive"
+        >
+          {message}
+        </p>
+      ) : (
+        active && (
+          <>
+            <LiveWaveform
+              recorder={recorder}
+              className={cn("h-6 min-w-8 flex-1", sending && "opacity-50")}
+            />
+            <Elapsed recorder={recorder} />
+          </>
+        )
+      )}
+      {/* One button for every step, so the keyboard's focus stays where it is. */}
+      <Button
+        ref={mainButton}
+        type="button"
+        size="icon"
+        variant={recording || kept ? "default" : "ghost"}
+        aria-label={label}
+        // Not "disabled", which would drop the focus and is not a prop in every variant of shadcn.
+        aria-disabled={busy || unavailable}
+        className={cn(unavailable && "opacity-50")}
+        onClick={() => {
+          if (recording || kept) void send()
+          else if (!busy && !unavailable) start()
+        }}
+      >
+        <Icon />
+      </Button>
+      <span role="status" className="sr-only">
+        {busy
+          ? label
+          : recording
+            ? "Recording"
+            : kept && !problem
+              ? "Recording finished"
+              : inserted
+                ? "Text inserted"
+                : ""}
+      </span>
+    </div>
+  )
+}
+
+function Elapsed({ recorder }: { recorder: RecorderView }) {
+  const seconds = useRecordingTime(recorder, 1000) / 1000
+  return (
+    <span className="px-1 text-xs text-muted-foreground tabular-nums">
+      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+    </span>
+  )
+}
+
+function describe({ code, message, partial }: RecorderFailure) {
+  const rest = partial ? " You can still insert what was recorded." : ""
+  switch (code) {
+    case "PERMISSION_DENIED":
+      return "The microphone is blocked. Allow it for this site in your browser, then try again."
+    case "DEVICE_NOT_FOUND":
+      return "No microphone was found."
+    case "INSECURE_CONTEXT":
+    case "UNSUPPORTED_ENVIRONMENT":
+      return "This browser cannot record on this page."
+    case "SOURCE_ENDED":
+      return `The microphone was disconnected.${rest}`
+    case "BUFFER_LIMIT":
+      return `The recording has reached its size limit.${rest}`
+    default:
+      return message + rest
+  }
+}
+
+const icon = {
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 2,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+} as const
+
+const MicrophoneIcon = () => (
+  <svg {...icon}>
+    <rect x="9" y="2" width="6" height="12" rx="3" />
+    <path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4" />
+  </svg>
+)
+const CheckIcon = () => (
+  <svg {...icon}>
+    <path d="m5 12 5 5 9-10" />
+  </svg>
+)
+const CancelIcon = () => (
+  <svg {...icon}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </svg>
+)
+const RetryIcon = () => (
+  <svg {...icon}>
+    <path d="M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5" />
+  </svg>
+)
+const Spinner = () => (
+  <svg {...icon} className="animate-spin motion-reduce:animate-none">
+    <path d="M12 3a9 9 0 1 0 9 9" />
+  </svg>
+)

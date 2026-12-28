@@ -3,6 +3,7 @@
 // Recstead itself does not see this file.
 import type * as Core from 'recstead';
 import type * as Hooks from 'recstead/react';
+import type { ChangeEvent, JSX, ReactNode } from 'react';
 
 declare global {
   const createRecorder: typeof Core.createRecorder;
@@ -15,6 +16,7 @@ declare global {
 
   const recorder: Core.Recorder;
   const existingController: Core.Recorder;
+  const VoiceInput: typeof import('@/components/voice-input').VoiceInput;
   const options: Core.RecorderOptions;
   const onEvent: (event: Core.RecorderEvent) => void;
   const result: Core.RecordingResult;
@@ -40,4 +42,14 @@ declare global {
   function showReview(result: Core.RecordingResult): void;
   function showError(message: string): void;
   function offerDownload(recording: Blob): void;
+  function insert(text: string): void;
+  // A chat box made with AI Elements.
+  const input: string;
+  function setInput(text: string): void;
+  function send(message: { text: string }): void;
+  function PromptInput(props: { onSubmit: typeof send; children: ReactNode }): JSX.Element;
+  function PromptInputBody(props: { children: ReactNode }): JSX.Element;
+  function PromptInputTextarea(props: { value: string; onChange: (event: ChangeEvent<HTMLTextAreaElement>) => void }): JSX.Element;
+  function PromptInputFooter(props: { children: ReactNode }): JSX.Element;
+  function PromptInputSubmit(): JSX.Element;
 }

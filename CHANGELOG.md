@@ -4,6 +4,11 @@
 
 The first stable version. From here on, a breaking change needs a new major version; the reference says [what counts as one](docs/api.md#versioning-and-support). An application written for `1.0.0-beta.1` runs unchanged. TypeScript asks for more in two rare cases: your own implementation of the `Recorder` interface needs `getAnalysisStream()`, and a `RecordingResult` built by hand, as in a test, needs a `File` and an `extension`.
 
+Components, which [shadcn](https://ui.shadcn.com/docs/cli) copies into your project:
+
+- New [voice input](https://trigger-xyz.github.io/recstead/components/voice-input): a microphone button for a chat box or any text field, with a waveform, the time, and a message for each failure. A recording survives a failed request, so nobody has to repeat what they said.
+- New transcription route for Next.js, the one that the recipe explains. It now says when the API key is missing.
+
 Core and React:
 
 - New `getAnalysisStream()` on the recorder and on both hooks: the live microphone for a level meter, a waveform or speech detection. It returns a copy of the recorded track, which Recstead stops with the microphone. Nothing an application does to that copy can change the recording.
@@ -16,6 +21,7 @@ Checks:
 - The browser workflows also run in Google Chrome itself, and a release requires them to pass there.
 - A level meter runs in every engine, and the application stops its copy of the microphone in the middle of a recording.
 - The lifecycle model asks for the live stream at random moments, stops it and removes its track. After every step it checks that no copy outlives its session.
+- The components are tested in every engine on the documentation site. A separate workflow installs them with the current shadcn into a new Next.js application, builds the code from their page and uses it.
 - The browser suite runs in parallel on a machine with enough processors, with a server for each worker. Here it takes 45 seconds instead of two and a half minutes.
 
 Documentation:

@@ -1,7 +1,8 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type DefaultTheme } from 'vitepress';
+import { registryFiles } from '../../scripts/lib/registry.mjs';
 
 const site = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repository = 'https://github.com/trigger-xyz/recstead';
@@ -16,6 +17,9 @@ const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string
     { text: 'API reference', link: '/guide/api' },
     { text: 'Testing and limits', link: '/guide/testing' },
     { text: 'Architecture', link: '/guide/architecture' },
+  ] },
+  { text: 'Components', items: [
+    { text: 'Voice input', link: '/components/voice-input' },
   ] },
   { text: 'Recipes', items: [
     { text: 'Record and transcribe', link: '/recipes/transcribe' },
@@ -38,6 +42,7 @@ export default defineConfig({
   themeConfig: {
     nav: [
       { text: 'Guide', link: '/guide/start', activeMatch: '^/(guide|recipes)/(?!api)' },
+      { text: 'Components', link: '/components/voice-input', activeMatch: '^/components/' },
       { text: 'API', link: '/guide/api' },
       { text: 'Problems', link: '/problems/no-duration', activeMatch: '^/problems/' },
       { text: 'Demo', link: '/demo' },
@@ -75,7 +80,7 @@ export default defineConfig({
       ['meta', { property: 'og:url', content: address + path }],
     );
   },
-  async buildEnd({ outDir }) { await writeLlmsFiles(outDir); },
+  async buildEnd({ outDir }) { await Promise.all([writeLlmsFiles(outDir), writeRegistry(join(outDir, 'r'))]); },
 });
 
 /** The pages as Markdown for language models: llms.txt lists them, llms-full.txt and one .md file per page hold them. */
@@ -97,6 +102,14 @@ async function writeLlmsFiles(outDir: string): Promise<void> {
   }
   await writeFile(join(outDir, 'llms.txt'), index.join('\n'));
   await writeFile(join(outDir, 'llms-full.txt'), full.join('\n\n'));
+}
+
+/** The components for shadcn's command line, which can also install them from this site. */
+async function writeRegistry(folder: string): Promise<void> {
+  await mkdir(folder, { recursive: true });
+  for (const [name, content] of Object.entries(await registryFiles(resolve(site, '..')))) {
+    await writeFile(join(folder, `${name}.json`), JSON.stringify(content, null, 2));
+  }
 }
 
 /** Resolve VitePress's include comments, with an optional region, as the site itself shows them. */

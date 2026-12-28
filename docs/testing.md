@@ -49,6 +49,12 @@ Package consumers, from the same tarball:
 - A type-only project compiled by TypeScript 5.0.4 and 7.0.2, with `Bundler` and `NodeNext` module resolution.
 - A Next.js 16.4.6 application with React 19.3.1: production build, server render, hydration without errors, a recording through the hooks, and release of the microphone when the route changes. It also builds the React example from the README and the [transcription recipe](https://trigger-xyz.github.io/recstead/recipes/transcribe) as written, and records with both. A local stand-in answers for the transcription API.
 
+Components, which shadcn copies into a project and the package does not contain:
+
+- [Voice input](https://trigger-xyz.github.io/recstead/components/voice-input) in Chromium, Firefox and WebKit, in the chat box on its page. The transcript joins what was typed while it was on its way. A failed request and a broken answer are repeated with the same bytes. Cancelling works in every step, and nothing arrives afterwards. Silence, the limits of length and size, and a refused, muted or disconnected microphone each show what the page says. Escape leaves a dialog around the chat box open, and two chat boxes on one page do not disturb each other. Every step fits a screen 320 pixels wide. The script simulates what the microphone reports.
+- The transcription route with every recorded format, and with each request it must refuse.
+- The installation, as the page describes it: the current shadcn creates a Next.js application and adds the components, the page's code is pasted unchanged, and the result is built and used in Chromium. A local stand-in answers for the speech service. The component also compiles on the other three libraries that shadcn can build on, and in the prompt box of AI Elements. This runs weekly and after a change, in a workflow of its own. It needs other people's servers, so no release waits for it.
+
 Hosted CI runs on every push to `main`, on pull requests and once a week. It packs the tarball once. The browser workflows on Linux in all three engines and Chrome, and on macOS in Chromium, Chrome and WebKit, the package consumers, and a load on Node.js 22.12.0, the oldest supported version, all install that file. The Node.js checks run on Linux with Node.js 22, 24 and 26, and on macOS and Windows with Node.js 24. A last job accepts the run only when every engine has passed with the same tarball and skipped nothing beyond the checks named above.
 
 A release runs those same jobs and publishes the tarball they checked. It then compares the file that npm serves with that tarball, verifies its provenance and repeats the browser workflows on the version installed from npm, before `latest` moves to it.
@@ -89,6 +95,13 @@ npm run test:browser:container
 ```
 
 This runs the three Linux engines in Playwright's container image against the tarball already packed on your machine. It needs Docker. Use it when an engine does not launch natively.
+
+```sh
+npm run check:site
+npm run check:registry
+```
+
+`check:site` builds the documentation site, checks its links, and tests it and the components in each engine. `check:registry` installs the components into a new application and needs the network. It takes the package from npm, or before a release the tarball that `npm run check` packed.
 
 Reports, traces and screenshots are written to `.artifacts/`, which Git ignores. Each run records the engine versions, the outcome counts and the SHA-256 of the tarball it tested.
 

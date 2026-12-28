@@ -1,0 +1,49 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "recstead",
+  "homepage": "https://trigger-xyz.github.io/recstead/",
+  "items": [
+    {
+      "name": "voice-input",
+      "type": "registry:component",
+      "title": "Voice input",
+      "description": "A microphone button for a chat box or any other text field. It records, shows a live waveform, and hands you the transcript to insert.",
+      "categories": ["ai", "chat", "audio"],
+      "dependencies": ["recstead@^1.0.0"],
+      "registryDependencies": ["button"],
+      "files": [
+        { "path": "registry/voice-input.tsx", "type": "registry:component" },
+        { "path": "registry/live-waveform.tsx", "type": "registry:component" }
+      ],
+      "docs": "VoiceInput sends each recording to /api/transcribe and expects { text } back. In a Next.js app, add trigger-xyz/recstead/transcribe-route for that. Usage: https://trigger-xyz.github.io/recstead/components/voice-input"
+    },
+    {
+      "name": "live-waveform",
+      "type": "registry:component",
+      "title": "Live waveform",
+      "description": "The last seconds of a microphone recording as moving bars, in the current text color. It turns into a level meter for people who prefer less motion.",
+      "categories": ["audio"],
+      "dependencies": ["recstead@^1.0.0"],
+      "files": [
+        { "path": "registry/live-waveform.tsx", "type": "registry:component" }
+      ],
+      "docs": "Give LiveWaveform what useRecorder() returns. Usage: https://trigger-xyz.github.io/recstead/components/voice-input#the-waveform-alone"
+    },
+    {
+      "name": "transcribe-route",
+      "type": "registry:item",
+      "title": "Transcription route",
+      "description": "A Next.js route handler that turns the recordings of Chromium, Firefox and Safari into text with OpenAI or any service with the same endpoint.",
+      "categories": ["ai", "audio"],
+      "files": [
+        {
+          "path": "registry/transcribe-route.ts",
+          "type": "registry:file",
+          "target": "app/api/transcribe/route.ts"
+        }
+      ],
+      "envVars": { "OPENAI_API_KEY": "" },
+      "docs": "Put your key in OPENAI_API_KEY, in .env.local. Before you deploy, check who may call this route: every call spends your API credit."
+    }
+  ]
+}

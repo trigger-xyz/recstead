@@ -1,0 +1,35 @@
+# Installs the components with today's shadcn into a new application, as their page says, and uses them.
+# It needs shadcn's servers and builds with the newest Next.js and AI SDK, so no merge and no release waits for it.
+name: Components
+on:
+  push:
+    branches: [main]
+    paths: [registry.json, 'registry/**', 'site/components/**', 'src/**', scripts/check-registry.mjs, .github/workflows/components.yml]
+  schedule:
+    # Weekly: new versions of shadcn, Next.js and the AI SDK, without a change here.
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: components-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  install:
+    name: Install, build and use
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run check:package
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+      - name: Follow the component page, with the components from GitHub at this commit
+        run: npm run check:registry -- --github="$GITHUB_REPOSITORY#$GITHUB_SHA"

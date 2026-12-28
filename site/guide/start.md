@@ -17,6 +17,7 @@ The hooks need React 18.3.1 or newer.
 
 ## Next
 
+- [Voice input](../components/voice-input.md): a finished microphone button for a chat box or text field
 - [Integration guide](integration.md): who owns a recording, uploads, storage, navigation and failures
 - [Record and transcribe](../recipes/transcribe.md): a Next.js route that turns speech into text
 - [API reference](api.md): every option, command, state and error code

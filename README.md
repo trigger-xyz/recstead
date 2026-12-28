@@ -7,6 +7,26 @@ Record a voice message, a note or speech to transcribe, and get back a complete 
 
 **[Try it in your browser](https://trigger-xyz.github.io/recstead/demo)** or read the [documentation](https://trigger-xyz.github.io/recstead/).
 
+## Voice input for a chat box
+
+<a href="https://trigger-xyz.github.io/recstead/components/voice-input"><picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="https://trigger-xyz.github.io/recstead/voice-input-dark-still.webp">
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://trigger-xyz.github.io/recstead/voice-input-still.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="https://trigger-xyz.github.io/recstead/voice-input-dark.webp">
+  <img src="https://trigger-xyz.github.io/recstead/voice-input.webp" width="544" height="114" alt="A chat box with a microphone button. While someone speaks, a waveform moves and a clock counts. Then the words appear in the text field.">
+</picture></a>
+
+In a Next.js app with [shadcn/ui](https://ui.shadcn.com), two commands add the microphone button and the route that turns speech into text:
+
+```sh
+npx shadcn@latest add trigger-xyz/recstead/voice-input
+npx shadcn@latest add trigger-xyz/recstead/transcribe-route
+```
+
+The files land in your project and are yours to change. [How to use it](https://trigger-xyz.github.io/recstead/components/voice-input), also in an AI SDK chat or with your own server.
+
+To build your own interface instead, install the library:
+
 <!-- #region start -->
 ```sh
 npm install recstead
@@ -118,6 +138,7 @@ Every release records in Google Chrome, Chromium, Firefox and WebKit, each with 
 
 - [Integration guide](docs/integration.md): who owns a recording, uploads, storage, navigation and failures
 - [API reference](docs/api.md): every option, command, state and error code
+- [Voice input](https://trigger-xyz.github.io/recstead/components/voice-input): the component above, with its props and what people see in each step
 - [Record and transcribe](https://trigger-xyz.github.io/recstead/recipes/transcribe): a Next.js route that turns speech into text
 - [Browser recording problems](https://trigger-xyz.github.io/recstead/problems/no-duration): recordings without a length, formats a server refuses, and a microphone that stays on
 - [Example applications](https://github.com/trigger-xyz/recstead/tree/main/examples): a voice-message composer in React, and voice notes in plain TypeScript

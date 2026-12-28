@@ -267,7 +267,7 @@ test('a documentation block that does not compile fails at its own line of the d
   for (const name of ['@types/react', 'csstype']) await symlink(resolve('node_modules', name), join(project, 'node_modules', name), linkType);
   for (const name of ['dist', 'package.json']) await cp(name, join(project, 'node_modules/recstead', name), { recursive: true });
   await writeFile(join(project, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
-  for (const name of ['package-lock.json', 'CHANGELOG.md', 'docs/api.md', 'tests/fixtures/docs']) await cp(name, join(root, name), { recursive: true });
+  for (const name of ['package-lock.json', 'CHANGELOG.md', 'docs/api.md', 'registry', 'tests/fixtures/docs']) await cp(name, join(root, name), { recursive: true });
   for (const name of ['CONTRIBUTING.md', 'SECURITY.md', 'examples/README.md', 'site/recipes/recipe.md', 'site/node_modules/README.md']) await writeFile(join(root, name), 'Text\n');
   /** @type {{ version: string }} */
   const { version } = JSON.parse(await readFile('package.json', 'utf8'));
@@ -287,4 +287,7 @@ test('a documentation block that does not compile fails at its own line of the d
   assert.match(bad.stdout, /^README\.md\.4\.ts\(6,23\): error TS2322/);
   // A block that imports Recstead is what a reader copies: it cannot use the names given to fragments.
   assert.match((await check('void createRecorder(options);')).stdout, /Cannot find name 'options'/);
+  // What a page shows of a component from registry/ is compiled against the component itself.
+  await writeFile(join(root, 'site/recipes/recipe.md'), "```tsx\nimport { VoiceInput } from '@/components/voice-input';\n\nexport const input = <VoiceInput />;\n```\n");
+  assert.match((await check('void createRecorder();')).stdout, /^site\/recipes\/recipe\.md\.2\.tsx\(4,\d+\): error TS2741: Property 'onTranscript' is missing/);
 });

@@ -5,10 +5,15 @@
   "description": "The documentation site. It has its own dependencies, so the library and its releases do not install them.",
   "scripts": {
     "dev": "vitepress dev",
-    "build": "vitepress build",
+    "components": "vite --config preview/vite.config.mjs --open",
+    "build": "vitepress build && vite build --config preview/vite.config.mjs",
     "preview": "vitepress preview"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "cn": "0.5.2",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.3",
     "vitepress": "2.0.0-alpha.21"
   }
 }

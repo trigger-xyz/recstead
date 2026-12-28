@@ -18,6 +18,8 @@ declare global {
       audioSeconds: () => number | null;
       grant: () => Promise<void>;
       fail: () => void;
+      /** What the latest microphone reports when the system mutes it or takes it away. */
+      report: (type: 'mute' | 'unmute' | 'ended') => void;
     };
   }
 }
@@ -80,12 +82,29 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
     const copies: MediaStreamTrack[] = [];
     const nativeClone = MediaStreamTrack.prototype.clone;
     MediaStreamTrack.prototype.clone = function () { const copy = nativeClone.call(this); copies.push(copy); return copy; };
+    // Firefox delivers no event that a page dispatches on a track, so the test dispatches it on a second target with the same listeners.
+    const echoes = new WeakMap<MediaStreamTrack, EventTarget>();
+    for (const method of ['addEventListener', 'removeEventListener'] as const) {
+      const native = EventTarget.prototype[method];
+      MediaStreamTrack.prototype[method] = function (this: MediaStreamTrack, ...details: Parameters<typeof native>) {
+        const echo = echoes.get(this) ?? new EventTarget();
+        echoes.set(this, echo);
+        native.apply(this, details); native.apply(echo, details);
+      };
+    }
     let grantPending: (() => Promise<void>) | undefined;
     const state: Window['captureTest'] = {
       mode: 'normal', requests: 0, streams: [], tracks: [], copies, recorders, chunks, urls: new Set(),
       audioSeconds: () => tone?.currentTime ?? null,
       async grant() { if (!grantPending) throw new Error('No pending acquisition'); await grantPending(); },
       fail() { recorders.at(-1)?.dispatchEvent(new Event('error')); },
+      report(type) {
+        const track = state.tracks.at(-1);
+        if (!track) throw new Error('No microphone');
+        if (type === 'ended') track.stop();
+        else Object.defineProperty(track, 'muted', { value: type === 'mute', configurable: true });
+        echoes.get(track)?.dispatchEvent(new Event(type));
+      },
     };
     window.captureTest = state;
     MediaDevices.prototype.getUserMedia = async constraints => {
@@ -124,7 +143,7 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
  * on a slow host its audio clock starts late, and a recorder stopped before any audio arrived
  * reports EMPTY_OUTPUT. So the tone must also have rendered that much audio.
  */
-export async function captureFor(page: Page, ms: number): Promise<void> {
+export async function captureFor(page: Pick<Page, 'evaluate' | 'waitForTimeout'>, ms: number): Promise<void> {
   const before = await page.evaluate(() => window.captureTest.audioSeconds());
   await page.waitForTimeout(ms);
   if (before === null) return;
