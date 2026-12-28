@@ -155,6 +155,14 @@ For a name of your own, use `result.extension`:
 form.append('file', result.blob, `interview.${result.extension}`);
 ```
 
+If a service takes only WAV, convert a copy and keep the recording, which is smaller:
+
+```ts
+import { toWav } from 'recstead/wav';
+
+export const forSpeechService = (recording: Blob) => toWav(recording, 16_000);
+```
+
 If your server accepts one format only, request it and handle the refusal:
 
 ```ts

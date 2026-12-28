@@ -1,5 +1,7 @@
 recstead, recstead/core: createRecorder, getCapabilities, isRecorderFailure
 recstead/react: useRecorder, useRecorderSession, useRecordingTime, useRecordingUrl
+recstead/webm: fixWebmDuration
+recstead/wav: toSamples, toWav
 
 export declare function createRecorder(defaults?: RecorderOptions): Recorder;
 export declare function getCapabilities(mimeTypes?: readonly string[]): Capabilities;
@@ -152,6 +154,36 @@ export declare function useRecordingTime(recorder: Pick<RecorderSnapshot, 'timin
 /** Create an object URL for this result and revoke only that URL during cleanup. */
 export declare function useRecordingUrl(result: RecordingResult | null): string | null;
 
+// webm.d.ts
+/**
+ * Adds what the browser leaves out of a WebM recording when it delivers it in chunks: the length and an
+ * index. With them, a player shows the length, seeks at once and can play the recording again. The frames
+ * stay as they are.
+ *
+ * Resolves to the same object if nothing is missing, or if the file is not built the way browsers build one.
+ * Rejects only if the recording cannot be read. Also works in Node.js.
+ */
+export declare function fixWebmDuration(recording: File): Promise<File>;
+/** The same for a recording without a file name. */
+export declare function fixWebmDuration(recording: Blob): Promise<Blob>;
+
+// wav.d.ts
+/**
+ * Decodes a recording into samples between -1 and 1 at this rate, with several channels mixed into one.
+ * Speech models that run in the browser take this, most of them at 16,000 samples a second.
+ *
+ * Rejects if the browser cannot decode the recording. The whole recording is held in memory.
+ */
+export declare function toSamples(recording: Blob, sampleRate: number): Promise<ReturnType<AudioBuffer['getChannelData']>>;
+/**
+ * Converts a recording into a WAV file with 16-bit samples at this rate, in one channel. Most speech
+ * services that ask for WAV want 16,000 samples a second.
+ *
+ * Rejects if the browser cannot decode the recording, and with a RangeError unless the rate is a whole
+ * number. The whole recording is held in memory.
+ */
+export declare function toWav(recording: Blob, sampleRate: number): Promise<File>;
+
 // package.json
 {
   "type": "module",
@@ -169,6 +201,14 @@ export declare function useRecordingUrl(result: RecordingResult | null): string 
     "./react": {
       "types": "./dist/react.d.ts",
       "default": "./dist/react.js"
+    },
+    "./webm": {
+      "types": "./dist/webm.d.ts",
+      "default": "./dist/webm.js"
+    },
+    "./wav": {
+      "types": "./dist/wav.d.ts",
+      "default": "./dist/wav.js"
     },
     "./package.json": "./package.json"
   },

@@ -22,3 +22,9 @@ declare module '@ai-sdk/openai' {
 declare module 'ai' {
   export function transcribe(options: { model: { readonly modelId: string }; audio: Uint8Array; abortSignal?: AbortSignal }): Promise<{ text: string }>;
 }
+declare module 'node:fs' {
+  export function openAsBlob(path: string): Promise<Blob>;
+}
+declare module 'node:fs/promises' {
+  export function writeFile(path: string, data: ReadableStream<Uint8Array>): Promise<void>;
+}

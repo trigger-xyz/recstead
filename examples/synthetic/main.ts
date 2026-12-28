@@ -134,8 +134,8 @@ async function runCase(scenario: Scenario): Promise<CaseReport> {
       complete: result.completion === 'complete',
       mimeConsistent: result.mimeType === result.blob.type,
       receivedBytesMatch: outcome.chunks.reduce((bytes, chunk) => bytes + chunk.bytes, 0) === result.receivedBytes,
-      // A WebM header can gain the duration that the browser left out, at most 12 bytes.
-      allNativeBytesRetained: result.bytes >= result.receivedBytes && result.bytes <= result.receivedBytes + 12,
+      // WebM gains the length and the index that the browser left out, about a hundred bytes for a recording this short.
+      allNativeBytesRetained: result.bytes >= result.receivedBytes && result.bytes <= result.receivedBytes + 128,
       finalDataBeforeNativeStop: outcome.nativeEvents.lastIndexOf('data') >= 0 &&
         outcome.nativeEvents.lastIndexOf('data') < outcome.nativeEvents.indexOf('stop'),
       resultAfterNativeStop: publishedAfterNativeStop,

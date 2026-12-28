@@ -15,11 +15,18 @@ Core and React:
 - New `getAnalysisStream()` on the recorder and on both hooks: the live microphone for a level meter, a waveform or speech detection. It returns a copy of the recorded track, which Recstead stops with the microphone. Nothing an application does to that copy can change the recording.
 - `result.blob` is now a `File` named after its format: `recording.webm`, `recording.ogg` or `recording.m4a`. A form upload sends that name, which many servers and speech-to-text services read the format from. `result.extension` has the extension for a name of your own.
 - New `useRecordingTime()` hook: a clock for the recording that leaves out pauses, and renders only when the time it shows changes.
+- A complete WebM recording now has an index as well as its length, so players seek at once and can always play it again. Before, Chrome loaded everything up to the place you chose, and played WebM from Firefox only once. This also covers the WebM that WebKit records on request. `bytes` is larger than `receivedBytes` by about 70, and by 27 more for every two seconds.
 - Disposal is announced like every other change: one last call of the `subscribe` listeners and one last `state` event, with the status `disposed`. Before, a component that showed a recorder it did not own went on showing it as recording.
+
+For recordings made without Recstead:
+
+- New `fixWebmDuration()` in `recstead/webm`: adds the missing length and index to a WebM recording with sound or video, from your own `MediaRecorder` or from a file you have stored. H.264 from Chrome, which is Matroska, counts too. It works in the browser and in Node.js, and finds the length in the recording itself.
+- New `toWav()` and `toSamples()` in `recstead/wav`: convert any recording that the browser can decode to a 16-bit WAV file, or to the samples that a speech model takes, at the rate you ask for.
 
 Checks:
 
 - The browser workflows also run in Google Chrome itself, and a release requires them to pass there.
+- WebM recordings from Chromium, Firefox and WebKit are completed and then played twice in every engine.
 - A level meter runs in every engine, and the application stops its copy of the microphone in the middle of a recording.
 - The lifecycle model asks for the live stream at random moments, stops it and removes its track. After every step it checks that no copy outlives its session.
 - The components are tested in every engine on the documentation site. A separate workflow installs them with the current shadcn into a new Next.js application, builds the code from their pages and uses it.
@@ -28,6 +35,7 @@ Checks:
 Documentation:
 
 - The integration guide has a complete level meter, with the two calls that WebKit needs.
+- New pages on the site: [Firefox recordings that play only once in Chrome](https://trigger-xyz.github.io/recstead/problems/firefox-webm), and [how to record WAV](https://trigger-xyz.github.io/recstead/recipes/wav). The page about [missing lengths](https://trigger-xyz.github.io/recstead/problems/no-duration) measures what each fix does, and the one about [formats](https://trigger-xyz.github.io/recstead/problems/recording-formats) says which browser plays what.
 
 Removed from the repository, not from the package: the `test:browser:published` script and its pinned version. A release already runs these workflows on the version it published.
 

@@ -6,7 +6,7 @@ await rm('dist', { recursive: true, force: true });
 execFileSync(process.execPath, ['node_modules/typescript-7/bin/tsc', '--emitDeclarationOnly'], { stdio: 'inherit' });
 /** @type {import('esbuild').BuildOptions} */
 const shared = { outdir: 'dist', bundle: true, format: 'esm', platform: 'browser', target: 'es2022', sourcemap: true, sourcesContent: true, logLevel: 'info' };
-await build({ ...shared, entryPoints: ['src/index.ts'] });
+await build({ ...shared, entryPoints: ['src/index.ts', 'src/webm.ts', 'src/wav.ts'] });
 // The React entry imports the built core instead of bundling a second copy of it.
 await build({ ...shared, entryPoints: ['src/react.ts'], external: ['react'], plugins: [{ name: 'shared-core', setup(bundle) {
   bundle.onResolve({ filter: /^\.\/core\/index\.js$/ }, () => ({ path: './index.js', external: true }));

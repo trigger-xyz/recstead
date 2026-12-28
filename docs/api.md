@@ -9,8 +9,12 @@ These APIs describe `1.0.0`. Type declarations shipped with the package are the 
 | `recstead` | `createRecorder`, `getCapabilities`, `isRecorderFailure` and core types |
 | `recstead/core` | The same core exports |
 | `recstead/react` | `useRecorder`, `useRecorderSession`, `useRecordingTime`, `useRecordingUrl` and hook types |
+| `recstead/webm` | [`fixWebmDuration`](#fix-a-webm-recording) |
+| `recstead/wav` | [`toWav` and `toSamples`](#convert-to-wav-or-samples) |
 
 The core has no React dependency. Importing it or creating a controller does not request permission or create browser resources. Recording requires a secure browser context with `getUserMedia` and `MediaRecorder`; server rendering cannot record audio.
+
+The last two entries work on any recording, also on one made without Recstead. The recorder does not load them.
 
 The package is an ES module. The React entry imports the core entry, so an application that uses both loads one copy of the core. CommonJS code can load it with `require()` on Node.js 22.12 and newer.
 
@@ -178,7 +182,11 @@ A successful result includes:
 
 A result keeps one warning per code, the most recent. `atActiveMs` is the recording time at which it was observed.
 
-Chromium leaves the duration out of a WebM recording that it delivers in chunks, and Firefox writes zero when asked for WebM, so a player reports an infinite length. Recstead reads the duration from the encoded audio and completes that one header field. For Chromium this makes `bytes` 11 or 12 larger than `receivedBytes`. The audio is not changed or re-encoded. This applies to complete WebM/Opus recordings with the layout these engines write. Every other recording is exactly what the browser delivered, including when the field would not fit in `maxBytes`, and partial recordings are never changed.
+A browser that delivers WebM in chunks cannot go back to write the length and an index into the start of the file. A player then shows no length, seeks slowly or not at all, and sometimes [plays the recording only once](https://trigger-xyz.github.io/recstead/problems/firefox-webm). Recstead finds both in the encoded audio and adds them to a complete WebM recording. The audio is not changed or re-encoded.
+
+This makes `bytes` larger than `receivedBytes`: by about 70 for a short recording, and by 27 more for every two seconds. What is added counts against `maxBytes`. If there is no room for it, the index is left out first, then the length.
+
+Every other result is exactly what the browser delivered: Ogg and MP4, partial recordings, and a WebM recording that could not be read back within `finalizationTimeoutMs` or has a layout Recstead does not know.
 
 Timing measures event observations, not decoded audio duration. Results retain actual MIME evidence. Empty metadata remains unknown; Recstead does not invent a format. Conflicting chunk formats reject `MIME_MISMATCH`.
 
@@ -257,6 +265,50 @@ The React entry preserves its `'use client'` directive. In frameworks with serve
 | `mimeSupport` | Support for the MIME types you passed |
 
 `mimeSupport` has one entry for each type you passed: `true` or `false` as the browser reports it, and `null` when there is no `MediaRecorder` to ask or the query failed. A type you did not pass has no entry.
+
+## Fix a WebM recording
+
+`fixWebmDuration(recording)` adds the missing length and index to a recording that was made elsewhere. Recstead [does the same](#results-and-failures) for its own recordings.
+
+```ts
+import { fixWebmDuration } from 'recstead/webm';
+
+export async function finish(chunks: Blob[]) {
+  return fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type }));
+}
+```
+
+- It finds the length in the recording, so you do not have to measure it.
+- It takes sound and video, as Chromium, Firefox and WebKit record them. That includes H.264 from Chrome, whose recordings are Matroska, WebM's parent format. No frame is changed or re-encoded.
+- A `File` comes back as a `File` with the same name, a `Blob` as a `Blob`.
+- You get the same object back if nothing is missing, and for any file that is not built the way these browsers build one: another format, for example, or the output of most other software.
+- A recording that breaks off, such as `error.partial.blob`, keeps all its bytes and gets the length of its complete part.
+- It rejects only if the recording cannot be read.
+- It also works in Node.js, for files you have already stored. There, `openAsBlob()` from `node:fs` opens a file without loading all of it.
+
+## Convert to WAV or samples
+
+Browsers record compressed sound. Some speech software takes only uncompressed sound.
+
+```ts
+import { toSamples, toWav } from 'recstead/wav';
+
+export const forService = (recording: Blob) => toWav(recording, 16_000);
+export const forModel = (recording: Blob) => toSamples(recording, 16_000);
+```
+
+| Function | Resolves to |
+| --- | --- |
+| `toWav(recording, sampleRate)` | A WAV `File` with 16-bit samples in one channel, named after the recording. The rate must be a whole number |
+| `toSamples(recording, sampleRate)` | A `Float32Array` with samples between -1 and 1 in one channel |
+
+- Both take any sound that the browser can decode, including the sound of a video. Several channels are mixed into one.
+- The rate has no default, because it depends on who reads the result. Most speech software wants 16,000 samples a second. Every browser supports at least 8,000 to 96,000.
+- They reject with the browser's own error if it cannot decode the recording or does not support the rate. A recording without any sound counts as one that cannot be decoded.
+- They need a page. A worker and Node.js do not have the browser's decoder.
+- The whole result is in memory. At 16,000 samples a second, a minute takes 1.9 MB as WAV and 3.8 MB as samples.
+
+Many services take what the browser records, which is smaller. [Record WAV in the browser](https://trigger-xyz.github.io/recstead/recipes/wav) says which ones do not.
 
 ## Versioning and support
 

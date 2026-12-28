@@ -12,7 +12,9 @@
     "skipLibCheck": false,
     "paths": {
       "recstead": ["./src/index.ts"],
-      "recstead/react": ["./src/react.ts"]
+      "recstead/react": ["./src/react.ts"],
+      "recstead/webm": ["./src/webm.ts"],
+      "recstead/wav": ["./src/wav.ts"]
     }
   },
   "include": ["examples/**/*.ts", "examples/**/*.tsx", "examples/**/*.mjs", "tests/browser/**/*.ts", "tests/site/**/*.ts", "site/demo/**/*.tsx", "tests/examples.test.mjs", "tests/tooling.test.mjs", "tests/release.test.mjs", "playwright.config.ts", "playwright.site.config.ts"]

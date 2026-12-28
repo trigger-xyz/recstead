@@ -92,7 +92,7 @@ In a form with other fields, keep `blob` in state instead, and append it when th
 | The microphone was unplugged | "The microphone was disconnected. You can still use what was recorded." | Listen, send or discard. The recording then has `completion: 'partial'` |
 | The microphone is blocked | How to allow it | Try again |
 
-A recording can end by itself just as somebody is about to click. So every button keeps its place from the first second to the last, also in a narrow space, with a long text on the button and from right to left. A double click counts as one. Keyboard focus never gets lost.
+A recording can end by itself just as somebody is about to click. So the buttons keep their order and their places within the recorder from the first second to the last, also in a narrow space, with a long text on the button and from right to left. A click that was meant for one of them does not land on another. A double click counts as one. Keyboard focus never gets lost.
 
 Screen readers are told when a recording starts, pauses and ends, when it is sent or discarded, and about each problem. They are not told that it plays, because they would talk over it.
 
@@ -110,7 +110,7 @@ The limits are constants in the file: `MAX_SECONDS` is three minutes, and `MAX_B
 ## Limits
 
 - Browsers give a page the microphone only on HTTPS and on `localhost`. In a frame, the frame needs `allow="microphone"`.
-- Chromium, Firefox and WebKit do not record MP3 or WAV. Convert on your server if you need one of them.
+- Chromium, Firefox and WebKit do not record MP3 or WAV. [Convert to WAV in the browser](../recipes/wav.md), or to MP3 on your server.
 - The checks run in Chromium, Firefox and WebKit with generated audio. [Safari itself and mobile devices are not verified](../guide/testing.md#not-verified).
 
 To write the words into a text field instead of keeping the audio, use [voice input](voice-input.md).

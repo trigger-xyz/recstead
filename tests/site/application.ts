@@ -104,9 +104,9 @@ export async function deliverNothing(page: Page): Promise<void> {
   await page.evaluate(() => { Object.defineProperty(BlobEvent.prototype, 'data', { get: () => new Blob([]) }); });
 }
 
-/** The request must hold the recording. Recstead writes the length into WebM, which adds a few bytes. Other formats are unchanged. */
+/** The request must hold the recording. Recstead adds a length and an index to WebM. Other formats are unchanged. */
 export function expectRecording(call: Call, recorded: { bytes: number; type: string }): void {
   expect(call.type.split(';')[0]).toBe(recorded.type);
   expect(call.body.length - recorded.bytes).toBeGreaterThanOrEqual(0);
-  expect(call.body.length - recorded.bytes).toBeLessThanOrEqual(recorded.type === 'audio/webm' ? 12 : 0);
+  expect(call.body.length - recorded.bytes).toBeLessThanOrEqual(recorded.type === 'audio/webm' ? 128 : 0);
 }

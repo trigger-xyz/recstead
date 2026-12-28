@@ -49,7 +49,15 @@ The chunk collector preserves arrival order and rejects an entire chunk when adm
 
 The first fatal failure remains primary. Later observations can supply context but do not replace that cause. Native MIME evidence determines the Blob label; changing a label cannot convert audio. The package provides no encoder or transcoder.
 
-The only bytes Recstead ever adds or changes are those of a missing or zero WebM duration. A recorder that delivers timed chunks cannot return to the header to write it, and Recstead needs timed chunks to enforce the byte limit while recording. The duration comes from the last packet's own timestamp and length, not from a clock. The whole file has to match the one layout that needs the field: a single Opus track, streamed clusters, no index whose offsets would move, and no unrecognized element up to the last byte. Anything else is left alone.
+Recstead changes a recording in one case only: a complete WebM file that the browser delivered in chunks. Such a recorder cannot return to the start of the file to write the length and an index there, and Recstead needs chunks to enforce the byte limit while recording. It adds both and changes no frame. `recstead/webm` runs the same code on recordings made elsewhere.
+
+- The length comes from the timestamps in the file and from the last packet's own duration, not from a clock.
+- The index goes in front of the first cluster. WebKit writes one behind the last, where no tested player looks, so that one is replaced.
+- The index lists frames where a decoder can start: the first one, then one about every two seconds, taken from the picture if there is one. The first entry names every track, because each of them can be read from where the recording starts.
+- The second such frame is always listed, because Chromium ignores an index with a single entry. Without this, Chrome cannot return to the start of a short recording from Firefox, which does not mark its sound as key frames.
+- The whole file has to match a layout that Chromium, Firefox or WebKit writes, up to the last byte. Anything unknown leaves the recording as it is: a checksum, for example, which the change would make wrong, or a frame that states its own duration.
+- The file is read in pieces of 256 KB. The time this takes grows with the size of the file and never faster, and the index has at most 100,000 entries, so a file made to do harm cannot use up a server's memory.
+- A read or a layout that fails can never cost the recording. The browser's own file is published instead, within the finalization deadline.
 
 Snapshots are immutable and cached. State transitions trigger subscription updates; audio chunks and elapsed-time ticks do not cause repeated React updates. Observer callbacks run after the controller has established its internal state and resource invariants.
 

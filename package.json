@@ -35,7 +35,9 @@
     "voice-message",
     "voice-notes",
     "voice-recorder",
-    "webm"
+    "wav",
+    "webm",
+    "webm-duration"
   ],
   "files": [
     "dist",
@@ -58,6 +60,14 @@
     "./react": {
       "types": "./dist/react.d.ts",
       "default": "./dist/react.js"
+    },
+    "./webm": {
+      "types": "./dist/webm.d.ts",
+      "default": "./dist/webm.js"
+    },
+    "./wav": {
+      "types": "./dist/wav.d.ts",
+      "default": "./dist/wav.js"
     },
     "./package.json": "./package.json"
   },

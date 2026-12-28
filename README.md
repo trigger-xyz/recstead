@@ -113,13 +113,32 @@ export const discard = () => recorder.cancel();
 // When the page no longer needs a recorder:
 export const close = () => recorder.dispose();
 ```
+
+## Fix or convert any recording
+
+Two functions also work on recordings from your own `MediaRecorder`, or on files that you have already stored:
+
+```ts
+import { fixWebmDuration } from 'recstead/webm';
+import { toWav } from 'recstead/wav';
+
+export async function finish(chunks: Blob[]) {
+  // Players show its length, seek, and can play it again. For sound and video, also in Node.js.
+  const recording = await fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type }));
+  // For a speech service that takes only WAV: one channel, 16,000 samples a second.
+  const wav = await toWav(recording, 16_000);
+  return { recording, wav };
+}
+```
+
+Recstead already does the first for its own recordings.
 <!-- #endregion start -->
 
 ## What it takes care of
 
 - **The microphone is released** after stop, discard, failure and unmount. That includes a permission the user grants after giving up.
 - **You get the whole file.** `stop()` waits for the last audio data. A recording that was cut short is marked `partial`, never passed off as complete.
-- **Players show the right length.** Chromium leaves the duration out of the WebM it records, which players show as `--:--`. Recstead fills it in.
+- **Players show the length and can seek.** Browsers leave the duration and the index out of the WebM they record in chunks. Players then show `--:--`, and some [play the recording only once](https://trigger-xyz.github.io/recstead/problems/firefox-webm). Recstead adds both.
 - **The format is the real one.** You get the MIME type and the file name of what the browser recorded, not a hopeful `.mp3`.
 - **Every failure has a code**, such as `PERMISSION_DENIED`, `DEVICE_NOT_FOUND` or `INSECURE_CONTEXT`, so you can tell the user what to do.
 - **You can listen in.** `getAnalysisStream()` gives you the live sound for a level meter or a waveform, and nothing you do to it can harm the recording.
@@ -130,7 +149,7 @@ The core has no dependencies and no React. The hooks need React 18.3.1 or newer.
 
 ## What it leaves to you
 
-Recstead records the microphone and nothing else. It does not capture a screen or a camera, convert to MP3 or WAV, or upload. It returns a standard `Blob`, so any of those can come after it.
+Recstead records the microphone and nothing else. It does not capture a screen or a camera, encode MP3, or upload. It returns a standard `File`, so any of those can come after it.
 
 ## How it is tested
 
@@ -146,7 +165,8 @@ Every release records in Google Chrome, Chromium, Firefox and WebKit, each with 
 - [API reference](docs/api.md): every option, command, state and error code
 - [Voice input](https://trigger-xyz.github.io/recstead/components/voice-input) and [voice recorder](https://trigger-xyz.github.io/recstead/components/voice-recorder): the components above, with a live preview, their props and what people see in each step
 - [Record and transcribe](https://trigger-xyz.github.io/recstead/recipes/transcribe): a Next.js route that turns speech into text
-- [Browser recording problems](https://trigger-xyz.github.io/recstead/problems/no-duration): recordings without a length, formats a server refuses, and a microphone that stays on
+- [Record WAV](https://trigger-xyz.github.io/recstead/recipes/wav): for speech services and models that take nothing else
+- [Browser recording problems](https://trigger-xyz.github.io/recstead/problems/no-duration): recordings without a length, Firefox recordings that other browsers do not play, formats a server refuses, and a microphone that stays on
 - [Example applications](https://github.com/trigger-xyz/recstead/tree/main/examples): a voice-message composer in React, and voice notes in plain TypeScript
 - [Architecture](docs/architecture.md), [testing and limits](docs/testing.md), [changelog](CHANGELOG.md) and [contributing](CONTRIBUTING.md)
 

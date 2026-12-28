@@ -212,12 +212,14 @@ export async function decodedSeconds(page: Page, label: string): Promise<number>
   });
 }
 
-export interface Playback { durationSeconds: number; seekableSeconds: number; seekedSeconds: number; ended: boolean }
+export interface Playback { durationSeconds: number; seekableSeconds: number; seekedSeconds: number; ended: boolean; replayed: boolean }
 
-/** What a person sees in the player: its length, how far it seeks, and whether it reaches the end. */
+/** What a person sees in the player: its length, how far it seeks, whether it reaches the end and whether it plays again. */
 export async function playback(page: Page, label: string): Promise<Playback> {
   return page.getByLabel(label, { exact: true }).evaluate(async element => {
-    if (!(element instanceof HTMLAudioElement)) throw new Error('Expected an audio player');
+    if (!(element instanceof HTMLMediaElement)) throw new Error('Expected a player');
+    // Firefox reports an error for every sound that it plays aloud on a host without a sound output.
+    element.muted = true;
     const reached = (type: string, ready: () => boolean, patience = 10_000): Promise<boolean> => new Promise(resolve => {
       if (ready()) { resolve(true); return; }
       const timer = setTimeout(() => resolve(false), patience);
@@ -229,13 +231,24 @@ export async function playback(page: Page, label: string): Promise<Playback> {
     const durationSeconds = element.duration;
     const seekableSeconds = element.seekable.length ? element.seekable.end(element.seekable.length - 1) : 0;
     // Infinity cannot be seeked to. Report it instead of failing here with a less useful error.
-    if (!Number.isFinite(durationSeconds)) return { durationSeconds: -1, seekableSeconds, seekedSeconds: -1, ended: false };
+    if (!Number.isFinite(durationSeconds)) return { durationSeconds: -1, seekableSeconds, seekedSeconds: -1, ended: false, replayed: false };
     element.currentTime = Math.max(0, durationSeconds - 0.5);
     await reached('seeked', () => !element.seeking);
     const seekedSeconds = element.currentTime;
+    // A player that failed can leave play() pending for ever, so nothing here waits for it.
     const ended = reached('ended', () => element.ended);
-    await element.play();
-    return { durationSeconds, seekableSeconds, seekedSeconds, ended: await ended };
+    void element.play().catch(() => {});
+    if (!await ended) return { durationSeconds, seekableSeconds, seekedSeconds, ended: false, replayed: false };
+    void element.play().catch(() => {});
+    const replayed = await new Promise<boolean>(resolve => {
+      const timer = setTimeout(() => { resolve(false); }, 5_000);
+      element.addEventListener('timeupdate', () => {
+        if (element.ended || element.seeking || element.currentTime < 0.05 || element.currentTime > seekedSeconds) return;
+        clearTimeout(timer); resolve(element.error === null);
+      });
+    });
+    element.pause();
+    return { durationSeconds, seekableSeconds, seekedSeconds, ended: true, replayed };
   });
 }
 
@@ -247,6 +260,24 @@ export async function nativeDigest(page: Page): Promise<AudioDigest> {
     const blobs = window.captureTest.chunks.at(-1) ?? [];
     const data = new Uint8Array(await new Blob(blobs).arrayBuffer());
     return { bytes: data.byteLength, sha256: await hash(data), type: (blobs[0]?.type ?? '').split(';')[0].trim().toLowerCase() };
+  });
+}
+
+/**
+ * Whether a WebM recording in the player holds exactly the frames that the native recorder delivered.
+ * Only what is in front of the first cluster may differ, and the index that WebKit writes behind the last one.
+ */
+export async function sameEncodedData(page: Page, label: string): Promise<boolean> {
+  return page.getByLabel(label, { exact: true }).evaluate(async element => {
+    if (!(element instanceof HTMLMediaElement)) throw new Error('Expected a player');
+    const find = (bytes: Uint8Array, id: number[]): number => bytes.findIndex((_, at) => id.every((byte, index) => bytes[at + index] === byte));
+    const cluster = [0x1f, 0x43, 0xb6, 0x75];
+    const player = new Uint8Array(await (await fetch(element.src)).arrayBuffer());
+    const native = new Uint8Array(await new Blob(window.captureTest.chunks.at(-1)).arrayBuffer());
+    const frames = player.subarray(find(player, cluster));
+    const recorded = native.subarray(find(native, cluster));
+    const rest = recorded.subarray(frames.length);
+    return frames.length > 0 && frames.every((byte, index) => byte === recorded[index]) && (rest.length === 0 || find(rest, [0x1c, 0x53, 0xbb, 0x6b]) === 0);
   });
 }
 

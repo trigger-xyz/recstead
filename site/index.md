@@ -61,7 +61,8 @@ The core works without React and has no dependencies.
 The browser's own recorder is easy to start. These are the parts that fail later, and what Recstead does about each.
 
 <ul class="handled">
-<li><strong>The player shows no length</strong><span>Chromium leaves the duration out of a recording it delivers in pieces. Recstead writes it into the file. <a href="./problems/no-duration">Why it happens, and fixes without a library</a></span></li>
+<li><strong>The player shows no length</strong><span>Chromium leaves the length and the index out of a recording it delivers in pieces. Recstead writes both into the file. <a href="./problems/no-duration">Why it happens, and fixes without a library</a></span></li>
+<li><strong>It plays only once</strong><span>A WebM recording from Firefox plays once in Chrome, and not reliably in Safari's engine. Recstead repairs it. <a href="./problems/firefox-webm">What Firefox leaves out</a></span></li>
 <li><strong>The microphone stays on</strong><span>Stopping the recorder does not stop the microphone. Recstead releases it after stop, discard, failure and unmount, and when permission arrives too late. <a href="./problems/microphone-stays-on">How to release it yourself</a></span></li>
 <li><strong>The server refuses the file</strong><span>Chromium, Firefox and WebKit do not record the same format by default, and none records MP3 or WAV. Recstead reports the format you really got. <a href="./problems/recording-formats">Formats by browser engine</a></span></li>
 <li><strong>The end is missing</strong><span>The last audio arrives after <code>stop()</code> has returned. With Recstead, <code>await recorder.stop()</code> resolves when the file is complete.</span></li>

@@ -22,7 +22,9 @@ The WebKit build for Linux has no `MediaRecorder`. On Linux the WebKit run check
 Browser workflows, in every engine above:
 
 - Record, pause, resume and stop, then decode the result. Final-only output and output in several chunks.
-- Play a paused recording and one longer than 30 seconds from their Blob URLs. The player's duration is within 100 ms of the decoded audio, it seeks to half a second before the end, and it plays to the end. Ogg and MP4 recordings are byte for byte what the browser delivered; WebM differs at most by its duration field. The same player check runs on WebM requested by the application, which every engine can record.
+- Play a paused recording and one longer than 30 seconds from their Blob URLs. The player's duration is within 100 ms of the decoded audio, it seeks to half a second before the end, plays to the end, and plays again. Ogg and MP4 recordings are byte for byte what the browser delivered; WebM gains its length and an index in front of the same frames. The same player check runs on WebM requested by the application, which every engine can record.
+- Complete nine small WebM files with `fixWebmDuration`: sound, video with sound, and a canvas, each recorded in Chromium, Firefox and WebKit. Every engine shows the right length for all nine, seeks near the end, plays to the end and plays again. Google Chrome does the same with one of its own H.264 recordings.
+- Convert the sound of those files, an Ogg file from Firefox, an MP4 file from WebKit and a recording made in the engine itself with `toWav`. The WAV file has the requested rate, and the length and pitch of the recording.
 - Send a voice message over HTTP, including a lost response, a rejected upload, a stopped request and a send still pending when its composer closes. Retries reuse the same bytes without another microphone request, and the server's copy matches the recording byte for byte.
 - Save, reload, replay, download and delete voice notes in IndexedDB, including a failed save and unavailable storage. Stored notes and downloads match the recording byte for byte.
 - Discard, close or navigate while the permission request is pending, then grant it. The late stream is released and nothing is recorded.
@@ -36,7 +38,8 @@ Two checks run in fewer engines. Forcing IndexedDB closed needs the Chromium Dev
 
 Core and hooks, in Node.js with controllable browser substitutes:
 
-- WebM duration tests on a recording made by Chromium, cut at every byte, on a header written by Firefox, and on constructed files: other layouts, timestamp scales, packet lengths and a ten-minute recording.
+- WebM tests on the recordings above, on one from Chromium that is cut at every byte, on 2,000 that are damaged at random, and on constructed files: other layouts, timestamp scales, packet lengths, pictures with transparency and a ten-minute recording. A separate reader checks the length and every entry of the index, and that no frame has changed. A stored file is completed from disk.
+- WAV tests on the file header, the sample rate, the limits of the samples, and the mixing of channels.
 - Deterministic tests for delayed acquisition, cancellation, native event order, limits, timeouts and MIME evidence.
 - A lifecycle model test. It runs 400 seeded random sequences of commands, permission outcomes, native events and timer advances. After every step it checks that only the active session holds a live track, listeners or timers, that every command settles with the right outcome, that an earlier session or a late permission answer cannot change the current state, that the output holds exactly the audio delivered, and that active time matches the clock. Hosted CI runs 20,000 more sequences with new seeds on every run.
 - React tests for StrictMode, Suspense, layout effects and URL ownership, on React 18.3.1, 19.0.0 and 19.3.1.
@@ -44,7 +47,7 @@ Core and hooks, in Node.js with controllable browser substitutes:
 
 Package consumers, from the same tarball:
 
-- The documentation itself: every TypeScript block compiles, every value in a public list is defined in the API reference, and every version it names is the current one.
+- The documentation itself: every TypeScript block compiles, every value in a public list is defined in the API reference, and every version it names is the current one. The site's pages about recording problems are compared with the engines they describe, also in their tables.
 - A core-only project with no React and no browser globals, loaded with `import` and with `require()`.
 - A type-only project compiled by TypeScript 5.0.4 and 7.0.2, with `Bundler` and `NodeNext` module resolution.
 - A Next.js 16.4.6 application with React 19.3.1: production build, server render, hydration without errors, a recording through the hooks, and release of the microphone when the route changes. It also builds the React example from the README and the [transcription recipe](https://trigger-xyz.github.io/recstead/recipes/transcribe) as written, and records with both. A local stand-in answers for the transcription API.
@@ -120,7 +123,7 @@ A failure prints its seed and the shortest sequence that still reproduces it.
 - Timers and data events may be delayed when a page is hidden, suspended or under load.
 - The byte cap covers retained payload, not total browser memory. Large native chunks can still be allocated before Recstead sees them.
 - Observed active time differs from decoded audio duration.
-- A partial WebM recording made in Chromium has no duration, so a player cannot show its length.
+- A partial WebM recording has no length and no index, because Recstead delivers it as it came. `fixWebmDuration` adds them.
 - MIME support reports do not prove that a particular backend accepts the encoded output.
 - A partial recording may be unplayable.
 

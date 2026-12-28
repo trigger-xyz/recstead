@@ -7,7 +7,7 @@ import type {
   Recorder, RecorderEvent, RecorderFailure, RecorderOptions, RecorderSnapshot,
   RecordingResult, RecordingWarning, SessionInfo, StopReason, WarningCode,
 } from './types.js';
-import { withWebmDuration } from './webm.js';
+import { completeWebm } from './webm.js';
 
 type Timer = ReturnType<typeof setTimeout>;
 interface Deferred<T> {
@@ -221,8 +221,9 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
     const native = blob;
     const deadline = (session.endedAt ?? now()) + session.options.finalizationTimeoutMs;
     session.finalizationTimer = setTimeout(() => publish(session, native), Math.max(0, deadline - now()));
-    withWebmDuration(native, session.options.maxBytes, () => live(session))
-      .then(patched => publish(session, patched ?? native), () => publish(session, native));
+    completeWebm(native, session.options.maxBytes, () => live(session))
+      .then(complete => publish(session, complete ? toFile([complete], native.type) : native))
+      .catch(() => publish(session, native));
   };
 
   /** End a finished session with its output. Only the first call for a live session has an effect. */

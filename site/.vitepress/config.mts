@@ -24,9 +24,11 @@ const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string
   ] },
   { text: 'Recipes', items: [
     { text: 'Record and transcribe', link: '/recipes/transcribe' },
+    { text: 'Record WAV', link: '/recipes/wav' },
   ] },
   { text: 'Browser recording problems', items: [
-    { text: 'No duration in Chrome', link: '/problems/no-duration' },
+    { text: 'Duration is Infinity', link: '/problems/no-duration' },
+    { text: 'Plays only once in Chrome', link: '/problems/firefox-webm' },
     { text: 'Formats and uploads', link: '/problems/recording-formats' },
     { text: 'Microphone stays on', link: '/problems/microphone-stays-on' },
   ] },

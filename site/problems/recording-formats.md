@@ -24,12 +24,28 @@ const supported = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus
   .filter(type => MediaRecorder.isTypeSupported(type));
 ```
 
+Firefox records video as WebM, also when you do not ask for it.
+
+## Which browser plays it
+
+We played recordings from each engine in Chrome 158, Firefox 159 and WebKit 27.2:
+
+| Recording | Chrome | Firefox | WebKit |
+| --- | --- | --- | --- |
+| WebM from Chromium | Yes | Yes | Yes |
+| Ogg from Firefox | Yes | Yes | Yes. In Safari [since 18.4](https://developer.apple.com/documentation/safari-release-notes/safari-18_4-release-notes) |
+| MP4 from WebKit | Yes | Yes | Yes |
+| MP4 from Chrome | Yes | Yes, but shows a wrong length | Yes |
+| WebM from Firefox | [Only once](firefox-webm.md) | Yes | [Not reliably](firefox-webm.md) |
+
+WebM that was recorded in chunks also [shows no length](no-duration.md) in some players. Both problems go away when you complete the file.
+
 ## Changing the type converts nothing
 
 This is the common mistake:
 
 ```ts
-const recording = new Blob(chunks, { type: 'audio/mp3' }); // Still WebM inside.
+const recording = new Blob(chunks, { type: 'audio/mp3' }); // Still not MP3 inside.
 ```
 
 A Blob's `type` is a label. The bytes are whatever the recorder wrote, and a server that reads them will notice.
@@ -65,9 +81,17 @@ WebM with Opus is the one format that all three engines could record when asked:
 const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
 ```
 
-This throws `NotSupportedError` where the browser cannot do it, so check `isTypeSupported` first. Firefox's WebM, and Chromium's when recorded in chunks, [has no duration](no-duration.md) until you repair it.
+This throws `NotSupportedError` where the browser cannot do it, so check `isTypeSupported` first. Then complete the finished recording, or it will not play well outside the browser that made it:
 
-If you need MP3 or WAV, convert on your server:
+```ts
+import { fixWebmDuration } from 'recstead/webm';
+
+export async function finish(chunks: Blob[]) {
+  return fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type }));
+}
+```
+
+If you need WAV, your page can [convert the recording](../recipes/wav.md) itself. For MP3, convert it on your server:
 
 ```sh
 ffmpeg -i recording.webm recording.mp3

@@ -9,6 +9,8 @@ import { createRecorder as createFromCore, getCapabilities as capabilitiesFromCo
 import {
   useRecorder, useRecorderSession, useRecordingTime, useRecordingUrl, type RecorderCallbacks, type RecorderView,
 } from 'recstead/react';
+import { fixWebmDuration } from 'recstead/webm';
+import { toSamples, toWav } from 'recstead/wav';
 
 const options: RecorderOptions = {
   source: { kind: 'microphone', constraints: { echoCancellation: true } },
@@ -100,6 +102,15 @@ export function inspect(result: RecordingResult, snapshot: RecorderSnapshot): nu
   // @ts-expect-error Nor can its timing.
   snapshot.timing.activeMs = 0;
   return total;
+}
+
+// A named file stays one, and samples can move to a worker without a copy.
+export async function convert(file: File, blob: Blob, worker: Worker): Promise<[File, Blob, File]> {
+  const samples: Float32Array = await toSamples(blob, 16_000);
+  const moved = await toSamples(blob, 16_000);
+  worker.postMessage(moved, [moved.buffer]);
+  void samples;
+  return [await fixWebmDuration(file), await fixWebmDuration(blob), await toWav(blob, 16_000)];
 }
 
 // The explicit core entry has the same functions, callable with their optional arguments omitted.

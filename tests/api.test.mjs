@@ -19,17 +19,23 @@ const MANIFEST_CONTRACT = ['type', 'main', 'types', 'exports', 'sideEffects', 'e
 test('public exports and declarations match the recorded contract', async () => {
   const core = Object.keys(await import('../dist/index.js')).sort();
   const hooks = Object.keys(await import('../dist/react.js')).sort();
+  const webm = Object.keys(await import('../dist/webm.js')).sort();
+  const wav = Object.keys(await import('../dist/wav.js')).sort();
   /** @type {Record<string, unknown>} */
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   const current = [
     `recstead, recstead/core: ${core.join(', ')}`,
     `recstead/react: ${hooks.join(', ')}`,
+    `recstead/webm: ${webm.join(', ')}`,
+    `recstead/wav: ${wav.join(', ')}`,
     '', await signature('core/controller.d.ts', 'createRecorder'), await signature('core/platform.d.ts', 'getCapabilities'),
     await signature('core/errors.d.ts', 'isRecorderFailure'),
     '', '// index.d.ts', await read('index.d.ts'),
     '', '// core/index.d.ts', await read('core/index.d.ts'),
     '', '// core/types.d.ts', await read('core/types.d.ts'),
     '', '// react.d.ts', await read('react.d.ts'),
+    '', '// webm.d.ts', await read('webm.d.ts'),
+    '', '// wav.d.ts', await read('wav.d.ts'),
     '', '// package.json', JSON.stringify(Object.fromEntries(MANIFEST_CONTRACT.map(key => [key, manifest[key]])), null, 2), '',
   ].join('\n');
   // Only the documented value rewrites the snapshot, and never in CI, where a pass must mean a comparison.

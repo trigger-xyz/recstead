@@ -45,9 +45,8 @@ export function extensionFor(value: string): string {
  * The audio as a file named after its format. `window.File` is not always the browser's own:
  * cordova-plugin-file replaces it with an object that holds no data. A form still makes a real one.
  */
-export function toFile(parts: BlobPart[], type: string): File {
+export function toFile(parts: BlobPart[], type: string, name = `recording.${extensionFor(type)}`): File {
   const blob = new Blob(parts, { type });
-  const name = `recording.${extensionFor(type)}`;
   for (const make of [
     () => new File([blob], name, { type }),
     () => { const form = new FormData(); form.append('audio', blob, name); return form.get('audio'); },

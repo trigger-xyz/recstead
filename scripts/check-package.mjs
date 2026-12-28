@@ -49,9 +49,11 @@ try {
   await writeFile(join(temp, 'consumer.ts'), `import { createRecorder, getCapabilities, type RecorderOptions } from 'recstead';
 import { createRecorder as explicit } from 'recstead/core';
 import { useRecorder, useRecorderSession, useRecordingUrl } from 'recstead/react';
+import { fixWebmDuration } from 'recstead/webm';
+import { toSamples, toWav } from 'recstead/wav';
 const options: RecorderOptions = { source: { kind: 'microphone' }, maxBytes: 1024 };
 const recorder = createRecorder(options);
-void [getCapabilities, explicit, useRecorder, useRecorderSession, useRecordingUrl, recorder];\n`);
+void [getCapabilities, explicit, useRecorder, useRecorderSession, useRecordingUrl, recorder, fixWebmDuration, toSamples, toWav];\n`);
   await writeFile(join(temp, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', jsx: 'react-jsx', lib: ['ES2022', 'DOM', 'DOM.Iterable'], strict: true, noEmit: true, allowJs: true, skipLibCheck: false }, include: ['consumer.ts','examples/**/*.ts','examples/**/*.tsx'] }));
   execFileSync(process.execPath, [join(root, 'node_modules/typescript-7/bin/tsc'), '-p', join(temp, 'tsconfig.json')], { stdio: 'inherit' });
   await build({ configFile: false, root: join(temp, 'examples'), logLevel: 'warn', build: { outDir: join(temp, 'built-examples'), emptyOutDir: true, rolldownOptions: { input: { vanilla: join(temp,'examples/vanilla/index.html'), react: join(temp,'examples/react/index.html'), synthetic: join(temp,'examples/synthetic/index.html') } } } });
@@ -70,7 +72,9 @@ void [getCapabilities, explicit, useRecorder, useRecorderSession, useRecordingUr
   const reactEntry = await readFile(join(nodeModules, 'recstead/dist/react.js'), 'utf8');
   assert(/^['"]use client['"];/.test(reactEntry), 'React entry must retain use client directive');
   assert(reactEntry.includes('from "./index.js"') && !reactEntry.includes('getUserMedia'), 'React entry must import the core instead of bundling a copy');
-  for (const name of ['index.js.map','react.js.map']) {
+  // An application that imports only these must not load the recorder with them.
+  for (const name of ['webm', 'wav']) assert(!(await readFile(join(nodeModules, `recstead/dist/${name}.js`), 'utf8')).includes('getUserMedia'), `The ${name} entry must not contain the recorder`);
+  for (const name of ['index.js.map', 'react.js.map', 'webm.js.map', 'wav.js.map']) {
     /** @type {{ sources: string[] }} */
     const map = JSON.parse(await readFile(join(nodeModules,'recstead/dist',name),'utf8'));
     assert(map.sources.every(source => !source.startsWith('/') && !source.includes('.private')), 'Source maps must use public relative source paths');
