@@ -1,0 +1,143 @@
+.VPHome { margin-bottom: 0 !important; }
+.landing, .VPHome .site-footer { width: var(--measure); margin: 0 auto; }
+.intro {
+  display: grid;
+  grid-template-columns: 1fr 46%;
+  gap: 6%;
+  align-items: start;
+  padding: clamp(74px, 7.3vw, 110px) 0;
+}
+.pitch h1, .missing h1 {
+  font-size: clamp(54px, 6.05vw, 81px);
+  letter-spacing: -.061em;
+  font-weight: 640;
+  line-height: 1.015;
+  margin-left: -.052em;
+}
+.pitch h1 span, .missing h1 span { color: var(--accent); }
+.pitch p {
+  font-size: clamp(17px, 1.45vw, 20px);
+  line-height: 1.55;
+  letter-spacing: -.022em;
+  color: var(--vp-c-text-2);
+  margin: 26px 0 32px;
+  max-width: 490px;
+  text-wrap: pretty;
+}
+.intro-actions, .start-link, .install {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.start-link, .install {
+  width: fit-content;
+  height: 52px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.start-link {
+  padding: 0 21px;
+  background: var(--vp-c-text-1);
+  color: var(--vp-c-bg);
+  font-size: 15px;
+  font-weight: 570;
+}
+.start-link:hover { background: var(--vp-c-text-2); }
+.install {
+  position: relative;
+  padding: 0 3px 0 17px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-alt);
+  gap: 6px;
+}
+.install code { user-select: all; font: 14px/1.4 var(--vp-font-family-mono); letter-spacing: -.025em; }
+.install button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 8px; color: var(--vp-c-text-2); }
+.install button:hover { color: var(--vp-c-brand-1); background-color: var(--vp-c-bg-elv); }
+.install svg { width: 19px; }
+.install [role=status] { position: absolute; top: 100%; right: 0; white-space: normal; font-size: 13px; color: var(--vp-c-brand-1); }
+.chapter {
+  display: grid;
+  grid-template-columns: 34% minmax(0, 1fr);
+  gap: 9%;
+  border-top: 1px solid var(--vp-c-divider);
+  padding: clamp(60px, 5.5vw, 84px) 0;
+}
+.chapter > *, .intro > * { min-width: 0; }
+.chapter .description h2 {
+  margin: 20px 0;
+  padding: 0;
+  border: none;
+  font-size: clamp(32px, 3.2vw, 44px);
+  font-weight: 610;
+  letter-spacing: -.055em;
+  line-height: 1.09;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.chapter .description h2 .header-anchor { top: 0; }
+.chapter p { color: var(--vp-c-text-2); font-size: 17px; line-height: 1.65; }
+.chapter .description p:last-child a, .coverage p:last-child a { text-decoration: none; font-weight: 570; }
+.chapter .sample .vp-code-group { margin: 0; }
+.chapter h3:first-child, .chapter .coverage p:first-child { margin-top: 0; }
+.chapter .choices h3 { font-size: 22px; letter-spacing: -.035em; }
+.chapter .choices h3 a:not(.header-anchor), .next-links a { color: var(--vp-c-text-1); text-decoration: none; font-weight: 610; }
+.chapter .choices h3 a:not(.header-anchor)::after, .next-links a::after { content: ' →'; color: var(--vp-c-brand-1); }
+.chapter h3 a:hover, .chapter a:hover, .next-links a:hover { color: var(--vp-c-brand-1); text-decoration: underline; }
+.chapter .choices p { margin: 6px 0 16px; }
+.chapter .fixes p:not(:last-child) { padding-bottom: 24px; border-bottom: 1px solid var(--vp-c-divider); }
+.chapter .fixes h3:not(:first-child) { margin-top: 24px; }
+.next-links { border-top: 1px solid var(--vp-c-divider); padding: 24px 0; }
+.next-links p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; }
+@media (max-width: 1040px) {
+  .intro { gap: 4%; }
+  .start-link { padding: 0 16px; gap: 8px; }
+  .chapter { gap: 6%; grid-template-columns: 37% minmax(0, 1fr); }
+}
+@media (max-width: 899px) {
+  .intro, .chapter { grid-template-columns: 1fr; gap: 38px; padding: 52px 0; }
+  .landing, .VPHome .site-footer { max-width: 610px; }
+  .pitch h1 { font-size: clamp(44px, 13.1vw, 70px); }
+  .pitch p { margin: 20px 0 24px; }
+  .description p:last-child { margin-bottom: 0; }
+  .intro .recorder-host { margin: 0; }
+  .chapter .description h2 { text-wrap: initial; }
+}
+@media (max-width: 520px) {
+  .intro { padding: 38px 0 42px; gap: 36px; }
+  .intro-actions { gap: 8px; }
+  .start-link { padding: 0 12px; font-size: 14px; }
+  .start-link, .install { height: 46px; }
+  .install { padding-left: 10px; gap: 0; }
+  .install button { width: 38px; height: 39px; }
+  .install code { font-size: 12px; }
+  .chapter { padding: 40px 0; gap: 28px; }
+  .next-links p { flex-direction: column; }
+}
+@media (max-width: 370px) {
+  .intro-actions { justify-content: space-between; }
+  .intro-actions .start-link { background: none; color: var(--vp-c-text-1); padding: 0; gap: 3px; font-size: 13px; }
+  .start-link svg { width: 14px; }
+  .install { padding: 0 0 0 7px; }
+  .install button { width: 32px; }
+  .install code { font-size: 11.5px; }
+  .pitch h1 { font-size: 12vw; }
+  .pitch p { font-size: 16px; }
+}
+@media (min-width: 521px) and (max-width: 899px) {
+  .intro { padding: 38px 0; gap: 30px; }
+  .pitch h1 { font-size: min(8.35vw, 56px); text-wrap: balance; }
+  .pitch h1 br { display: none; }
+  .pitch p { max-width: 100%; }
+  .intro .recorder-host { max-width: 500px; }
+}
+@media (max-width: 520px) and (max-height: 740px) {
+  .intro { padding-top: 24px; gap: 24px; }
+  .pitch h1 { font-size: min(12vw, 44px); }
+  .pitch p { margin: 14px 0 18px; font-size: 16px; }
+}
+@media (max-width: 520px) and (max-height: 620px) {
+  .pitch h1 { font-size: 9vw; }
+  .pitch h1 br { display: none; }
+  .pitch p { font-size: 15px; line-height: 1.4; }
+  .intro .recorder-host { max-width: 310px; }
+}

@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getCapabilities, type RecorderStatus } from 'recstead';
 import { useRecorder, useRecordingTime, useRecordingUrl } from 'recstead/react';
 import { canStart, canStop, errorMessage, formatBytes } from '../../examples/shared/recording.js';
+import { Waveform } from './waveform.js';
 
 const LIMIT_MS = 120_000;
 
@@ -14,7 +15,7 @@ const MICROPHONE: Record<RecorderStatus, string> = {
 
 function clock(ms: number): string {
   const tenths = Math.floor(ms / 100);
-  return `${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}.${tenths % 10}`;
+  return `${String(Math.floor(tenths / 600)).padStart(2, '0')}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}.${tenths % 10}`;
 }
 
 export function RecorderDemo() {
@@ -22,7 +23,8 @@ export function RecorderDemo() {
   const url = useRecordingUrl(recorder.result);
   const elapsed = useRecordingTime(recorder);
   const [message, setMessage] = useState('');
-  const [supported] = useState(() => { const found = getCapabilities(); return found.mediaRecorder && found.microphone; });
+  // On the server this renders the recorder as it looks at first.
+  const [supported] = useState(() => { const found = getCapabilities(); return typeof window === 'undefined' || (found.mediaRecorder && found.microphone); });
   const { status, result } = recorder;
   const primary = useRef<HTMLButtonElement>(null);
   const running = canStop(status);
@@ -33,19 +35,45 @@ export function RecorderDemo() {
     void action().catch(error => setMessage(errorMessage(error)));
   }
 
-  if (!supported) return <div className="recorder"><p className="recorder-note">This browser, or this page's address, does not allow microphone recording.</p></div>;
+  // A browser may keep a page that was left, for the way back. It does not go on listening there.
+  useEffect(() => {
+    if (!running) return;
+    const leave = () => { void recorder.cancel().catch(() => {}); };
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
+  }, [running, recorder.cancel]);
 
+  if (!supported) return <p className="recorder-note">This browser, or this page’s address, does not allow microphone recording.</p>;
+
+  const pausable = status === 'recording' || status === 'paused';
   return <section className="recorder" aria-label="Recorder">
-    <p className={`recorder-microphone ${running && status !== 'acquiring' ? 'on' : ''}`} role="status">{MICROPHONE[status]}</p>
-    <p className="recorder-clock" aria-label="Recording time">{clock(elapsed)}</p>
-    <div className="recorder-actions">
-      {/* One button that changes its name keeps keyboard focus where it is. */}
-      <button ref={primary} className="primary" aria-disabled={blocked} onClick={() => { if (!blocked) run(running ? recorder.stop : () => recorder.start()); }}>
-        {running ? 'Stop' : result ? 'Record again' : 'Record'}
-      </button>
-      {(status === 'recording' || status === 'paused') &&
-        <button onClick={() => run(status === 'paused' ? recorder.resume : recorder.pause)}>{status === 'paused' ? 'Resume' : 'Pause'}</button>}
-      {(running || result) && <button onClick={() => { run(recorder.cancel); primary.current?.focus(); }}>Discard</button>}
+    <div className="machine">
+      <div className="display">
+        <div className="readout">
+          <p className={`recorder-microphone ${pausable ? 'on' : ''}`} role="status">{MICROPHONE[status]}</p>
+          <p className="recorder-clock" aria-label="Recording time">{clock(elapsed)}</p>
+        </div>
+        <Waveform status={status} stream={recorder.getAnalysisStream} />
+        <div className="ruler" aria-hidden="true" />
+      </div>
+      <div className="recorder-actions">
+        {/* One button that changes its name keeps keyboard focus where it is. */}
+        <button ref={primary} className="primary" aria-disabled={blocked} onClick={() => { if (!blocked) run(running ? recorder.stop : () => recorder.start()); }}>
+          <span className={running ? 'stop' : 'circle'} aria-hidden="true" />
+          {running ? 'Stop' : result ? 'Record again' : 'Record'}
+        </button>
+        <button disabled={!pausable} aria-label={status === 'paused' ? 'Resume' : 'Pause'} title={status === 'paused' ? 'Resume' : 'Pause'} onClick={() => run(status === 'paused' ? recorder.resume : recorder.pause)}>
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d={status === 'paused' ? 'M6 3l14 9-14 9z' : 'M5 4h5v16H5zm9 0h5v16h-5z'} />
+          </svg>
+        </button>
+        <button disabled={!running && !result} aria-label="Discard" title="Discard" onClick={() => { run(recorder.cancel); primary.current?.focus(); }}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 6h16M9 6V3h6v3m3 0-1 14H7L6 6m4 4v6m4-6v6" />
+          </svg>
+        </button>
+        <div className="speaker" aria-hidden="true" />
+      </div>
     </div>
     {(message || recorder.error) && <p className="recorder-error" role="alert">{message || recorder.error?.message}</p>}
     {url && result && <div className="recorder-result">
@@ -57,6 +85,5 @@ export function RecorderDemo() {
       </dl>
       <a href={url} download={result.blob.name}>Download the file</a>
     </div>}
-    <p className="recorder-note">The audio stays in this tab. Nothing is uploaded.</p>
   </section>;
 }

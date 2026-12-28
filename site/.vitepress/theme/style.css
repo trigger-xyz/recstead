@@ -1,138 +1,135 @@
+@import './recorder.css';
+@import './tools.css';
+@import './landing.css';
+@import './docs.css';
+
+@font-face {
+  font-family: Inter;
+  src: url('/fonts/inter.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
-  --vp-font-family-base: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --vp-font-family-base: Inter, -apple-system, system-ui, sans-serif;
   --vp-font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --vp-c-brand-1: #245f4a;
-  --vp-c-brand-2: #1b4d3b;
-  --vp-c-brand-3: #245f4a;
-  --vp-c-brand-soft: rgba(36, 95, 74, 0.1);
-  --vp-c-bg: #fdfdfa;
-  --vp-c-bg-alt: #f3f4ee;
-  --vp-c-bg-elv: #ffffff;
-  --vp-c-bg-soft: #f3f4ee;
-  --vp-c-text-1: #182c28;
-  --vp-c-text-2: #54625d;
-  --vp-c-divider: #dce2d9;
-  --vp-home-hero-name-color: var(--vp-c-brand-1);
-  --vp-button-alt-bg: transparent;
-  --vp-button-alt-border: var(--vp-c-divider);
-  --vp-button-alt-hover-bg: transparent;
-  --vp-button-alt-hover-border: var(--vp-c-brand-1);
-  --recording: #b93a26;
-  --vp-code-line-diff-add-color: rgba(36, 95, 74, 0.1);
+  --accent: #fa4b16;
+  --vp-c-brand-1: #ae310c;
+  --vp-c-brand-2: #822507;
+  --vp-c-brand-3: #a93410;
+  --vp-c-brand-soft: #ffebe2;
+  --vp-c-bg: #faf9f6;
+  --vp-c-bg-alt: #f3f2ee;
+  --vp-c-bg-soft: #f0efea;
+  --vp-c-bg-elv: #fff;
+  --vp-c-text-1: #1d1d1b;
+  --vp-c-text-2: #545451;
+  --vp-c-text-3: #62625d;
+  --vp-c-divider: #dbdad5;
+  --vp-c-gutter: var(--vp-c-divider);
+  --vp-c-border: #bfbeb8;
+  --vp-nav-height: 74px;
+  --vp-nav-logo-height: 32px;
+  --vp-nav-bg-color: var(--vp-c-bg);
+  --vp-nav-divider-color: var(--vp-c-divider);
+  --vp-code-block-bg: var(--vp-c-bg-elv);
+  --vp-code-tab-bg: var(--vp-c-bg-alt);
+  --vp-code-tab-active-bar-color: var(--accent);
+  --vp-code-tab-text-color: var(--vp-c-text-2);
+  --vp-code-tab-active-text-color: var(--vp-c-text-1);
+  --vp-code-line-highlight-color: var(--vp-c-brand-soft);
+  --vp-code-color: var(--vp-c-text-1);
+  --vp-code-line-height: 1.65;
+  --vp-button-brand-hover-bg: #802309;
+  --measure: min(1160px, 89vw);
 }
 .dark {
-  --vp-c-brand-1: #86d0b0;
-  --vp-c-brand-2: #a5dfc6;
-  --vp-c-brand-3: #2c7358;
-  --vp-c-brand-soft: rgba(134, 208, 176, 0.14);
-  --vp-c-bg: #111a17;
-  --vp-c-bg-alt: #0c1411;
-  --vp-c-bg-elv: #17231f;
-  --vp-c-bg-soft: #17231f;
-  --vp-c-text-1: #e6ede8;
-  --vp-c-text-2: #a3b3ac;
-  --vp-c-divider: #26352f;
-  --recording: #ff8a73;
-  /* White text needs a dark green, also under the pointer. */
-  --vp-button-brand-hover-bg: #245f4a;
+  --accent: #ff632f;
+  --vp-c-brand-1: #ff9369;
+  --vp-c-brand-2: #ffb79b;
+  --vp-c-brand-3: #b73209;
+  --vp-c-brand-soft: #43261c;
+  --vp-c-bg: #181817;
+  --vp-c-bg-alt: #131312;
+  --vp-c-bg-elv: #20201f;
+  --vp-c-bg-soft: #2a2a27;
+  --vp-c-text-1: #f5f4ef;
+  --vp-c-text-2: #c1c0b9;
+  --vp-c-text-3: #aaa9a1;
+  --vp-c-divider: #393936;
+  --vp-c-border: #535350;
 }
 
-/* The hero holds a working recorder where the theme expects a picture: give it the width, not the circle. */
-.VPHomeHero .image { margin: 24px auto 0 !important; order: 2 !important; }
-.VPHomeHero .main { order: 1 !important; }
-.VPHomeHero .image-container { width: 100% !important; height: auto !important; transform: none !important; display: block !important; }
-.VPHomeHero .image-bg { display: none; }
-@media (min-width: 960px) {
-  .VPHomeHero .image { margin: 0 !important; display: flex; justify-content: flex-end; }
-  .VPHomeHero .image-container { max-width: 400px; }
+body { letter-spacing: -.012em; }
+:is(button, a, input, select, summary, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--vp-c-brand-1) !important;
+  outline-offset: 3px;
 }
-
-.recorder-host { width: 100%; }
-.recorder {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 236px;
-  padding: 24px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 14px;
-  background: var(--vp-c-bg-elv);
-  text-align: left;
+.VPNavBarTitle a.title, .wordmark {
+  font-size: 23px;
+  font-weight: 720;
+  letter-spacing: -.055em;
 }
-.recorder p { margin: 0; }
-.recorder .recorder-microphone { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--vp-c-text-2); }
-.recorder-microphone::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; }
-.recorder .recorder-microphone.on { color: var(--recording); font-weight: 600; }
-.recorder-microphone.on::before { background: currentColor; }
-.recorder .recorder-clock { margin: 10px 0 18px; font: 500 52px/1.1 var(--vp-font-family-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; color: var(--vp-c-text-1); }
-.recorder-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.recorder button {
-  min-height: 44px; padding: 0 18px; border-radius: 9px; border: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg); color: var(--vp-c-text-1); font-size: 15px; font-weight: 600; cursor: pointer;
-}
-.recorder button:hover { border-color: var(--vp-c-brand-1); }
-.recorder button.primary { background: var(--vp-c-brand-3); border-color: var(--vp-c-brand-3); color: #fff; }
-.recorder button.primary:hover { background: var(--vp-c-brand-2); border-color: var(--vp-c-brand-2); }
-.dark .recorder button.primary:hover { color: #10241c; }
-.recorder button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
-.recorder :focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 2px; }
-.recorder .recorder-error { margin-top: 14px; color: var(--recording); font-size: 15px; }
-.recorder-result { margin-top: 18px; }
-.recorder-result audio { width: 100%; height: 44px; }
-.recorder-result dl { margin: 12px 0; font-size: 14px; }
-.recorder-result dl div { display: flex; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--vp-c-divider); }
-.recorder-result dt { width: 64px; color: var(--vp-c-text-2); }
-.recorder-result dd { margin: 0; overflow-wrap: anywhere; }
-.recorder-result dd code { font-size: 13px; }
-.recorder-result a { font-size: 15px; font-weight: 600; color: var(--vp-c-brand-1); }
-.recorder .recorder-note { margin-top: 18px; font-size: 13px; color: var(--vp-c-text-2); }
-
-/* An installed component, in a frame because the site's own styles would reach it otherwise. */
-.component-preview { display: block; width: 100%; height: 264px; margin: 24px 0; border: 1px solid var(--vp-c-divider); border-radius: 14px; }
-
-/* Repairs or converts a file that the visitor chooses. */
-.recording-tool, .voice-recorder { margin: 24px 0; padding: 20px 24px; border: 1px solid var(--vp-c-divider); border-radius: 14px; background: var(--vp-c-bg-elv); }
-.recording-tool .title { margin: 0 0 14px; font-size: 17px; font-weight: 600; }
-.recording-tool .fields { display: flex; flex-wrap: wrap; gap: 16px 32px; }
-.recording-tool label { display: grid; gap: 8px; min-width: 0; font-size: 14px; font-weight: 600; }
-.recording-tool input, .recording-tool select { max-width: 100%; min-height: 36px; font-size: 14px; font-weight: 400; color: var(--vp-c-text-1); }
-.recording-tool input::file-selector-button, .recording-tool select {
-  min-height: 36px; padding: 0 14px; border: 1px solid var(--vp-c-divider); border-radius: 9px; background: var(--vp-c-bg); color: inherit; cursor: pointer;
-}
-.recording-tool input::file-selector-button { margin-right: 12px; font-weight: 600; }
-.recording-tool input::file-selector-button:hover, .recording-tool select:hover { border-color: var(--vp-c-brand-1); }
-.recording-tool :focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 2px; }
-.recording-tool p { margin: 12px 0 0; font-size: 15px; }
-.recording-tool p:empty { display: none; }
-.recording-tool video { display: block; width: 100%; height: 54px; margin: 12px 0; }
-.recording-tool video.picture { height: auto; max-height: 360px; background: #000; }
-.recording-tool a { font-weight: 600; }
-.recording-tool .note { font-size: 13px; color: var(--vp-c-text-2); }
-.recording-tool .buttons { display: flex; flex-wrap: wrap; gap: 12px; }
-.recording-tool button, .voice-recorder button { min-height: 40px; padding: 0 18px; border: 1px solid var(--vp-c-divider); border-radius: 10px; background: var(--vp-c-bg); font-size: 14px; font-weight: 600; cursor: pointer; }
-.recording-tool button:hover, .voice-recorder button:hover { border-color: var(--vp-c-brand-1); }
-.recording-tool button.main { border-color: transparent; background: var(--vp-button-brand-bg); color: var(--vp-button-brand-text); }
-.recording-tool button.main:hover { background: var(--vp-button-brand-hover-bg); }
-.recording-tool button[aria-disabled=true] { opacity: 0.5; cursor: default; }
-.voice-recorder { display: grid; justify-items: start; gap: 12px; }
-.voice-recorder p { margin: 0; }
-.voice-recorder audio { max-width: 100%; }
-.browser-test table { display: table; width: 100%; margin: 16px 0; font-size: 14px; }
-.browser-test th { width: 45%; text-align: left; font-weight: 500; }
-.browser-test td { overflow-wrap: anywhere; }
-.browser-test .good strong { color: var(--vp-c-green-1); }
-.browser-test .bad strong { color: var(--vp-c-danger-1); }
-.browser-test audio { display: block; width: 100%; max-width: 420px; margin: 8px 0 16px; }
-.browser-test .report { margin: 12px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--vp-c-bg-alt); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
-
-/* A picture of a component, for the site's light and dark appearance. */
-.component-picture img { height: auto; }
-.dark .component-picture.light, html:not(.dark) .component-picture.dark { display: none; }
-
-/* Home: what goes wrong without a library, and the page that explains it. */
-.vp-doc .handled { margin: 8px 0 24px; padding: 0; list-style: none; }
-.vp-doc .handled li { display: grid; gap: 4px; margin: 0; padding: 16px 0; border-top: 1px solid var(--vp-c-divider); }
-.vp-doc .handled li:last-child { border-bottom: 1px solid var(--vp-c-divider); }
-.handled strong { font-size: 17px; }
+.VPNavBar.home .container { max-width: var(--measure); }
+.VPNavBar.home .divider-line { background-color: var(--vp-c-divider); }
+.VPNavBar .VPNavBarMenuLink { font-weight: 530; }
+.VPNavBar .VPNavBarMenuLink.active { box-shadow: inset 0 -2px var(--accent); }
+.VPNavBar .VPNavBarMenu { order: -1; justify-content: flex-start; }
+.VPNavBar:not(.has-sidebar) .VPNavBarMenu { margin-left: clamp(20px, 4vw, 68px); }
+.VPNavBar .VPNavBarSearchButton:hover { color: var(--vp-c-brand-1); }
+.VPNavBar .VPNavBarSearchButton .keys { background: var(--vp-c-bg); }
+.VPNavBar .VPNavBarSearch { padding: 0; }
+.VPNavBar .VPNavBarAppearance::before { margin: 0 16px; }
+.VPNavBar .VPSocialLink { color: var(--vp-c-text-1); }
 @media (min-width: 768px) {
-  .vp-doc .handled li { grid-template-columns: 4fr 8fr; gap: 32px; }
+  .VPNavBar .VPNavBarSearchButton { border: 1px solid var(--vp-c-divider); padding: 6px 9px; gap: 10px; }
+  .VPNavBar .VPNavBarSearchButton .keys { margin-left: 18px; }
+}
+@media (max-width: 959px) {
+  :root { --vp-nav-height: 64px; }
+  .VPNavBar.home .container { max-width: 100%; }
+}
+.section-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 600 12px/1.5 var(--vp-font-family-mono);
+  color: var(--vp-c-brand-1);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.section-label::before { content: ''; width: 7px; height: 7px; background: var(--accent); border-radius: 50%; }
+.section-label a:hover { text-decoration: underline; }
+.site-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  color: var(--vp-c-text-2);
+  border-top: 1px solid var(--vp-c-divider);
+  padding: 30px 0;
+  margin-top: 40px;
+  font-size: 14px;
+}
+.site-footer a:hover { color: var(--vp-c-brand-1); }
+.wordmark { display: flex; align-items: center; gap: 7px; margin-right: auto; font-size: 18px; color: var(--vp-c-text-1); }
+.missing { max-width: 650px; margin: auto; padding: 15vh 24px; }
+.missing h1 { margin-top: 14px; }
+.missing p { margin: 24px 0; }
+@media (max-width: 490px) {
+  .wordmark { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+}
+.plain-menu { display: none; }
+@media (scripting: none) {
+  .VPNavBar .VPNavBarSearch, .VPNavBar .VPNavBarHamburger, .VPNavBar .VPNavBarAppearance,
+  .VPNavBar .VPNavBarExtra, .VPLocalNav, .copy, .install button { display: none; }
+  .install { padding-right: 10px; }
+}
+@media (scripting: none) and (max-width: 959px) {
+  .plain-menu { display: block; position: absolute; right: 12px; top: 12px; padding: 8px 16px; background: var(--vp-c-bg); }
+  .plain-menu[open] { border-radius: 8px; border: 1px solid var(--vp-c-divider); }
+  .plain-menu a { display: block; padding: 8px 0; }
 }

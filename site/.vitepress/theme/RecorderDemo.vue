@@ -1,22 +1,34 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
+import { inject, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
 
 const host = useTemplateRef<HTMLElement>('host');
+// In the built page the recorder is there from the start, and its script takes over later.
+const face = inject('recorder', '');
+const works = ref(false);
 let unmount: (() => void) | undefined;
 onMounted(async () => {
-  const { mount } = await import('../../demo/mount');
-  // The page may have been left while the demo was loading.
-  if (host.value) unmount = mount(host.value);
+  try {
+    const { mount } = await import('../../demo/mount');
+    // The page may have been left while the demo was loading.
+    if (host.value) unmount = mount(host.value);
+  } catch {
+    if (host.value) host.value.textContent = 'Could not load the recorder. Reload the page to try again.';
+  }
+  works.value = true;
 });
 // Leaving the page unmounts the React hook, which releases the microphone.
 onBeforeUnmount(() => unmount?.());
 </script>
 
 <template>
-  <div ref="host" class="recorder-host">
-    <div class="recorder" aria-hidden="true">
-      <p class="recorder-microphone">Microphone off</p>
-      <p class="recorder-clock">0:00.0</p>
-    </div>
+  <div class="recorder-host">
+    <div ref="host" class="instrument" :inert="!works" v-html="face" />
+    <noscript><p class="privacy">Enable JavaScript to try the recorder.</p></noscript>
+    <p class="privacy">
+      <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true">
+        <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>
+      </svg>
+      Audio stays in this tab. Nothing is uploaded.
+    </p>
   </div>
 </template>

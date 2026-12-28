@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type DefaultTheme } from 'vitepress';
 import { registryFiles } from '../../scripts/lib/registry.mjs';
@@ -9,6 +9,8 @@ const repository = 'https://github.com/trigger-xyz/recstead';
 const base = '/recstead/';
 const address = `https://trigger-xyz.github.io${base}`;
 const description = 'Microphone recording for React, Next.js and TypeScript: complete audio in its real format, typed errors, and the microphone released when you are done.';
+
+const directories = ['components', 'recipes', 'problems'];
 
 const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string }[] })[] = [
   { text: 'Guide', items: [
@@ -57,23 +59,42 @@ export default defineConfig({
   description,
   base,
   cleanUrls: true,
+  router: { prefetchLinks: false },
+  markdown: {
+    config(md) {
+      // On a small screen a table scrolls on its own. Its columns tell people who cannot see it which one they have reached.
+      md.renderer.rules.table_open = (tokens, index) => {
+        const columns = tokens.slice(index, tokens.findIndex(({ type }, at) => at > index && type === 'thead_close'))
+          .map(({ children }) => (children ?? []).filter(({ type }) => type === 'text' || type === 'code_inline').map(({ content }) => content).join('')).filter(Boolean);
+        return `<div class="table-scroll" tabindex="0" role="region" aria-label="${md.utils.escapeHtml(`Table: ${columns.join(', ')}`)}"><table>\n`;
+      };
+      md.renderer.rules.table_close = () => '</table></div>\n';
+    },
+  },
   sitemap: { hostname: address },
-  head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}icon.svg` }]],
+  head: [
+    ['meta', { 'http-equiv': 'Content-Security-Policy', content: "default-src 'self'; connect-src 'self' blob:; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" }],
+    ['link', { rel: 'preload', as: 'font', type: 'font/woff2', href: `${base}fonts/inter.woff2`, crossorigin: '' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}icon.svg` }]],
   themeConfig: {
+    logo: { src: '/icon.svg', alt: '' },
     nav: [
-      { text: 'Guide', link: '/guide/start', activeMatch: '^/(guide|recipes)/(?!api)' },
-      { text: 'Components', link: '/components/voice-input', activeMatch: '^/components/' },
+      { text: 'Guide', link: '/guide/start', activeMatch: '^/guide/(?!api)' },
+      { text: 'Components', link: '/components/', activeMatch: '^/components/' },
+      { text: 'Recipes', link: '/recipes/', activeMatch: '^/recipes/' },
+      { text: 'Problems', link: '/problems/', activeMatch: '^/problems/' },
       { text: 'API', link: '/guide/api' },
-      { text: 'Problems', link: '/problems/no-duration', activeMatch: '^/problems/' },
       { text: 'Demo', link: '/demo' },
     ],
-    sidebar,
+    sidebar: sidebar.map(group => {
+      const section = group.items[0].link.split('/')[1];
+      return directories.includes(section) ? { ...group, link: `/${section}/` } : group;
+    }),
     outline: [2, 3],
-    search: { provider: 'local' },
-    socialLinks: [{ icon: 'npm', link: 'https://www.npmjs.com/package/recstead' }, { icon: 'github', link: repository }],
+    search: { provider: 'local', options: { disableQueryPersistence: true } },
+    socialLinks: [{ icon: 'github', link: repository }],
     // This function is sent to the browser as text, so it can only read the page. transformPageData sets the address.
     editLink: { pattern: ({ frontmatter }) => frontmatter.editAddress, text: 'Edit this page on GitHub' },
-    footer: { message: 'Released under the MIT license.' },
   },
   vite: {
     // The bundler drops the package's 'use client' directive, which has no meaning on this site.
@@ -83,6 +104,11 @@ export default defineConfig({
       { find: 'recstead', replacement: resolve(site, '../dist/index.js') },
     ] },
     server: { fs: { allow: [resolve(site, '..')] } },
+  },
+  transformHtml(html, id) {
+    // The fallback page normally has an empty body until the router runs.
+    if (basename(id) === '404.html') return html.replace('</body>',
+      `<noscript><main class="missing"><h1>Page not found.</h1><a href="${base}">Back to Recstead</a></main></noscript></body>`);
   },
   transformPageData(page) {
     const path = page.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '');
@@ -101,7 +127,7 @@ export default defineConfig({
       ['meta', { property: 'og:image', content: `${address}social.png` }],
       ['meta', { property: 'og:image:width', content: '1200' }],
       ['meta', { property: 'og:image:height', content: '630' }],
-      ['meta', { property: 'og:image:alt', content: 'A text field that records speech: a waveform, the time, and a button that inserts the text' }],
+      ['meta', { property: 'og:image:alt', content: 'Recstead microphone recorder with an orange waveform and a record button' }],
       ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
     );
   },
@@ -114,7 +140,11 @@ async function writeLlmsFiles(outDir: string): Promise<void> {
   const full: string[] = [];
   for (const { text: section, items } of sidebar) {
     index.push(`## ${section}\n`);
-    for (const { link } of items) {
+    const directory = items[0].link.split('/')[1];
+    const pages = [...items];
+    if (directories.includes(directory)) pages.unshift({ text: section ?? directory, link: `/${directory}/index` });
+    if (section === 'Guide') pages.push({ text: 'Demo', link: '/demo' });
+    for (const { link } of pages) {
       const source = await readFile(join(site, `${link}.md`), 'utf8');
       const [, frontmatter = '', body = ''] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(source) ?? [];
       const field = (name: string) => new RegExp(`^${name}: (.+)$`, 'm').exec(frontmatter)?.[1];

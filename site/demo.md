@@ -36,4 +36,4 @@ export function Recorder() {
 }
 ```
 
-For a finished component, take the [voice recorder](components/voice-recorder.md). The [full source of this demo](https://github.com/trigger-xyz/recstead/blob/main/site/demo/recorder.tsx) adds the microphone indicator, the details of the file and buttons that appear only when they apply. Two larger applications, a voice-message composer and a voice-notes workspace, are in the [examples](https://github.com/trigger-xyz/recstead/tree/main/examples).
+For a finished component, take the [voice recorder](components/voice-recorder.md). The [full source of this demo](https://github.com/trigger-xyz/recstead/blob/main/site/demo/recorder.tsx) adds the microphone indicator, a waveform and the details of the file. Two larger applications, a voice-message composer and a voice-notes workspace, are in the [examples](https://github.com/trigger-xyz/recstead/tree/main/examples).

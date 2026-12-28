@@ -5,7 +5,7 @@ import { expect, test, type BrowserType, type Frame, type Page } from '@playwrig
 import { transform } from 'esbuild';
 import { codeBlocks } from '../../scripts/lib/docs.mjs';
 import { firefoxHome } from '../../scripts/lib/firefox.mjs';
-import { assertReleased, captureFor, decodedSeconds, lacksNativeRecorder, observeCapture, playback, usesGeneratedSource } from '../browser/capture.js';
+import { assertReleased, captureFor, decodedSeconds, lacksNativeRecorder, observeCapture, playback, usesGeneratedSource, webAudioStarts } from '../browser/capture.js';
 import { elements, inside } from '../helpers/webm.mjs';
 
 // The site's own claims, tested where a reader meets them: the demo records, and what the
@@ -194,11 +194,19 @@ test('the home page recorder records, plays with its length, and leaving the pag
   await page.goto('');
   const recorder = page.getByRole('region', { name: 'Recorder' });
   const button = (name: string) => recorder.getByRole('button', { name, exact: true });
+  /** The highest of some bars on the display. Silence is 2. */
+  const highest = (first: number, last: number) => recorder.locator('.signal path').evaluate((path, [first, last]) =>
+    Math.max(...[...(path.getAttribute('d') ?? '').matchAll(/v(\d+)/g)].slice(first, last).map(([, height]) => Number(height))), [first, last] as const);
+  const listens = await webAudioStarts(page);
   await button('Record').focus();
+  expect(await page.evaluate(() => window.captureTest.requests)).toBe(0);
+  await expect(recorder.getByLabel('Recording time')).toHaveText('00:00.0');
   await page.keyboard.press('Enter');
   await expect(recorder.getByRole('status')).toHaveText('Microphone on');
   await captureFor(page, 900);
-  await expect(recorder.getByLabel('Recording time')).not.toHaveText('0:00.0');
+  await expect(recorder.getByLabel('Recording time')).not.toHaveText('00:00.0');
+  await expect.poll(() => page.evaluate(() => window.captureTest.copies.length)).toBeGreaterThan(0);
+  if (listens) await expect.poll(() => highest(60, 80)).toBeGreaterThan(10);
   await button('Pause').click();
   await expect(recorder.getByRole('status')).toHaveText('Microphone on, paused');
   await button('Resume').click();
@@ -209,6 +217,8 @@ test('the home page recorder records, plays with its length, and leaving the pag
   // The same button now records again, and still has the keyboard's focus.
   await expect(button('Record again')).toBeFocused();
   await assertReleased(page);
+  // The display now shows the whole recording, and no longer only its end.
+  if (listens) expect(await highest(0, 60)).toBeGreaterThan(10);
   const heard = await playback(page, 'Your recording');
   expect(heard.durationSeconds).toBeGreaterThan(0.5);
   expect(heard.ended).toBe(true);
@@ -216,8 +226,12 @@ test('the home page recorder records, plays with its length, and leaving the pag
     type: (await (await fetch((link as HTMLAnchorElement).href)).blob()).type.split(';')[0], name: (link as HTMLAnchorElement).download }));
   expect(name).toBe({ 'audio/webm': 'recording.webm', 'audio/ogg': 'recording.ogg', 'audio/mp4': 'recording.m4a' }[type ?? '']);
 
+  // Nothing moves for people who prefer less motion, apart from the clock.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await button('Record again').click();
   await expect(recorder.getByRole('status')).toHaveText('Microphone on');
+  await captureFor(page, 700);
+  expect(await highest(0, 80)).toBe(2);
   await page.getByRole('link', { name: 'Get started' }).click();
   await expect(page.getByRole('heading', { name: 'Getting started', level: 1 })).toBeVisible();
   await assertReleased(page);
@@ -242,8 +256,25 @@ test('the demo explains a refused microphone, and recovers', async ({ page }) =>
   await assertReleased(page);
 });
 
-test('every page fits a phone', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 780 });
+test('the demo plays a file and stops capture when the browser hides the page for navigation', async ({ page }) => {
+  await page.goto('demo');
+  const recorder = page.getByRole('region', { name: 'Recorder' });
+  await recorder.getByRole('button', { name: 'Record' }).click();
+  await expect(recorder.getByRole('status')).toHaveText('Microphone on');
+  await captureFor(page, 900);
+  await recorder.getByRole('button', { name: 'Stop' }).click();
+  await expect(recorder.getByLabel('Your recording')).toBeVisible();
+  await assertReleased(page);
+  expect((await playback(page, 'Your recording')).ended).toBe(true);
+  await recorder.getByRole('button', { name: 'Record again' }).click();
+  await expect(recorder.getByRole('status')).toHaveText('Microphone on');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await expect(recorder.getByRole('status')).toHaveText('Microphone off');
+  await assertReleased(page);
+});
+
+test('every page fits a 320px phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
   const addresses = (await (await page.request.get('sitemap.xml')).text()).matchAll(/<loc>https:\/\/[^/]+\/recstead\/([^<]*)<\/loc>/g);
   let pages = 0;
   for (const [, path = ''] of addresses) {
@@ -321,6 +352,7 @@ test('the duration page describes this engine, and its player fix works', async 
 });
 
 test('Firefox starts a short recording late if its length is a little too long, as the page about fix-webm-duration says', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'WebKit does not play such a file at all, which is what the page is about.');
   test.setTimeout(60_000);
   await page.goto('compare/fix-webm-duration');
   const [, claim = ''] = /then waits for (\d+) seconds/.exec(await page.locator('main').innerText()) ?? [];
@@ -339,7 +371,8 @@ test('Firefox starts a short recording late if its length is a little too long, 
   }, preload);
   const [ordinary, eager] = await Promise.all([starts(), starts('auto')]);
   if (browserName === 'firefox') expect(Math.abs(ordinary - Number(claim))).toBeLessThan(2);
-  if (browserName !== 'webkit') expect(browserName === 'firefox' ? eager : ordinary).toBeLessThan(5);
+  else expect(ordinary).toBeLessThan(5);
+  expect(eager).toBeLessThan(5);
 });
 
 test('the Firefox page describes what this engine does with recordings from Firefox', async ({ page, browserName }) => {

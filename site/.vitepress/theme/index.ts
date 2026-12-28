@@ -1,6 +1,8 @@
 import DefaultTheme from 'vitepress/theme-without-fonts';
 import type { Theme } from 'vitepress';
-import { h } from 'vue';
+import Layout from './Layout.vue';
+import SiteFooter from './SiteFooter.vue';
+import InstallCommand from './InstallCommand.vue';
 import BrowserTest from './BrowserTest.vue';
 import ComponentPicture from './ComponentPicture.vue';
 import ComponentPreview from './ComponentPreview.vue';
@@ -11,8 +13,9 @@ import './style.css';
 
 export default {
   extends: DefaultTheme,
-  Layout: () => h(DefaultTheme.Layout, null, { 'home-hero-image': () => h(RecorderDemo) }),
-  enhanceApp({ app }) {
-    for (const [name, component] of Object.entries({ BrowserTest, ComponentPicture, ComponentPreview, RecorderDemo, RecordingTool, VueRecorder })) app.component(name, component);
+  Layout,
+  async enhanceApp({ app }) {
+    if (import.meta.env.SSR) app.provide('recorder', (await import('../../demo/static')).face);
+    for (const [name, component] of Object.entries({ InstallCommand, SiteFooter, BrowserTest, ComponentPicture, ComponentPreview, RecorderDemo, RecordingTool, VueRecorder })) app.component(name, component);
   },
 } satisfies Theme;

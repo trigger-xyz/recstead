@@ -43,6 +43,15 @@ test.describe('speech to text in the browser', () => {
     return { seconds: Number(searchParams.get('seconds')), volume: Number(searchParams.get('volume')) };
   }
 
+  test('the recipe shows it at work, and loads nothing from elsewhere before somebody asks for it', async ({ page, app }) => {
+    const elsewhere: string[] = [];
+    page.on('request', request => { if (!request.url().startsWith(new URL(app.address).origin)) elsewhere.push(request.url()); });
+    await page.goto(`${app.address}recipes/transcribe-in-browser`);
+    await page.locator('iframe').scrollIntoViewIfNeeded();
+    await expect(page.frameLocator('iframe').getByRole('button', { name: 'Download and try it' })).toBeVisible();
+    expect(elsewhere).toEqual([]);
+  });
+
   test('it asks before the download, shows how far it is, and needs no server for the words', async ({ page, app }) => {
     const elsewhere: string[] = [];
     page.on('request', request => { if (!request.url().startsWith(new URL(app.address).origin) && !request.url().startsWith('blob:')) elsewhere.push(request.url()); });

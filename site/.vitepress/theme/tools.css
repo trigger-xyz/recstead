@@ -1,0 +1,41 @@
+/* An installed component, in a frame because the site's own styles would reach it otherwise. */
+.component-preview { display: block; width: 100%; height: 264px; margin: 24px 0; border: 1px solid var(--vp-c-divider); border-radius: 14px; }
+
+/* Repairs or converts a file that the visitor chooses. */
+.recording-tool, .voice-recorder { margin: 24px 0; padding: 20px 24px; border: 1px solid var(--vp-c-divider); border-radius: 14px; background: var(--vp-c-bg-elv); }
+.recording-tool .title { margin: 0 0 14px; font-size: 17px; font-weight: 600; }
+.recording-tool .fields { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+.recording-tool label { display: grid; gap: 8px; min-width: 0; font-size: 14px; font-weight: 600; }
+.recording-tool input, .recording-tool select { max-width: 100%; min-height: 36px; font-size: 14px; font-weight: 400; color: var(--vp-c-text-1); }
+.recording-tool input::file-selector-button, .recording-tool select {
+  min-height: 36px; padding: 0 14px; border: 1px solid var(--vp-c-divider); border-radius: 9px; background: var(--vp-c-bg); color: inherit; cursor: pointer;
+}
+.recording-tool input::file-selector-button { margin-right: 12px; font-weight: 600; }
+.recording-tool input::file-selector-button:hover, .recording-tool select:hover { border-color: var(--vp-c-brand-1); }
+.recording-tool :focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 2px; }
+.recording-tool p { margin: 12px 0 0; font-size: 15px; }
+.recording-tool p:empty { display: none; }
+.recording-tool video { display: block; width: 100%; height: 54px; margin: 12px 0; }
+.recording-tool video.picture { height: auto; max-height: 360px; background: #000; }
+.recording-tool a { font-weight: 600; }
+.recording-tool .note { font-size: 13px; color: var(--vp-c-text-2); }
+.recording-tool .buttons { display: flex; flex-wrap: wrap; gap: 12px; }
+.recording-tool button, .voice-recorder button { min-height: 40px; padding: 0 18px; border: 1px solid var(--vp-c-divider); border-radius: 10px; background: var(--vp-c-bg); font-size: 14px; font-weight: 600; cursor: pointer; }
+.recording-tool button:hover, .voice-recorder button:hover { border-color: var(--vp-c-brand-1); }
+.recording-tool button.main { border-color: transparent; background: var(--vp-button-brand-bg); color: var(--vp-button-brand-text); }
+.recording-tool button.main:hover { background: var(--vp-button-brand-hover-bg); }
+.recording-tool button[aria-disabled=true] { opacity: 0.5; cursor: default; }
+.voice-recorder { display: grid; justify-items: start; gap: 12px; }
+.voice-recorder p { margin: 0; }
+.voice-recorder audio { max-width: 100%; }
+.browser-test table { display: table; width: 100%; margin: 16px 0; font-size: 14px; }
+.browser-test th { width: 45%; text-align: left; font-weight: 500; }
+.browser-test td { overflow-wrap: anywhere; }
+.browser-test .good strong { color: var(--vp-c-green-1); }
+.browser-test .bad strong { color: var(--vp-c-danger-1); }
+.browser-test audio { display: block; width: 100%; max-width: 420px; margin: 8px 0 16px; }
+.browser-test .report { margin: 12px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--vp-c-bg-alt); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+
+/* A picture of a component, for the site's light and dark appearance. */
+.component-picture img { height: auto; margin-inline: -4px; max-width: calc(100% + 8px); }
+.dark .component-picture.light, html:not(.dark) .component-picture.dark { display: none; }

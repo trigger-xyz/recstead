@@ -1,55 +1,66 @@
 ---
 layout: home
+markdownStyles: false
 title: Microphone recording for React and TypeScript
 titleTemplate: Recstead
-hero:
-  name: Recstead
-  text: Microphone recording for the web
-  tagline: For React, Next.js and TypeScript. You get a complete audio file in its real format, errors you can act on, and the microphone released when you are done.
-  actions:
-    - theme: brand
-      text: Get started
-      link: /guide/start
-    - theme: alt
-      text: GitHub
-      link: https://github.com/trigger-xyz/recstead
 ---
 
-<main class="home-body">
+<main class="landing">
 
-## Voice input for a chat box
+<div class="intro">
+<div class="pitch">
+<h1>Microphone<br> recording for<br> the web<span>.</span></h1>
 
-<ComponentPicture name="voice-input" alt="A chat box with a microphone button. While someone speaks, a waveform moves and a clock counts. Then the words appear in the text field." />
+A library for React, Next.js and TypeScript. Recstead returns a complete audio file and releases the mic when you stop.
 
-A microphone button for your text field, installed as source with shadcn. It shows the sound while someone speaks, puts the words where they can still be corrected, and never loses a recording to a failed request. [Try it and see how to use it](./components/voice-input.md).
+<div class="intro-actions">
+<a class="start-link" href="./guide/start">Get started <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 10h15m-6-6 6 6-6 6"/></svg></a>
+<InstallCommand />
+</div>
+</div>
 
-```sh
-npx shadcn@latest add trigger-xyz/recstead/voice-input
-```
+<RecorderDemo />
+</div>
 
-The text comes from a [route on your server](./recipes/transcribe.md) or, without a server and an API key, from [a speech model in the browser](./recipes/transcribe-in-browser.md). There is finished code for [shadcn's Prompt Input and chatbot template](./recipes/shadcn-chat.md), and an adapter for [assistant-ui](./recipes/assistant-ui.md).
+<div class="vp-doc">
+<section class="chapter">
+<div class="description">
 
-For voice messages and notes, the [voice recorder](./components/voice-recorder.md) adds pause, playback, and a decision to send or discard. Start from a complete [voice notes app](./recipes/voice-notes.md) if you like.
+<div class="section-label">Quick start</div>
 
 ## A recorder in one component
 
-```sh
-npm install recstead
-```
+Start and stop with one button. Play the recording back as soon as the file is ready. Recstead releases the microphone when you stop or leave the page.
 
-```tsx
+The TypeScript core has no dependencies. The hooks work with React 18 and 19.
+
+[Read the guide →](./guide/start.md)
+
+</div>
+<div class="sample">
+
+::: code-group
+
+```tsx [React]
 'use client';
 
 import { useRecorder, useRecordingUrl } from 'recstead/react';
 
 export function VoiceRecorder() {
-  const recorder = useRecorder({ maxActiveMs: 60_000 });
+  const recorder = useRecorder();
   const url = useRecordingUrl(recorder.result);
   const recording = recorder.status === 'recording';
-  const toggle = () => (recording ? recorder.stop() : recorder.start());
+
+  async function toggle() {
+    try {
+      await (recording ? recorder.stop() : recorder.start());
+    } catch {
+      // The message is in recorder.error.
+    }
+  }
 
   return <>
-    <button onClick={() => void toggle().catch(() => {})}>
+    <button onClick={toggle}>
       {recording ? 'Stop' : 'Record'}
     </button>
     {recorder.error && <p role="alert">{recorder.error.message}</p>}
@@ -58,23 +69,137 @@ export function VoiceRecorder() {
 }
 ```
 
-The core works without React and has no dependencies.
+```ts [TypeScript]
+import { createRecorder, isRecorderFailure } from 'recstead';
+
+const recorder = createRecorder();
+
+export async function record() {
+  try {
+    await recorder.start();
+  } catch (error) {
+    if (isRecorderFailure(error)) {
+      return error.message;
+    }
+    throw error;
+  }
+}
+
+export const finish = () => recorder.stop();
+export const discard = () => recorder.cancel();
+
+// When you leave the page:
+export const close = () => recorder.dispose();
+```
+:::
+
+</div>
+</section>
+<section class="chapter">
+<div class="description">
+
+<div class="section-label">Components</div>
+
+## Ready to use with shadcn/ui
+
+Add a microphone to an existing form or chat. The component files go into your project, where you can change them.
+
+[Explore the components →](./components/index.md)
+
+</div>
+<div class="choices">
+
+### [Voice input for a chat box](./components/voice-input.md)
+
+Turn speech into editable text, on [your server](./recipes/transcribe.md) or [in the browser](./recipes/transcribe-in-browser.md).
+
+<ComponentPicture name="voice-input" alt="A chat box with a microphone button. While someone speaks, a waveform moves and a clock counts. Then the words appear in the text field." />
+
+```sh
+npx shadcn@latest add trigger-xyz/recstead/voice-input
+```
+
+### [Voice recorder](./components/voice-recorder.md)
+
+Record a voice message, pause and listen. Send it or discard it.
+
+<ComponentPicture name="voice-recorder" still :width="544" :height="58" alt="A recording in progress: a stop button, a waveform, the time, and buttons to pause, discard and send." />
+
+```sh
+npx shadcn@latest add trigger-xyz/recstead/voice-recorder
+```
+
+</div>
+</section>
+<section class="chapter">
+<div class="description">
+
+<div class="section-label">Browser behavior</div>
 
 ## What goes wrong with MediaRecorder
 
-The browser's own recorder is easy to start. These are the parts that fail later, and what Recstead does about each.
+Starting a recording takes a few lines. Finishing it takes more work. Here’s what Recstead handles for you.
 
-<ul class="handled">
-<li><strong>The player shows no length</strong><span>Chromium leaves the length and the index out of a recording it delivers in pieces. Recstead writes both into the file. <a href="./problems/no-duration">Why it happens, and fixes without a library</a></span></li>
-<li><strong>It does not play in Chrome</strong><span>Firefox leaves things out of its WebM recordings that Chrome needs. In an ordinary player such a recording does not even start. Recstead repairs it. <a href="./problems/firefox-webm">What Firefox leaves out</a></span></li>
-<li><strong>The microphone stays on</strong><span>Stopping the recorder does not stop the microphone. Recstead releases it after stop, discard, failure and unmount, and when permission arrives too late. <a href="./problems/microphone-stays-on">How to release it yourself</a></span></li>
-<li><strong>The server refuses the file</strong><span>Chromium, Firefox and WebKit do not record the same format by default, and none records MP3 or WAV. Recstead reports the format you really got. <a href="./problems/recording-formats">Formats by browser engine</a></span></li>
-<li><strong>The end is missing</strong><span>The last audio arrives after <code>stop()</code> has returned. With Recstead, <code>await recorder.stop()</code> resolves when the file is complete.</span></li>
-<li><strong>Something failed, but what?</strong><span>A refused permission, a missing microphone and an insecure page each have their own <a href="./guide/api#results-and-failures">error code</a>, so you can tell people what to do. <a href="./problems/permission-errors">What each browser error means</a></span></li>
-</ul>
+[Browse recording problems →](./problems/index.md)
+
+</div>
+<div class="choices fixes">
+
+### [The player shows no length](./problems/no-duration.md)
+
+Browsers leave the duration and index out of WebM recorded in chunks. Recstead adds both so players can seek.
+
+### [Firefox recordings won’t play in Chrome](./problems/firefox-webm.md)
+
+Recstead repairs the missing index in Firefox WebM files. You can also fix files you already have.
+
+### [The microphone stays on](./problems/microphone-stays-on.md)
+
+Stopping a recorder leaves the microphone running. Recstead releases it even if permission arrives after you cancel.
+
+### [The server refuses the file](./problems/recording-formats.md)
+
+The format depends on the browser. Recstead gives you the real MIME type and a matching file name.
+
+### [The end is missing](./guide/api.md)
+
+The last chunk arrives after the browser’s `stop()` returns. Recstead waits for it and marks interrupted recordings as partial.
+
+### [The browser refuses access](./problems/permission-errors.md)
+
+A blocked microphone, a missing device and an insecure page each have a distinct error code.
+
+</div>
+</section>
+<section class="chapter">
+<div class="description">
+
+<div class="section-label">Testing</div>
 
 ## Tested in three browser engines
 
-Every release records in Chromium, Firefox and WebKit, each with its own encoder, then plays, decodes and uploads the result. The checks use generated audio and automation builds of the engines. Physical microphones, Safari itself and mobile devices are [not verified](./guide/testing#not-verified).
+[See the checks and limits →](./guide/testing.md)
 
+</div>
+<div class="coverage">
+
+The tests record, play, decode and upload generated audio in Chromium, Firefox and WebKit through Playwright. They also run in Google Chrome.
+
+They don’t cover physical microphones, real permission prompts, Safari itself or mobile devices.
+
+[Try the browser test →](./problems/browser-test.md)
+
+</div>
+</section>
+<nav class="next-links" aria-label="Explore Recstead">
+
+[Run the demo](./demo.md)
+[Browse recipes](./recipes/index.md)
+[Compare libraries](./compare/react-audio-recorders.md)
+[View on GitHub](https://github.com/trigger-xyz/recstead)
+
+</nav>
+</div>
 </main>
+
+<SiteFooter />

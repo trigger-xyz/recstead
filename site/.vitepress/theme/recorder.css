@@ -1,0 +1,135 @@
+.recorder-host {
+  container-type: inline-size;
+  width: 100%;
+  max-width: 550px;
+  margin: 36px auto;
+}
+.intro .recorder-host { margin: 24px 0 0; }
+/* Until the script has arrived, on the way here from another page. */
+.instrument:empty { aspect-ratio: 1.4; }
+.machine {
+  padding: 5.3cqw;
+  border-radius: 6.2cqw;
+  background: linear-gradient(160deg, #f3f2ef, #e1dfd9 72%, #d4d3ce);
+  border: 1px solid #b9b8b2;
+  box-shadow: inset 0 2px 2px white, inset 0 -2px 2px #c5c3be, 0 3px 0 #b0aea8,
+    0 5px 5px #29272032, 0 16px 27px -10px #312f2740, 0 33px 52px -25px #312f2730;
+}
+.dark .machine {
+  background: linear-gradient(150deg, #535350, #353533);
+  border-color: #111;
+  box-shadow: inset 0 2px 1px #ffffff38, inset 0 -3px 2px #2c2c2a, 0 4px 0 #20201e, 0 10px 24px #0007;
+}
+.display {
+  padding: 4.2cqw;
+  border-radius: 3cqw;
+  background: linear-gradient(154deg, #292a29, #191a19 75%);
+  border: 2px solid #121311;
+  box-shadow: inset 0 4px 10px #0009, 0 2px 1px #fff9, 0 -2px 1px #0005;
+  font-family: var(--vp-font-family-mono);
+  color: #faf9f6;
+}
+.readout, .recorder-actions { display: flex; align-items: center; }
+.readout { justify-content: space-between; gap: 8px; }
+.recorder .recorder-clock, .recorder .recorder-microphone { margin: 0; line-height: 1.2; }
+.recorder .recorder-clock { font-size: 5cqw; font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
+.recorder .recorder-microphone {
+  display: flex;
+  align-items: center;
+  gap: 1.7cqw;
+  color: #e4e3df;
+  font-size: clamp(10px, 2.45cqw, 14px);
+  letter-spacing: .065em;
+  text-transform: uppercase;
+}
+.recorder-microphone::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 1.6cqw;
+  height: 1.6cqw;
+  border-radius: 50%;
+  background: #93958f;
+}
+.recorder-microphone.on::before { background: #ff6027; box-shadow: 0 0 8px #f95218; }
+.signal {
+  color: #ff642f;
+  width: 100%;
+  height: 20cqw;
+  margin: 3.2cqw 0;
+  background-image: linear-gradient(#ffffff09 1px, transparent 1px), linear-gradient(90deg, #ffffff09 1px, transparent 1px);
+  background-size: 5% 25%;
+  border-bottom: 1px solid #ffffff09;
+}
+.ruler {
+  height: 1.8cqw;
+  background: linear-gradient(90deg, #a6a69e 1px, transparent 1px) left bottom / 10% 100%,
+    linear-gradient(90deg, #888982 1px, transparent 1px) left bottom / 2% 55% repeat-x;
+  border-right: 1px solid #a6a69e;
+}
+.recorder-actions { gap: 3cqw; margin: 5.2cqw 0 .7cqw; }
+.recorder-actions button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 2.1cqw;
+  width: max(44px, 11cqw);
+  height: max(44px, 11cqw);
+  border-radius: 2.6cqw;
+  color: #292926;
+  background: linear-gradient(#faf9f6, #e7e6e1);
+  border: 1px solid #92918b;
+  box-shadow: inset 0 2px 1px #fffd, inset 0 -2px 1px #0001, 0 2px 0 #85847d, 0 4px 4px #0004, 0 0 0 2px #0002;
+}
+.recorder-actions button.primary {
+  width: 34cqw;
+  min-width: 104px;
+  font-size: clamp(14px, 3.6cqw, 20px);
+  font-weight: 650;
+  letter-spacing: -.025em;
+  background: linear-gradient(#ff743e, #ff531e);
+  color: #20150f;
+  border-color: #b43910;
+  box-shadow: inset 0 2px 1px #ffac83, inset 0 -2px 1px #bf340b44, 0 2px 0 #982200, 0 4px 5px #40150059, 0 0 0 2px #0002;
+}
+.recorder-actions button:disabled { color: #757570; }
+.recorder-actions button:enabled:hover { filter: brightness(1.06); }
+.recorder-actions button:enabled:active { transform: translateY(2px); box-shadow: inset 0 1px 3px #0005, 0 0 0 2px #0002; }
+.recorder-actions button svg { width: max(20px, 4.5cqw); }
+.recorder-actions .primary span { flex: none; width: 3cqw; height: 3cqw; background: currentColor; border-radius: 12%; }
+.recorder-actions .primary .circle { border-radius: 50%; }
+.speaker {
+  margin-left: auto;
+  background: radial-gradient(circle, #343431 26%, #9d9c97 31%, transparent 42%) 0 0 / 1.8cqw 1.8cqw;
+  width: 16.2cqw;
+  height: 10.8cqw;
+  filter: drop-shadow(0 1px 0 #fff9);
+}
+.dark .speaker { background-image: radial-gradient(circle, #141413 30%, transparent 42%); filter: drop-shadow(0 1px 0 #fff3); }
+.recorder-host .privacy {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 26px 0 0;
+}
+.recorder .recorder-error, .recorder-result { margin-top: 28px; font-size: 15px; }
+.recorder-error { color: var(--vp-c-brand-1); }
+.recorder-result audio { width: 100%; height: 44px; }
+.recorder-result dl { margin: 12px 0; font-size: 14px; }
+.recorder-result dl div { display: flex; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--vp-c-divider); }
+.recorder-result dt { width: 64px; color: var(--vp-c-text-2); }
+.recorder-result dd { margin: 0; overflow-wrap: anywhere; }
+.recorder-result dd code { font-size: 13px; }
+.recorder-result a { font-size: 15px; font-weight: 600; color: var(--vp-c-brand-1); }
+@container (max-width: 405px) {
+  .recorder-actions .primary { flex-grow: 1; }
+  .recorder-host .privacy { font-size: 12px; margin-top: 22px; }
+  .speaker { width: 12.6cqw; }
+}
+@container (max-width: 315px) {
+  .speaker { display: none; }
+  .recorder-host .privacy { font-size: 11px; }
+}

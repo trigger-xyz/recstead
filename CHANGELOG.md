@@ -47,6 +47,7 @@ Checks:
 
 Documentation:
 
+- The [site](https://trigger-xyz.github.io/recstead/) has a new design, with a recorder on the first screen that shows the sound as it comes in, and lists of all components, recipes and problems. Every address is the same as before.
 - The integration guide has a complete level meter, with the two calls that WebKit needs.
 - Problem pages repair a WebM recording that you choose, and the WAV page converts one. The file stays in the browser.
 - New page about [recording in Vue and Nuxt](https://trigger-xyz.github.io/recstead/recipes/vue), with a recorder that runs on it.
