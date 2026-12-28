@@ -243,7 +243,7 @@ export async function completeWebm(recording: Blob, maxBytes = Infinity, wanted 
   /** The index with every cluster moved by this many bytes, which does not change its size. */
   const index = (distance: number): Uint8Array<ArrayBuffer> => new Uint8Array(encode(CUES, points.flatMap(({ track, time, cluster }, at) => encode(CUE_POINT, [
     ...encode(CUE_TIME, numberField(time, 8)),
-    // Every track can be read from where the recording starts.
+    // Every track can be read from where the recording starts. FFmpeg cannot seek back to there without this.
     ...(at === 0 ? [...tracks.values()] : [track]).flatMap(({ number }) => encode(CUE_TRACK_POSITIONS, [
       ...encode(CUE_TRACK, [number]),
       ...encode(CUE_CLUSTER_POSITION, numberField(cluster + distance - origin, 8)),

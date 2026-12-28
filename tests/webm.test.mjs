@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { isRecorderFailure } from '../dist/index.js';
 import { fixWebmDuration } from '../dist/webm.js';
 import { environment, flush } from './helpers/media.mjs';
+import { elements, inside } from './helpers/webm.mjs';
 
 // Chromium 159, MediaRecorder.start(1000), stopped after 0.3 s: five 60 ms Opus packets, the last at 240 ms.
 const CHROMIUM = Buffer.from(
@@ -65,26 +66,6 @@ const cluster = (timestamp, ...blocks) => Buffer.concat([open('1f43b675'), eleme
 /** A streamed recording like Chromium's, with any part replaced. */
 const recording = ({ segment = open('18538067'), before = Buffer.alloc(0), info = INFO, tracks = TRACKS, clusters = [cluster(0, block(0), block(20))], after = Buffer.alloc(0) } = {}) =>
   Buffer.concat([EBML, segment, before, info, tracks, ...clusters, after]);
-
-/** The elements of a file, read without the library. Stops where the file breaks off. @param {Buffer} bytes */
-function* elements(bytes) {
-  for (let at = 0; at < bytes.length;) {
-    const idWidth = Math.clz32(bytes[at]) - 23;
-    const sizeWidth = Math.clz32(bytes[at + idWidth] ?? 0) - 23;
-    const body = at + idWidth + sizeWidth;
-    if (body > bytes.length) return;
-    const id = bytes.subarray(at, at + idWidth).toString('hex');
-    const size = [...bytes.subarray(at + idWidth, body)].reduce((value, byte, index) => value * 256 + (index ? byte : byte & 0xff >> sizeWidth), 0);
-    const opened = ['18538067', '1f43b675', 'a0'].includes(id);
-    assert(opened || size < 2 ** (7 * sizeWidth) - 1, `the size of ${id} is unknown`);
-    const end = opened ? body : body + size;
-    if (end > bytes.length) return;
-    yield { id, at, body, end };
-    at = end;
-  }
-}
-/** @param {Buffer} bytes @param {{ body: number, end: number }} element */
-const inside = (bytes, { body, end }) => [...elements(bytes.subarray(body, end))].map(child => ({ ...child, bytes: bytes.subarray(body + child.body, body + child.end) }));
 
 /**
  * What a completed recording gained: its length, and the entries of its index with the time and the tracks.

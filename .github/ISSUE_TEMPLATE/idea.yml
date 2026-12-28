@@ -1,0 +1,10 @@
+name: Something is missing
+description: A feature, a browser, a service or a page
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to build, and what stops you?
+    validations:
+      required: true

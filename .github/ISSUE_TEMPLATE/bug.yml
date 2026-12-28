@@ -1,0 +1,23 @@
+name: Something does not work
+description: In the package, in a component or in the documentation
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens, and what did you expect?
+      description: The few lines of code that show it help most. Please do not attach recordings of people.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Of Recstead, the browser, the operating system, and your framework if you use one
+    validations:
+      required: true
+  - type: input
+    id: error
+    attributes:
+      label: Error code
+      description: If there is an error, its `code` and `cause`

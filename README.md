@@ -116,16 +116,17 @@ export const close = () => recorder.dispose();
 
 ## Fix or convert any recording
 
-Two functions also work on recordings from your own `MediaRecorder`, or on files that you have already stored:
+Two functions also work on recordings from your own `MediaRecorder`, or on files that you have already stored. The first runs in Node.js too:
 
 ```ts
 import { fixWebmDuration } from 'recstead/webm';
 import { toWav } from 'recstead/wav';
 
 export async function finish(chunks: Blob[]) {
-  // Players show its length, seek, and can play it again. For sound and video, also in Node.js.
-  const recording = await fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type }));
-  // For a speech service that takes only WAV: one channel, 16,000 samples a second.
+  const type = chunks[0]?.type ?? '';
+  // Players show its length, seek, and can play it again. Also for video.
+  const recording = await fixWebmDuration(new Blob(chunks, { type }));
+  // For a speech service that takes only WAV, at 16,000 samples a second.
   const wav = await toWav(recording, 16_000);
   return { recording, wav };
 }
@@ -165,8 +166,11 @@ Every release records in Google Chrome, Chromium, Firefox and WebKit, each with 
 - [API reference](docs/api.md): every option, command, state and error code
 - [Voice input](https://trigger-xyz.github.io/recstead/components/voice-input) and [voice recorder](https://trigger-xyz.github.io/recstead/components/voice-recorder): the components above, with a live preview, their props and what people see in each step
 - [Record and transcribe](https://trigger-xyz.github.io/recstead/recipes/transcribe): a Next.js route that turns speech into text
+- [Stop on silence](https://trigger-xyz.github.io/recstead/recipes/stop-on-silence): a hook that ends the recording when the user stops talking
 - [Record WAV](https://trigger-xyz.github.io/recstead/recipes/wav): for speech services and models that take nothing else
-- [Browser recording problems](https://trigger-xyz.github.io/recstead/problems/no-duration): recordings without a length, Firefox recordings that other browsers do not play, formats a server refuses, and a microphone that stays on
+- [Browser recording problems](https://trigger-xyz.github.io/recstead/problems/no-duration): recordings without a length, Firefox recordings that other browsers do not play, formats a server refuses, a microphone that stays on, `mediaDevices` that is undefined, and refused permission
+- [React audio recorders compared](https://trigger-xyz.github.io/recstead/compare/react-audio-recorders), and how to move here from `react-media-recorder` or `react-audio-voice-recorder` by changing one import
+- For coding agents: `npx skills add trigger-xyz/recstead`, or the pages [as Markdown](https://trigger-xyz.github.io/recstead/llms.txt)
 - [Example applications](https://github.com/trigger-xyz/recstead/tree/main/examples): a voice-message composer in React, and voice notes in plain TypeScript
 - [Architecture](docs/architecture.md), [testing and limits](docs/testing.md), [changelog](CHANGELOG.md) and [contributing](CONTRIBUTING.md)
 

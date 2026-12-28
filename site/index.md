@@ -47,7 +47,9 @@ export function VoiceRecorder() {
   const toggle = () => (recording ? recorder.stop() : recorder.start());
 
   return <>
-    <button onClick={() => void toggle().catch(() => {})}>{recording ? 'Stop' : 'Record'}</button>
+    <button onClick={() => void toggle().catch(() => {})}>
+      {recording ? 'Stop' : 'Record'}
+    </button>
     {recorder.error && <p role="alert">{recorder.error.message}</p>}
     {url && <audio controls src={url} />}
   </>;
@@ -66,7 +68,7 @@ The browser's own recorder is easy to start. These are the parts that fail later
 <li><strong>The microphone stays on</strong><span>Stopping the recorder does not stop the microphone. Recstead releases it after stop, discard, failure and unmount, and when permission arrives too late. <a href="./problems/microphone-stays-on">How to release it yourself</a></span></li>
 <li><strong>The server refuses the file</strong><span>Chromium, Firefox and WebKit do not record the same format by default, and none records MP3 or WAV. Recstead reports the format you really got. <a href="./problems/recording-formats">Formats by browser engine</a></span></li>
 <li><strong>The end is missing</strong><span>The last audio arrives after <code>stop()</code> has returned. With Recstead, <code>await recorder.stop()</code> resolves when the file is complete.</span></li>
-<li><strong>Something failed, but what?</strong><span>A refused permission, a missing microphone and an insecure page each have their own <a href="./guide/api#results-and-failures">error code</a>, so you can tell people what to do.</span></li>
+<li><strong>Something failed, but what?</strong><span>A refused permission, a missing microphone and an insecure page each have their own <a href="./guide/api#results-and-failures">error code</a>, so you can tell people what to do. <a href="./problems/permission-errors">What each browser error means</a></span></li>
 </ul>
 
 ## Tested in three browser engines

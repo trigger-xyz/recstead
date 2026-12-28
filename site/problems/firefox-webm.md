@@ -49,13 +49,15 @@ npm install recstead
 import { fixWebmDuration } from 'recstead/webm';
 
 export async function finish(chunks: Blob[]) {
-  return fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type }));
+  return fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type ?? '' }));
 }
 ```
 
 Do it before you upload or store the recording, so that everyone who receives it gets the complete file. After this, the recordings of all three engines played twice in each of them, with the right length. That is a [test](../guide/testing.md) which every release has to pass.
 
 You can call it in every browser. It also completes what [Chromium leaves out](no-duration.md), and returns the same object when nothing is missing.
+
+<RecordingTool to="webm" />
 
 ## Fix 3: repair stored files on a server
 

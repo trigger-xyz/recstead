@@ -31,10 +31,10 @@ Browser workflows, in every engine above:
 - A denied request, followed by a successful retry.
 - Upload a recording in a form. Its file name and type match the recorded format, also on a page whose `File` was replaced, as `cordova-plugin-file` does.
 - A recorder error during capture. The partial output cannot be sent or saved as complete.
-- A level meter that listens to `getAnalysisStream()`. The application then stops the copy it was given, and the recording still holds everything said afterwards. Headless Firefox has no Web Audio, so there the test checks the copy and not the meter.
+- A level meter that listens to `getAnalysisStream()`. The application then stops the copy it was given, and the recording still holds everything said afterwards. Firefox starts no Web Audio on a machine without a sound output, such as GitHub's. There the test checks the copy and not the meter.
 - Twelve consecutive sessions in each application, ending with no live track, no active recorder and no retained object URL.
 
-Two checks run in fewer engines. Forcing IndexedDB closed needs the Chromium DevTools protocol, so that workflow runs in Chromium and Chrome only. The generated-tone encoder page needs Web Audio, which headless Firefox cannot start on a host without an audio output device; Firefox's other workflows cover its encoder.
+Two checks run in fewer engines. Forcing IndexedDB closed needs the Chromium DevTools protocol, so that workflow runs in Chromium and Chrome only. The generated-tone encoder page needs Web Audio too; without it, Firefox's other workflows cover its encoder. The container described below has a silent output, so there Firefox runs everything but the first.
 
 Core and hooks, in Node.js with controllable browser substitutes:
 
@@ -56,6 +56,8 @@ Components, which shadcn copies into a project and the package does not contain:
 
 - [Voice input](https://trigger-xyz.github.io/recstead/components/voice-input) in Chromium, Firefox and WebKit, in the chat box on its page. The transcript joins what was typed while it was on its way. A failed request and a broken answer are repeated with the same bytes. Cancelling works in every step, and nothing arrives afterwards. Silence, the limits of length and size, and a refused, muted or disconnected microphone each show what the page says. Escape leaves a dialog around the chat box open, and two chat boxes on one page do not disturb each other. Every step fits a screen 320 pixels wide. The script simulates what the microphone reports.
 - [Voice recorder](https://trigger-xyz.github.io/recstead/components/voice-recorder) in the same engines: recording, pausing, listening and sending with the keyboard alone, sending while it still records, a failed request that is repeated with the same bytes, discarding in every step, both limits, and what the page says about the microphone. Each button keeps its place when a recording ends by itself: on one row, on two, from right to left, and with a text too long for the button. A double click counts as one, and a recorder on a page that was left starts afresh when the page is shown again.
+- [Stop on silence](https://trigger-xyz.github.io/recstead/recipes/stop-on-silence) with a tone in place of a voice: pauses, a quiet voice, one that the browser turns down, a click, and a noise that fades. What its page says about real speech was measured once, and no check repeats it.
+- The code that the site offers in place of [other libraries](https://trigger-xyz.github.io/recstead/compare/react-audio-recorders), run as it stands on the pages: the same states, errors and callbacks as the library, and a microphone that goes off when the component leaves.
 - The transcription route with every recorded format, and with each request it must refuse.
 - The installation, as the pages describe it: the current shadcn creates a Next.js application and adds the components, the code on their pages is pasted unchanged, and the result is built and used in Chromium. A local stand-in answers for the speech service. The components also compile on the other three libraries that shadcn can build on, and in the prompt box of AI Elements. This runs weekly and after a change, in a workflow of its own. It needs other people's servers, so no release waits for it.
 
@@ -98,7 +100,7 @@ npm run check:consumers
 npm run test:browser:container
 ```
 
-This runs the three Linux engines in Playwright's container image against the tarball already packed on your machine. It needs Docker. Use it when an engine does not launch natively.
+This runs the three Linux engines in Playwright's container image against the tarball already packed on your machine. It needs Docker. Use it when an engine does not launch natively. The container has a sound output that nobody hears, for the tests in Firefox that need one.
 
 ```sh
 npm run check:site

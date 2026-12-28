@@ -12,9 +12,10 @@
     "skipLibCheck": true,
     "paths": {
       "recstead": ["../dist/index.d.ts"],
-      "recstead/react": ["../dist/react.d.ts"],
+      "recstead/*": ["../dist/*.d.ts"],
       "@/components/ui/*": ["./preview/shadcn/*"],
       "@/components/*": ["../registry/*"],
+      "@/hooks/*": ["../registry/*"],
       "@/lib/*": ["./preview/shadcn/*"]
     }
   },

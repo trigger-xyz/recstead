@@ -18,6 +18,7 @@ declare global {
   const existingController: Core.Recorder;
   const VoiceInput: typeof import('@/components/voice-input').VoiceInput;
   const VoiceRecorder: typeof import('@/components/voice-recorder').VoiceRecorder;
+  const { useSilence, watchSilence }: typeof import('@/hooks/use-silence');
   const options: Core.RecorderOptions;
   const onEvent: (event: Core.RecorderEvent) => void;
   const result: Core.RecordingResult;
@@ -35,7 +36,13 @@ declare global {
   const mimeType: string;
   const form: FormData;
   const useEffect: typeof import('react').useEffect;
+  const useRef: typeof import('react').useRef;
+  const useState: typeof import('react').useState;
   function showProblem(error: unknown): void;
+  function canRecord(): boolean;
+  // Other libraries, on the pages for people who use them.
+  function useReactMediaRecorder(options: { audio: true; blobPropertyBag?: BlobPropertyBag; mediaRecorderOptions?: MediaRecorderOptions }): { stopRecording: () => void };
+  function AudioVisualizer(props: { blob: Blob; width: number; height: number; currentTime: number }): JSX.Element;
   // A server route reads its configuration from here.
   const process: { env: Record<string, string | undefined> };
 

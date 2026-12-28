@@ -147,7 +147,7 @@ export async function checkDocs({ root, project, version }) {
   const markdownIn = async folder => (await readdir(join(root, folder))).filter(name => name.endsWith('.md')).map(name => `${folder}/${name}`);
   const siteFolders = (await readdir(join(root, 'site'), { withFileTypes: true }))
     .filter(entry => entry.isDirectory() && !/^(?:\.|node_modules$)/.test(entry.name)).map(({ name }) => `site/${name}`);
-  const files = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'examples/README.md',
+  const files = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'examples/README.md', 'skills/recstead/SKILL.md',
     ...(await Promise.all(['docs', 'site', ...siteFolders].map(markdownIn))).flat()];
   /** @type {string[]} */
   const problems = [];
@@ -184,12 +184,11 @@ export async function checkDocs({ root, project, version }) {
   await cp(join(root, 'tests/fixtures/docs'), sources, { recursive: true });
   // The components, where shadcn puts them. They must compile against this package too.
   await cp(join(root, 'registry'), join(sources, 'registry'), { recursive: true });
-  const components = (await readdir(join(root, 'registry'))).filter(name => name.endsWith('.tsx'));
-  const paths = Object.fromEntries(components.map(name => [`@/components/${name.replace('.tsx', '')}`, [`./registry/${name}`]]));
+  const paths = Object.fromEntries((await readdir(join(root, 'registry'))).map(name => [`@/${name.startsWith('use-') ? 'hooks' : 'components'}/${name.replace(/\.tsx?$/, '')}`, [`./registry/${name}`]]));
   for (const [name, files] of Object.entries(compiled)) {
     const config = join(sources, `tsconfig.${name}.json`);
     await writeFile(config, JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', jsx: 'react-jsx',
-      lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [], strict: true, noEmit: true, skipLibCheck: false, paths }, files }));
+      lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [], strict: true, exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true, noEmit: true, skipLibCheck: false, paths }, files }));
     execFileSync(process.execPath, [join(root, 'node_modules/typescript-7/bin/tsc'), '-p', config], { cwd: sources, stdio: 'inherit' });
   }
   return { files: files.length, unions: unions.length, blocks };

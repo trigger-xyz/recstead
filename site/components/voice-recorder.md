@@ -109,7 +109,7 @@ The limits are constants in the file: `MAX_SECONDS` is three minutes, and `MAX_B
 
 ## Limits
 
-- Browsers give a page the microphone only on HTTPS and on `localhost`. In a frame, the frame needs `allow="microphone"`.
+- Browsers give a page the microphone only [on HTTPS and on `localhost`](../problems/no-media-devices.md). A frame needs `allow="microphone"`, and a `Permissions-Policy` header [must not forbid it](../problems/permission-errors.md#a-header-forbids-it).
 - Chromium, Firefox and WebKit do not record MP3 or WAV. [Convert to WAV in the browser](../recipes/wav.md), or to MP3 on your server.
 - The checks run in Chromium, Firefox and WebKit with generated audio. [Safari itself and mobile devices are not verified](../guide/testing.md#not-verified).
 

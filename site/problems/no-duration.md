@@ -19,11 +19,13 @@ npm install recstead
 import { fixWebmDuration } from 'recstead/webm';
 
 export async function finish(chunks: Blob[]) {
-  return fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type }));
+  return fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type ?? '' }));
 }
 ```
 
 This adds both to the file, for sound and video. [How it works](#fix-4-write-the-length-into-the-file) is below, after three fixes that need no library.
+
+<RecordingTool to="webm" />
 
 ## Why it happens
 
@@ -51,7 +53,7 @@ const recorder = new MediaRecorder(stream);
 const chunks: Blob[] = [];
 recorder.ondataavailable = event => chunks.push(event.data);
 recorder.onstop = () => {
-  const recording = new Blob(chunks, { type: chunks[0]?.type });
+  const recording = new Blob(chunks, { type: chunks[0]?.type ?? '' });
   player.src = URL.createObjectURL(recording);
 };
 recorder.start(); // Not start(1000).
@@ -83,11 +85,13 @@ This repairs one player, not the file. Anyone who downloads the recording, or pl
 
 ## Fix 3: record MP4
 
-Chromium can record MP4, which states its length. Ask first, because not every version and platform supports it:
+Chromium can record MP4, which states its length. Ask first, because not every version and platform supports it. With an empty type the browser chooses:
 
 ```ts
-const mimeType = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : undefined;
-const recorder = new MediaRecorder(stream, { mimeType });
+const mp4 = MediaRecorder.isTypeSupported('audio/mp4');
+const recorder = new MediaRecorder(stream, {
+  mimeType: mp4 ? 'audio/mp4' : '',
+});
 ```
 
 Chrome puts Opus sound into its MP4, not the usual AAC, so try the result wherever it has to play. In our tests Firefox 159 and WebKit 27.2 played it, but Firefox showed a length of less than a tenth of a second.
@@ -98,6 +102,7 @@ This fix also helps everyone who receives the file. `fixWebmDuration` takes the 
 
 - It finds the length in the recording. You do not have to measure the time, and a pause cannot make it wrong.
 - It takes what Chromium, Firefox and WebKit record as WebM, sound and video. That includes H.264 from Chrome, which is stored as Matroska. No frame is changed or encoded again.
+- A video without sound counts up to the start of its last frame, because the browser does not write how long that one lasts.
 - It returns the same object when nothing is missing, or when it does not know the layout, so you can call it on every recording.
 - It has no dependencies, and adds less than 3 KB to your page once minified and compressed.
 

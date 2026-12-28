@@ -274,7 +274,7 @@ The React entry preserves its `'use client'` directive. In frameworks with serve
 import { fixWebmDuration } from 'recstead/webm';
 
 export async function finish(chunks: Blob[]) {
-  return fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type }));
+  return fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type ?? '' }));
 }
 ```
 

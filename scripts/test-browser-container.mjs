@@ -29,10 +29,14 @@ const scratch = await mkdtemp(join(tmpdir(), 'recstead-container-'));
 try {
   const list = join(scratch, 'files');
   await writeFile(list, files.join('\n') + '\n');
+  // Without a sound output Firefox does not start Web Audio, and the tests that listen are skipped. This output
+  // makes no sound. A silent player keeps it awake: otherwise it takes up to two seconds to start the next one.
+  const sound = 'apt-get update && apt-get install --yes --no-install-recommends pulseaudio pulseaudio-utils && pulseaudio --start --exit-idle-time=-1 && (pacat --latency-msec=10 --raw < /dev/zero &)';
   const steps = ['set -e', 'mkdir -p /work', 'cd /work', 'tar -xf - --no-same-owner', 'npm ci --no-audit --no-fund',
+    `(${sound}) >/dev/null 2>&1 || echo "No sound output: Firefox skips the tests that listen."`,
     site ? 'npm run check:site -- "$@"' : `npm run test:browser -- --tarball=.artifacts/${tarball} "$@"`].join('; ');
-  // COPYFILE_DISABLE keeps macOS metadata files out of the archive.
-  const archive = spawn('tar', ['-cf', '-', '-T', list], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  // COPYFILE_DISABLE and --no-xattrs keep what macOS notes about its files out of the archive.
+  const archive = spawn('tar', ['--no-xattrs', '-cf', '-', '-T', list], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, COPYFILE_DISABLE: '1' } });
   const container = spawn('docker', ['run', '--rm', '-i', '--init', '--ipc=host',
     '-e', 'CI=1', '-e', 'RECSTEAD_REQUIRE_ENGINES=chromium,firefox,webkit',
     '-v', 'recstead-npm-cache:/root/.npm', '-v', `${output}:/work/.artifacts`,

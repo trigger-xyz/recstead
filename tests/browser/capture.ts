@@ -16,6 +16,10 @@ declare global {
       urls: Set<string>;
       /** Seconds of audio the generated tone has rendered; null when the engine's own device is recorded. */
       audioSeconds: () => number | null;
+      /** How loud the generated tone is, from 0 to 1. */
+      volume: (value: number) => void;
+      /** Play the generated tone at these volumes, one after the other, for some of its own seconds each. The last one stays. Returns when that begins. */
+      play: (...sounds: [volume: number, seconds?: number][]) => number;
       /** Answer the request that is waiting in the mode 'defer'. */
       grant: () => Promise<void>;
       refuse: () => void;
@@ -59,13 +63,16 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
     const devices = navigator.mediaDevices;
     const deviceAcquire = MediaDevices.prototype.getUserMedia.bind(devices);
     let tone: AudioContext | undefined;
+    let volume = 0.2;
+    let loudness: AudioParam | undefined;
     const toneAcquire = async (): Promise<MediaStream> => {
       const context = new AudioContext();
       tone = context;
       const destination = context.createMediaStreamDestination();
       const oscillator = context.createOscillator();
       const gain = context.createGain();
-      gain.gain.value = 0.2;
+      gain.gain.value = volume;
+      loudness = gain.gain;
       oscillator.connect(gain).connect(destination);
       oscillator.start();
       if (context.state === 'suspended') await context.resume();
@@ -99,6 +106,13 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
     const state: Window['captureTest'] = {
       mode: 'normal', requests: 0, streams: [], tracks: [], copies, recorders, chunks, urls: new Set(),
       audioSeconds: () => tone?.currentTime ?? null,
+      volume(value) { volume = value; if (loudness) loudness.value = value; },
+      play(...sounds) {
+        if (!tone || !loudness) throw new Error('No generated tone');
+        let at = tone.currentTime;
+        for (const [value, seconds = 0] of sounds) { loudness.setValueAtTime(value, at); at += seconds; }
+        return at;
+      },
       async grant() { if (!grantPending) throw new Error('No pending acquisition'); await grantPending(); },
       refuse() { refusePending(); },
       fail() { recorders.at(-1)?.dispatchEvent(new Event('error')); },

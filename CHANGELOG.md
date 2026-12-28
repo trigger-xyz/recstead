@@ -8,6 +8,7 @@ Components, which [shadcn](https://ui.shadcn.com/docs/cli) copies into your proj
 
 - New [voice input](https://trigger-xyz.github.io/recstead/components/voice-input): a microphone button for a chat box or any text field, with a waveform, the time, and a message for each failure. A recording survives a failed request, so nobody has to repeat what they said.
 - New [voice recorder](https://trigger-xyz.github.io/recstead/components/voice-recorder) for voice messages and notes: record, pause, listen, and then send or discard. It keeps the recording until your code has stored it.
+- New `useSilence()` hook, which [ends a recording when the user stops talking](https://trigger-xyz.github.io/recstead/recipes/stop-on-silence). Its core is a plain function that takes any microphone.
 - New transcription route for Next.js, the one that the recipe explains. It now says when the API key is missing, stops when the user cancels, and answers 502 when the speech service cannot be reached or sends no text.
 
 Core and React:
@@ -35,7 +36,12 @@ Checks:
 Documentation:
 
 - The integration guide has a complete level meter, with the two calls that WebKit needs.
-- New pages on the site: [Firefox recordings that play only once in Chrome](https://trigger-xyz.github.io/recstead/problems/firefox-webm), and [how to record WAV](https://trigger-xyz.github.io/recstead/recipes/wav). The page about [missing lengths](https://trigger-xyz.github.io/recstead/problems/no-duration) measures what each fix does, and the one about [formats](https://trigger-xyz.github.io/recstead/problems/recording-formats) says which browser plays what.
+- Problem pages repair a WebM recording that you choose, and the WAV page converts one. The file stays in the browser.
+- New pages on the site: [Firefox recordings that play only once in Chrome](https://trigger-xyz.github.io/recstead/problems/firefox-webm), [`navigator.mediaDevices` is undefined](https://trigger-xyz.github.io/recstead/problems/no-media-devices), [who can refuse the microphone](https://trigger-xyz.github.io/recstead/problems/permission-errors), and [how to record WAV](https://trigger-xyz.github.io/recstead/recipes/wav). The page about [missing lengths](https://trigger-xyz.github.io/recstead/problems/no-duration) measures what each fix does, and the one about [formats](https://trigger-xyz.github.io/recstead/problems/recording-formats) says which browser plays what.
+
+- New [comparison of React audio recorders](https://trigger-xyz.github.io/recstead/compare/react-audio-recorders), measured by a script that anybody can run. For people who come from another library there are replacements with the same interface: for [`react-media-recorder`](https://trigger-xyz.github.io/recstead/compare/react-media-recorder), and for [`react-audio-voice-recorder`](https://trigger-xyz.github.io/recstead/compare/react-audio-voice-recorder) and [`react-audio-visualize`](https://trigger-xyz.github.io/recstead/compare/react-audio-visualize), which do not start with React 19.
+
+- New guide for coding agents, installed with `npx skills add trigger-xyz/recstead`.
 
 Removed from the repository, not from the package: the `test:browser:published` script and its pinned version. A release already runs these workflows on the version it published.
 

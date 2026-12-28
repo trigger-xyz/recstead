@@ -11,9 +11,17 @@ Recstead records the microphone in the browser and gives you the finished audio 
 
 ## Where it works
 
-Recording needs a page served over HTTPS, or `localhost`, and a browser with `MediaRecorder`. Importing Recstead on a server is safe: nothing touches a browser API until you call `start()`.
+Recording needs a page [served over HTTPS, or `localhost`](../problems/no-media-devices.md), and a browser with `MediaRecorder`. Importing Recstead on a server is safe: nothing touches a browser API until you call `start()`.
 
 The hooks need React 18.3.1 or newer.
+
+## With a coding agent
+
+```sh
+npx skills add trigger-xyz/recstead
+```
+
+This gives your agent a short guide: which part to use for what, how the browsers differ, and how to test without a microphone. Every page is also there [as Markdown](https://trigger-xyz.github.io/recstead/llms.txt).
 
 ## Next
 
@@ -22,3 +30,4 @@ The hooks need React 18.3.1 or newer.
 - [Integration guide](integration.md): who owns a recording, uploads, storage, navigation and failures
 - [Record and transcribe](../recipes/transcribe.md): a Next.js route that turns speech into text
 - [API reference](api.md): every option, command, state and error code
+- [Moving from another library](../compare/react-audio-recorders.md): how the React recorders compare, and replacements with the same interface

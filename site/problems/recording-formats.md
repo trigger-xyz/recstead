@@ -45,7 +45,8 @@ WebM that was recorded in chunks also [shows no length](no-duration.md) in some 
 This is the common mistake:
 
 ```ts
-const recording = new Blob(chunks, { type: 'audio/mp3' }); // Still not MP3 inside.
+// Still not MP3 inside.
+const recording = new Blob(chunks, { type: 'audio/mp3' });
 ```
 
 A Blob's `type` is a label. The bytes are whatever the recorder wrote, and a server that reads them will notice.
@@ -53,7 +54,7 @@ A Blob's `type` is a label. The bytes are whatever the recorder wrote, and a ser
 Read the real type from the first chunk. Do not read `recorder.mimeType` after the recorder has stopped, because it is empty in Firefox by then.
 
 ```ts
-const recording = new Blob(chunks, { type: chunks[0]?.type });
+const recording = new Blob(chunks, { type: chunks[0]?.type ?? '' });
 ```
 
 ## Name the file after its type
@@ -61,12 +62,16 @@ const recording = new Blob(chunks, { type: chunks[0]?.type });
 Many servers decide by the file's extension, and OpenAI recommends sending one that matches the audio. Derive it from the recorded type, without the codec part:
 
 ```ts
-const extensions: Record<string, string> = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a' };
+const extensions: Record<string, string> = {
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a',
+};
 
 function recordingFile(recording: Blob) {
   const type = recording.type.split(';')[0]?.trim() ?? '';
   const extension = extensions[type];
-  if (!extension) throw new Error(`Unexpected recording format: ${recording.type || 'unknown'}`);
+  if (!extension) throw new Error(`Unexpected format: ${recording.type}`);
   return new File([recording], `recording.${extension}`, { type });
 }
 ```
@@ -87,7 +92,7 @@ This throws `NotSupportedError` where the browser cannot do it, so check `isType
 import { fixWebmDuration } from 'recstead/webm';
 
 export async function finish(chunks: Blob[]) {
-  return fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type }));
+  return fixWebmDuration(new Blob(chunks, { type: chunks[0]?.type ?? '' }));
 }
 ```
 

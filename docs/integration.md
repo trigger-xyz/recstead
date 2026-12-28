@@ -71,8 +71,10 @@ export function LevelMeter({ recorder }: { recorder: RecorderView }) {
       const samples = new Float32Array(analyser.fftSize);
       const draw = () => {
         analyser.getFloatTimeDomainData(samples);
-        const loudness = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
-        element.value = Math.min(1, loudness * 4); // Speech rarely fills more than a quarter of the range.
+        const power = samples.reduce((sum, sample) => sum + sample * sample, 0);
+        const loudness = Math.sqrt(power / samples.length);
+        // Speech rarely fills more than a quarter of the range.
+        element.value = Math.min(1, loudness * 4);
         frame = requestAnimationFrame(draw);
       };
       draw();
@@ -96,6 +98,8 @@ Three details here were found by running it in each engine:
 - **Never let the meter throw.** An error inside an effect unmounts the component, and with it the recording.
 
 Do not connect the analyser to `context.destination`: that plays the microphone through the speakers.
+
+The same stream tells you when somebody has stopped talking. A [recipe on the site](https://trigger-xyz.github.io/recstead/recipes/stop-on-silence) ends the recording then.
 
 ## Take the result once
 
@@ -246,7 +250,7 @@ const { mediaRecorder, microphone, secureContext } = getCapabilities();
 const canRecord = mediaRecorder && microphone && secureContext !== false;
 ```
 
-It reports which APIs exist. It does not report permission.
+It reports which APIs exist. It does not report permission. In Chrome a `Permissions-Policy: microphone=()` header, which is part of many security presets, ends in `PERMISSION_DENIED` although the user allowed the microphone. The site explains [who can refuse the microphone](https://trigger-xyz.github.io/recstead/problems/permission-errors), and why `microphone` can be [missing](https://trigger-xyz.github.io/recstead/problems/no-media-devices).
 
 ## Set limits deliberately
 

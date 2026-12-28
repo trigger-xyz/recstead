@@ -59,7 +59,9 @@ const outside = createServer((request, response) => {
 });
 const address = await listen(outside);
 const env = { ...process.env, npm_config_registry: published ? 'https://registry.npmjs.org/' : `${address}/`, npm_config_audit: 'false', npm_config_fund: 'false', NEXT_TELEMETRY_DISABLED: '1',
-  OPENAI_BASE_URL: `${address}/v1`, OPENAI_API_KEY: 'stand-in-key' };
+  OPENAI_BASE_URL: `${address}/v1`, OPENAI_API_KEY: 'stand-in-key',
+  // The shadcn command commits each new application. Whoever signs their commits would be asked for a passphrase, and nobody answers here.
+  GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false' };
 /** @type {import('node:child_process').ChildProcess | undefined} */
 let server;
 /** @type {import('@playwright/test').Browser | undefined} */
@@ -77,9 +79,10 @@ try {
     await writeFile(path, JSON.stringify(files[name]));
     return path;
   };
-  const [voiceInput, voiceRecorder, route] = await Promise.all(['voice-input', 'voice-recorder', 'transcribe-route'].map(item));
+  const [voiceInput, voiceRecorder, route, silence] = await Promise.all(['voice-input', 'voice-recorder', 'transcribe-route', 'use-silence'].map(item));
   // The pages' code, with nothing changed.
-  const pages = await Promise.all(['voice-input', 'voice-recorder'].map(name => readFile(`site/components/${name}.md`, 'utf8')));
+  const pages = await Promise.all(['components/voice-input', 'components/voice-recorder', 'recipes/stop-on-silence', 'compare/react-audio-voice-recorder', 'compare/react-media-recorder',
+    'compare/react-audio-visualize'].map(name => readFile(`site/${name}.md`, 'utf8')));
   const blocks = pages.flatMap(page => codeBlocks(page.replaceAll('\r\n', '\n'))).map(({ code }) => code);
   const block = (/** @type {string} */ part) => {
     const found = blocks.find(code => code.includes(part));
@@ -114,9 +117,9 @@ export default function Page() {
 
   await create('app');
   // As on the pages: one command after the other.
-  for (const name of [voiceInput, route, voiceRecorder]) await shadcn(['add', name ?? '', '--yes']);
+  for (const name of [voiceInput, route, voiceRecorder, silence]) await shadcn(['add', name ?? '', '--yes']);
   const read = (/** @type {string} */ path) => readFile(join(app, path), 'utf8');
-  for (const [installed, source] of [['components/voice-input.tsx', 'voice-input.tsx'], ['components/voice-recorder.tsx', 'voice-recorder.tsx'], ['components/live-waveform.tsx', 'live-waveform.tsx'], ['app/api/transcribe/route.ts', 'transcribe-route.ts']]) {
+  for (const [installed, source] of [['components/voice-input.tsx', 'voice-input.tsx'], ['components/voice-recorder.tsx', 'voice-recorder.tsx'], ['components/live-waveform.tsx', 'live-waveform.tsx'], ['hooks/use-silence.ts', 'use-silence.ts'], ['app/api/transcribe/route.ts', 'transcribe-route.ts']]) {
     assert.equal((await read(installed ?? '')).trim(), (await readFile(`registry/${source}`, 'utf8')).replaceAll('\r\n', '\n').trim(), `${installed} must arrive as it is in registry/.`);
   }
   assert.match(await read('.env.local'), /^OPENAI_API_KEY=/m);
@@ -124,12 +127,48 @@ export default function Page() {
   const { dependencies } = JSON.parse(await read('package.json'));
   assert.equal(`recstead@${dependencies.recstead}`, needed);
 
+  // The change that a page suggests for the voice input, in a second copy of it.
+  const handsFree = (await read('components/voice-input.tsx')).replace('import { cn }', "import { useSilence } from '@/hooks/use-silence';\nimport { cn }")
+    .replace('  function cancel() {', `  ${block('void send()')};\n\n  function cancel() {`);
+  assert.match(handsFree, /import \{ useSilence \}[\s\S]*\n {2}useSilence\(recorder/);
   for (const [path, code] of Object.entries({
+    'components/hands-free-input.tsx': handsFree,
     'app/page.tsx': block('export default function Composer'),
     'app/chat/page.tsx': block('export default function Chat'),
     'app/waveform/page.tsx': block('export default function Recorder'),
     'app/notes/page.tsx': block('export default function VoiceNotes'),
+    'app/hands-free/page.tsx': block('export default function HandsFree'),
     'app/api/ai-sdk/route.ts': block("from '@ai-sdk/openai'"),
+    // What replaces other libraries. Two of those fail as soon as Next.js renders their page on the server.
+    'components/audio-recorder.tsx': block('export function AudioRecorder('),
+    'components/media-recorder.tsx': block('export function ReactMediaRecorder('),
+    'components/audio-visualizer.tsx': block('export function AudioVisualizer('),
+    'components/live-audio-visualizer.tsx': block('export function LiveAudioVisualizer('),
+    'app/others/page.tsx': `'use client';
+import { useState } from 'react';
+import { AudioRecorder } from '@/components/audio-recorder';
+import { AudioVisualizer } from '@/components/audio-visualizer';
+import { LiveAudioVisualizer } from '@/components/live-audio-visualizer';
+import { ReactMediaRecorder } from '@/components/media-recorder';
+
+export default function Others() {
+  const [blob, setBlob] = useState<Blob>();
+  const [live, setLive] = useState<MediaRecorder>();
+  const start = async () => {
+    const recorder = new MediaRecorder(await navigator.mediaDevices.getUserMedia({ audio: true }));
+    recorder.start();
+    setLive(recorder);
+  };
+  return (
+    <>
+      <AudioRecorder onRecordingComplete={setBlob} onNotAllowedOrFound={error => console.error(error.name)} />
+      <ReactMediaRecorder audio onStop={(_url, blob) => setBlob(blob)} render={({ status }) => <p>{status}</p>} />
+      {blob && <AudioVisualizer blob={blob} width={300} height={40} />}
+      {live ? <LiveAudioVisualizer mediaRecorder={live} /> : <button onClick={() => void start()}>Listen</button>}
+    </>
+  );
+}
+`,
     // With this, Next.js hides a page that the user leaves, and shows the same page again when they return.
     'next.config.ts': 'const nextConfig = { cacheComponents: true, partialPrefetching: true };\nexport default nextConfig;\n',
   })) {
@@ -222,6 +261,15 @@ export default function Page() {
   }), 'The waveform must show the sound.');
   await button('Stop').click();
   await waitFor(async () => await live() === 0, 'Stop must release the microphone.');
+
+  // What replaces other libraries: record, and see the recording.
+  await visit('/others');
+  await button('Record').click();
+  await button('Save').waitFor();
+  await page.waitForTimeout(600);
+  await button('Save').click();
+  await page.locator('svg[width="300"] rect').first().waitFor();
+  await waitFor(async () => await live() === 0, 'The recorder must release the microphone.');
 
   // The recorder. Leaving the page while it plays must end the sound too, although Next.js keeps the page.
   await visit('/notes');

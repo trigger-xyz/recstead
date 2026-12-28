@@ -4,7 +4,7 @@ name: Components
 on:
   push:
     branches: [main]
-    paths: [registry.json, 'registry/**', 'site/components/**', 'src/**', scripts/check-registry.mjs, .github/workflows/components.yml]
+    paths: [registry.json, 'registry/**', 'site/components/**', 'site/recipes/**', 'site/compare/**', 'src/**', scripts/check-registry.mjs, .github/workflows/components.yml]
   schedule:
     # Weekly: new versions of shadcn, Next.js and the AI SDK, without a change here.
     - cron: '41 5 * * 1'

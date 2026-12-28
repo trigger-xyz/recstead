@@ -76,7 +76,7 @@ The [site](https://trigger-xyz.github.io/recstead/) is built from `site/` with V
 npm run check:site
 ```
 
-This builds the site, checks every internal link and tests it in each engine. The problem pages hold tables of what each engine does; the test reads the tables from the page and measures the engine. After a Playwright update, correct a page that no longer matches. Add `-- --project=chromium` to test one engine, or run `npm run test:browser:container -- --site` for the Linux engines.
+This builds the site, checks every internal link and tests it in each engine. The problem pages hold tables of what each engine does; the test reads the tables from the page and measures the engine. After a Playwright update, correct a page that no longer matches. `npm run compare` measures the other recorder packages for the comparison page. It needs npm's registry, so run it by hand when one of them has a new version. Add `-- --project=chromium` to test one engine, or run `npm run test:browser:container -- --site` for the Linux engines.
 
 Every push to `main` publishes the site after these checks pass.
 

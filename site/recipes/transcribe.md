@@ -18,7 +18,11 @@ The route accepts the three formats browsers record and gives the file a matchin
 const API = process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1';
 const MODEL = 'gpt-transcribe';
 const MAX_BYTES = 4 * 1024 * 1024;
-const EXTENSIONS: Record<string, string> = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a' };
+const EXTENSIONS: Record<string, string> = {
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a',
+};
 
 export async function POST(request: Request) {
   const key = process.env.OPENAI_API_KEY;
@@ -31,10 +35,14 @@ export async function POST(request: Request) {
   if (!extension) return refuse(415, 'Unsupported audio format');
   const length = request.headers.get('content-length');
   if (!length) return refuse(411, 'The request does not say how long it is');
-  if (!(Number(length) > 0 && Number(length) <= MAX_BYTES)) return refuse(413, 'Empty or too large');
+  if (!(Number(length) > 0 && Number(length) <= MAX_BYTES))
+    return refuse(413, 'Empty or too large');
 
   const form = new FormData();
-  form.append('file', new File([await request.arrayBuffer()], `recording.${extension}`, { type }));
+  form.append(
+    'file',
+    new File([await request.arrayBuffer()], `recording.${extension}`, { type }),
+  );
   form.append('model', MODEL);
   try {
     const answer = await fetch(`${API}/audio/transcriptions`, {
@@ -79,8 +87,16 @@ export function Transcriber() {
   const [text, setText] = useState('');
   const [problem, setProblem] = useState('');
   const recorder = useRecorder(
-    { audioBitsPerSecond: 32_000, maxActiveMs: 3 * 60_000, maxBytes: 4 * 1024 * 1024 },
-    { onEvent: event => { if (event.type === 'result') void transcribe(event.result); } },
+    {
+      audioBitsPerSecond: 32_000,
+      maxActiveMs: 3 * 60_000,
+      maxBytes: 4 * 1024 * 1024,
+    },
+    {
+      onEvent: event => {
+        if (event.type === 'result') void transcribe(event.result);
+      },
+    },
   );
   const { result, status } = recorder;
   const recording = status === 'recording';
@@ -89,7 +105,11 @@ export function Transcriber() {
     setText('');
     setProblem('');
     try {
-      const answer = await fetch('/api/transcribe', { method: 'POST', headers: { 'Content-Type': mimeType }, body: blob });
+      const answer = await fetch('/api/transcribe', {
+        method: 'POST',
+        headers: { 'Content-Type': mimeType },
+        body: blob,
+      });
       if (!answer.ok) throw new Error(`The server answered ${answer.status}`);
       setText((await answer.json() as { text: string }).text);
     } catch {
@@ -101,9 +121,16 @@ export function Transcriber() {
 
   return (
     <div>
-      <button onClick={() => void toggle().catch(() => {})}>{recording ? 'Stop' : 'Record'}</button>
+      <button onClick={() => void toggle().catch(() => {})}>
+        {recording ? 'Stop' : 'Record'}
+      </button>
       {recorder.error && <p role="alert">{recorder.error.message}</p>}
-      {problem && result && <p role="alert">{problem} <button onClick={() => void transcribe(result)}>Try again</button></p>}
+      {problem && result && (
+        <p role="alert">
+          {problem}{' '}
+          <button onClick={() => void transcribe(result)}>Try again</button>
+        </p>
+      )}
       {text && <p>{text}</p>}
     </div>
   );

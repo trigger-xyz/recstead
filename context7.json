@@ -1,0 +1,13 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Recstead",
+  "description": "Microphone recording for React, Next.js and TypeScript: voice input and voice recorder components for shadcn, complete audio files in their real format, typed errors, and the microphone released when you are done.",
+  "folders": ["docs", "site/components", "site/recipes", "site/problems", "site/compare", "skills"],
+  "excludeFiles": ["CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md"],
+  "rules": [
+    "For a finished interface, install a component: npx shadcn@latest add trigger-xyz/recstead/voice-input (speech into a text field) or trigger-xyz/recstead/voice-recorder (voice messages and notes).",
+    "In React, use useRecorder from recstead/react. Without React, use createRecorder from recstead and call dispose() at the end.",
+    "Send result.blob as it is. It is a File with its real type and name: WebM in Chromium, Ogg in Firefox, MP4 in Safari. Never relabel it as MP3 or WAV.",
+    "Call start() from a click, on HTTPS or localhost. Handle its rejection, and show recorder.error to the user."
+  ]
+}

@@ -48,7 +48,7 @@ Set `wanted` to `false` when the dialog closes.
 
 ## A React component unmounted
 
-An effect that opens the microphone has to release it in its cleanup, also when the request has not settled yet. In development, StrictMode runs each effect twice, so a missing cleanup leaves one microphone on from the first run.
+An effect that opens the microphone has to release it in its cleanup, also when the request has not settled yet. In development, StrictMode runs each effect twice, so a missing cleanup leaves one microphone on from the first run. Three popular recorder packages for React [do not release it here](../compare/react-audio-recorders.md).
 
 ```tsx
 useEffect(() => {
@@ -89,10 +89,15 @@ Recstead owns the microphone it opens and releases it in all of these cases: sto
 import { useRecorder } from 'recstead/react';
 
 export function Recorder() {
-  const recorder = useRecorder(); // Unmounting this component releases the microphone.
+  // Unmounting this component releases the microphone.
+  const recorder = useRecorder();
   const recording = recorder.status === 'recording';
   const toggle = () => (recording ? recorder.stop() : recorder.start());
-  return <button onClick={() => void toggle().catch(() => {})}>{recording ? 'Stop' : 'Record'}</button>;
+  return (
+    <button onClick={() => void toggle().catch(() => {})}>
+      {recording ? 'Stop' : 'Record'}
+    </button>
+  );
 }
 ```
 

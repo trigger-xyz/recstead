@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A recording problem in a browser
+    url: https://trigger-xyz.github.io/recstead/problems/no-duration
+    about: No length, a refused file, permission, or a microphone that stays on, with and without Recstead
+  - name: A security problem
+    url: https://github.com/trigger-xyz/recstead/security/advisories/new
+    about: Please report it privately

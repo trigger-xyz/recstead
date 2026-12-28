@@ -10,6 +10,15 @@ declare module '@/components/ui/button' {
 declare module '@/lib/utils' {
   export function cn(...classes: (string | false | null | undefined)[]): string;
 }
+// The reader's own component, which records with another library.
+declare module '@/components/recorder' {
+  import type { JSX } from 'react';
+  export default function Recorder(): JSX.Element;
+}
+declare module 'next/dynamic' {
+  import type { ComponentType } from 'react';
+  export default function dynamic<Props>(load: () => Promise<{ default: ComponentType<Props> }>, options: { ssr: false }): ComponentType<Props>;
+}
 declare module '@ai-sdk/react' {
   export function useChat(): {
     messages: { id: string; parts: ({ type: 'text'; text: string } | { type: 'file'; url: string })[] }[];
@@ -21,6 +30,17 @@ declare module '@ai-sdk/openai' {
 }
 declare module 'ai' {
   export function transcribe(options: { model: { readonly modelId: string }; audio: Uint8Array; abortSignal?: AbortSignal }): Promise<{ text: string }>;
+}
+declare module '@ricky0123/vad-web' {
+  export class MicVAD {
+    static new(options: { getStream: () => Promise<MediaStream>; onSpeechEnd: (audio: Float32Array) => void; redemptionMs: number; minSpeechMs: number;
+      baseAssetPath: string; onnxWASMBasePath: string }): Promise<MicVAD>;
+    start(): Promise<void>;
+    destroy(): Promise<void>;
+  }
+}
+declare module '@playwright/test' {
+  export const chromium: { launch(options: { args: string[] }): Promise<unknown> };
 }
 declare module 'node:fs' {
   export function openAsBlob(path: string): Promise<Blob>;

@@ -44,6 +44,18 @@
       "docs": "Give LiveWaveform what useRecorder() returns. Usage: https://trigger-xyz.github.io/recstead/components/voice-input#the-waveform-alone"
     },
     {
+      "name": "use-silence",
+      "type": "registry:hook",
+      "title": "Stop on silence",
+      "description": "A hook that calls you once nobody has spoken for two seconds, so that a recording can end by itself. It adapts to the volume, and waits for the first words.",
+      "categories": ["ai", "audio"],
+      "dependencies": ["recstead@^1.0.0"],
+      "files": [
+        { "path": "registry/use-silence.ts", "type": "registry:hook" }
+      ],
+      "docs": "Give useSilence what useRecorder() returns, and what to do. Usage: https://trigger-xyz.github.io/recstead/recipes/stop-on-silence"
+    },
+    {
       "name": "transcribe-route",
       "type": "registry:item",
       "title": "Transcription route",

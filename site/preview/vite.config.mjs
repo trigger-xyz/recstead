@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [tailwindcss()],
   resolve: { alias: [
     { find: /^@\/components\/ui\//, replacement: path('./shadcn/') },
-    { find: /^@\/components\//, replacement: path('../../registry/') },
+    { find: /^@\/(components|hooks)\//, replacement: path('../../registry/') },
     { find: /^@\/lib\//, replacement: path('./shadcn/') },
     { find: 'recstead/react', replacement: path('../../dist/react.js') },
     { find: 'recstead', replacement: path('../../dist/index.js') },

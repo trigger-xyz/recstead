@@ -96,8 +96,13 @@ test('the transcription route names each format, and refuses what it cannot tran
   assert.deepEqual(logged, []);
 });
 
-test('the recipe explains the same route that the registry installs', async () => {
-  const route = codeBlocks(await readText('site/recipes/transcribe.md')).find(({ code }) => code.startsWith('// app/api/transcribe/route.ts'));
-  assert(route, 'The recipe has no route.');
-  assert.equal(await program(route.code), await program(await readText('registry/transcribe-route.ts')));
+test('the recipes explain the same code that the registry installs', async () => {
+  const block = async (recipe, start) => {
+    const found = codeBlocks(await readText(`site/recipes/${recipe}.md`)).find(({ code }) => code.startsWith(start));
+    assert(found, `${recipe} has no code that starts with ${start}`);
+    return program(found.code);
+  };
+  assert.equal(await block('transcribe', '// app/api/transcribe/route.ts'), await program(await readText('registry/transcribe-route.ts')));
+  const [, watch = ''] = (await readText('registry/use-silence.ts')).split('Returns a function that ends the watch. */\n');
+  assert.equal(await block('stop-on-silence', 'export function watchSilence'), await program(watch));
 });

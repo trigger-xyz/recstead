@@ -37,11 +37,17 @@ import { toWav } from 'recstead/wav';
 
 export async function send(recording: Blob) {
   const wav = await toWav(recording, 16_000);
-  await fetch('/api/speech', { method: 'POST', headers: { 'Content-Type': wav.type }, body: wav });
+  await fetch('/api/speech', {
+    method: 'POST',
+    headers: { 'Content-Type': wav.type },
+    body: wav,
+  });
 }
 ```
 
 You get a `File` with 16-bit samples in one channel, at the rate you ask for. Azure and whisper.cpp want 16,000 samples a second. `recording` can be any sound that the browser can play: from Recstead, from your own `MediaRecorder`, or from a file input.
+
+<RecordingTool to="wav" />
 
 With the recorder, the whole component is:
 
@@ -64,12 +70,14 @@ export function WavRecorder({ onWav }: { onWav: (wav: File) => void }) {
       const result = await recorder.stop();
       if (result) onWav(await toWav(result.blob, 16_000));
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : 'The recording failed.');
+      setProblem(error instanceof Error ? error.message : 'It failed.');
     }
   }
 
   return <>
-    <button onClick={() => void toggle()}>{recording ? 'Stop' : 'Record'}</button>
+    <button onClick={() => void toggle()}>
+      {recording ? 'Stop' : 'Record'}
+    </button>
     {problem && <p role="alert">{problem}</p>}
   </>;
 }
@@ -97,7 +105,9 @@ async function toWav(recording: Blob, sampleRate: number) {
   const audio = await context.decodeAudioData(await recording.arrayBuffer());
   const samples = audio.getChannelData(0);
   const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
-  const text = (at: number, value: string) => [...value].forEach((letter, index) => view.setUint8(at + index, letter.charCodeAt(0)));
+  const text = (at: number, value: string) =>
+    [...value].forEach((letter, index) =>
+      view.setUint8(at + index, letter.charCodeAt(0)));
 
   text(0, 'RIFF');
   view.setUint32(4, 36 + samples.length * 2, true);
@@ -111,7 +121,10 @@ async function toWav(recording: Blob, sampleRate: number) {
   view.setUint16(34, 16, true); // Bits per sample.
   text(36, 'data');
   view.setUint32(40, samples.length * 2, true);
-  samples.forEach((sample, index) => view.setInt16(44 + index * 2, Math.max(-1, Math.min(1, sample)) * 0x7fff, true));
+  samples.forEach((sample, index) => {
+    const level = Math.max(-1, Math.min(1, sample));
+    view.setInt16(44 + index * 2, level * 0x7fff, true);
+  });
 
   return new Blob([view], { type: 'audio/wav' });
 }

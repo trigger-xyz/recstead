@@ -58,13 +58,15 @@ async function checkLinks() {
   const contents = new Map();
   for (const name of [...pages, 'llms.txt', 'sitemap.xml']) contents.set(name, await readFile(join(output, name), 'utf8'));
   // These files link to the published site.
-  for (const name of ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'docs/testing.md']) contents.set(name, await readFile(name, 'utf8'));
+  for (const name of ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'docs/testing.md', 'skills/recstead/SKILL.md']) contents.set(name, await readFile(name, 'utf8'));
   /** @type {string[]} */
   const broken = [];
   let links = 0;
   for (const [name, text] of contents) {
-    const found = name.endsWith('.html') ? [...text.matchAll(/\s(?:href|src|srcset)="([^"]*)"/g)] : [...text.matchAll(/(https:[^)<>"\s]+)/g)];
-    for (const [, link = ''] of found) {
+    // In the pages also the addresses in meta elements, such as the picture for a shared link.
+    const found = name.endsWith('.html') ? [...text.matchAll(/\s(?:(?:href|src|srcset)="([^"]*)"|content="(https:[^"]*)")/g)] : [...text.matchAll(/(https:[^)<>"\s]+)/g)];
+    for (const [, attribute, content] of found) {
+      const link = attribute ?? content ?? '';
       const url = new URL(link.replaceAll('&amp;', '&'), ADDRESS + name.replace(/(?:index)?\.html$/, ''));
       if (!url.href.startsWith(ADDRESS)) {
         if (url.origin === new URL(ADDRESS).origin) broken.push(`${name}: ${link} is outside the site`);

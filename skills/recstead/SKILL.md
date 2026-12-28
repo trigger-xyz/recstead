@@ -1,0 +1,124 @@
+---
+name: recstead
+description: Record the microphone in a web app with Recstead. Voice input for chat boxes and text fields, voice messages and notes, speech to text in React and Next.js, WAV conversion, and repair of WebM files. Use for tasks about MediaRecorder, getUserMedia, dictation or audio uploads, and when a recording has no length, plays only once, is refused by a server, or leaves the microphone on.
+license: MIT
+---
+
+# Record the microphone in a web app
+
+## Choose
+
+| The task | Use |
+| --- | --- |
+| Speech into a text field or a chat box, with shadcn/ui | The component `voice-input`, and `transcribe-route` in Next.js |
+| Voice messages, notes or a form field, with shadcn/ui | The component `voice-recorder` |
+| An interface of your own in React | `useRecorder` from `recstead/react` |
+| No React | `createRecorder` from `recstead` |
+| A service or a model that takes only WAV or samples | `toWav`, `toSamples` from `recstead/wav` |
+| A WebM file from any recorder that shows no length, does not seek or plays only once | `fixWebmDuration` from `recstead/webm` |
+
+It records sound only. It does not record a camera or a screen, encode MP3, or upload.
+
+## Components
+
+They need a project with [shadcn/ui](https://ui.shadcn.com/docs/installation). Each command copies source files into the project and installs `recstead`:
+
+```sh
+npx shadcn@latest add trigger-xyz/recstead/voice-input
+npx shadcn@latest add trigger-xyz/recstead/transcribe-route
+npx shadcn@latest add trigger-xyz/recstead/voice-recorder
+```
+
+```tsx
+<VoiceInput onTranscript={insert} />
+```
+
+```tsx
+<VoiceRecorder
+  saveLabel="Send"
+  onSave={async ({ blob }, signal) => {
+    const form = new FormData();
+    form.append('file', blob);
+    const response = await fetch('/api/messages', {
+      method: 'POST',
+      body: form,
+      signal,
+    });
+    if (!response.ok) throw new Error(`Status ${response.status}`);
+  }}
+/>
+```
+
+- `VoiceInput` posts the recording to `/api/transcribe`. Pass `transcribe` for another server.
+- `transcribe-route` needs `OPENAI_API_KEY` on the server.
+- `VoiceRecorder` keeps the recording if `onSave` rejects, so the user can try again.
+
+## Your own interface
+
+```sh
+npm install recstead
+```
+
+```tsx
+'use client';
+
+import { useRecorder, useRecordingTime, useRecordingUrl } from 'recstead/react';
+
+export function Recorder() {
+  const recorder = useRecorder({ maxActiveMs: 180_000 });
+  const seconds = useRecordingTime(recorder, 1000) / 1000;
+  const url = useRecordingUrl(recorder.result);
+  const recording = recorder.status === 'recording';
+  const toggle = () => (recording ? recorder.stop() : recorder.start());
+  return (
+    <>
+      <button onClick={() => void toggle().catch(() => {})}>
+        {recording ? `Stop (${seconds} s)` : 'Record'}
+      </button>
+      {recorder.error && <p role="alert">{recorder.error.message}</p>}
+      {url && <audio controls src={url} />}
+    </>
+  );
+}
+```
+
+- Every command returns a promise that can reject. A failure is also in `recorder.error`, with a `code` such as `PERMISSION_DENIED`, `DEVICE_NOT_FOUND` or `INSECURE_CONTEXT`.
+- `stop()` resolves with the finished recording, or with `null` if there is none.
+- `pause()`, `resume()`, `cancel()` (throws the recording away) and `reset()` do what they say.
+- `recorder.getAnalysisStream()` is the live sound, for a level meter or a waveform.
+- The limits are 16 MiB and five minutes by default: `maxBytes`, `maxActiveMs`.
+
+## Rules
+
+1. Call `start()` from a click. The browser asks for permission then, and the user knows why.
+2. The page needs HTTPS or `localhost`. A frame needs `allow="microphone"`. A `Permissions-Policy` header must not contain `microphone=()`.
+3. The format depends on the browser: WebM in Chromium, Ogg in Firefox, MP4 in Safari. The server must accept `audio/webm`, `audio/ogg` and `audio/mp4`.
+4. Do not relabel or rename the recording. `result.blob` is a `File` whose type and name are right. Read the format from `result.mimeType`, or the extension from `result.extension`.
+5. Do not stop tracks, collect chunks or revoke URLs yourself. The hooks do it, also when the component unmounts.
+6. Next.js and other server rendering work without `dynamic` or `ssr: false`.
+
+## Test without a microphone
+
+Chromium has a test device that beeps, and answers the permission question itself. With Playwright:
+
+```ts
+import { chromium } from '@playwright/test';
+
+const browser = await chromium.launch({
+  args: [
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
+  ],
+});
+```
+
+To see what a refusal looks like, use `--use-fake-ui-for-media-stream=deny`.
+
+## More
+
+Each page is also there as Markdown. Start with the [list of pages](https://trigger-xyz.github.io/recstead/llms.txt), for example:
+
+- [API reference](https://trigger-xyz.github.io/recstead/guide/api.md): every option, command, state and error code
+- [Voice input](https://trigger-xyz.github.io/recstead/components/voice-input.md), also in an AI SDK chat or with your own server
+- [Formats and uploads](https://trigger-xyz.github.io/recstead/problems/recording-formats.md)
+- [Moving from another library](https://trigger-xyz.github.io/recstead/compare/react-audio-recorders.md)

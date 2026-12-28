@@ -2,6 +2,7 @@ import { Activity } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { RecordingResult } from 'recstead';
 import { Composer } from './composer.js';
+import { HandsFree } from './hands-free.js';
 import { Messages } from './messages.js';
 import './style.css';
 
@@ -43,6 +44,7 @@ const render = (): void => {
   const disabled = location.hash === '#disabled';
   const example = query.get('component') === 'voice-recorder'
     ? <Messages deliver={server ? post : (_message, signal) => pretend(signal)} label={query.get('label') ?? 'Send'} disabled={disabled} />
+    : query.get('component') === 'use-silence' ? <HandsFree />
     : <Composer {...(server ? {} : { transcribe: describeRecording })} disabled={disabled} />;
   root.render(<Activity mode={location.hash === '#hidden' ? 'hidden' : 'visible'}>{example}{query.has('two') && example}</Activity>);
 };

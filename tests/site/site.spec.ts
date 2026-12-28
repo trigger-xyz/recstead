@@ -1,8 +1,11 @@
-import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { expect, test, type BrowserType, type Frame, type Page } from '@playwright/test';
 import { transform } from 'esbuild';
 import { codeBlocks } from '../../scripts/lib/docs.mjs';
 import { assertReleased, captureFor, lacksNativeRecorder, observeCapture, playback, usesGeneratedSource } from '../browser/capture.js';
+import { elements, inside } from '../helpers/webm.mjs';
 
 // The site's own claims, tested where a reader meets them: the demo records, and what the
 // problem pages say about each engine is what that engine does now.
@@ -100,8 +103,46 @@ async function playTwice(page: Page, files: string[]): Promise<{ length: number;
 
 /** Whether a WebM file states its length, as a number of four or eight bytes. Firefox writes a zero, which says nothing. */
 function statesLength(webm: Buffer): boolean {
-  const at = webm.indexOf(Buffer.from('4489', 'hex'));
-  return at >= 0 && at < webm.indexOf(Buffer.from('1f43b675', 'hex'), at) && (webm[at + 2] === 0x84 ? webm.readFloatBE(at + 3) : webm.readDoubleBE(at + 3)) > 0;
+  for (const element of elements(webm)) {
+    if (element.id !== '1549a966') continue;
+    const length = inside(webm, element).find(({ id }) => id === '4489')?.bytes;
+    return (length?.length === 4 ? length.readFloatBE() : length?.readDoubleBE() ?? 0) > 0;
+  }
+  return false;
+}
+
+type Site = Record<string, { body?: string; headers?: Record<string, string> }>;
+
+/** A second browser, whose microphone the tests do not replace, with a web of its own. Every address in it answers. */
+async function withBrowser(type: BrowserType, user: 'allows' | 'refuses' | 'has not been asked', site: Site, look: (page: Page) => Promise<void>): Promise<void> {
+  const browser = await type.launch({
+    chromium: { args: ['--use-fake-device-for-media-stream', ...{ allows: ['--use-fake-ui-for-media-stream'], refuses: ['--use-fake-ui-for-media-stream=deny'], 'has not been asked': [] }[user]] },
+    firefox: { firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': user === 'allows', 'permissions.default.microphone': { allows: 1, refuses: 2, 'has not been asked': 0 }[user] } },
+  }[type.name()]);
+  try {
+    // In Chromium this also hides what a page's own headers forbid.
+    const context = await browser.newContext(user === 'allows' && type.name() !== 'firefox' ? { permissions: ['microphone'] } : {});
+    await context.route(/^https?:/, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>', ...site[route.request().url()] }));
+    await look(await context.newPage());
+  } finally { await browser.close(); }
+}
+
+/** What a request for the microphone ends with, and what the browser says about the permission. */
+async function request(frame: Page | Frame, constraints: MediaStreamConstraints = { audio: true }): Promise<{ name: string; message: string; state: PermissionState }> {
+  return frame.evaluate(async constraints => {
+    const { state } = await navigator.permissions.query({ name: 'microphone' });
+    try {
+      for (const track of (await navigator.mediaDevices.getUserMedia(constraints)).getTracks()) track.stop();
+      return { name: 'granted', message: '', state };
+    } catch (error) { return { name: (error as Error).name, message: (error as Error).message, state }; }
+  }, constraints);
+}
+
+/** The code of a page's block that contains some text. */
+async function block(path: string, text: string): Promise<string> {
+  const found = codeBlocks(await readFile(`site/${path}.md`, 'utf8')).find(({ code }) => code.includes(text));
+  if (!found) throw new Error(`${path} has no block with ${text}`);
+  return found.code;
 }
 
 test('the home page recorder records, plays with its length, and leaving the page releases the microphone', async ({ page }) => {
@@ -262,6 +303,52 @@ test("the WAV page's own code converts what this engine records", async ({ page 
   expect(wav.loudest).toBeGreaterThan(300);
 });
 
+test('the file tool repairs and converts recordings, and says when it cannot', async ({ page }) => {
+  await page.goto('problems/no-duration');
+  const tool = page.getByRole('region', { name: 'Repair a recording here' });
+  const choose = (recording: string) => tool.locator('input').setInputFiles(`tests/fixtures/recordings/${recording}`);
+  /** The length that the player shows, and the file behind the link. */
+  const result = async () => {
+    const link = tool.getByRole('link');
+    await expect(link).toBeVisible();
+    await expect.poll(() => tool.getByLabel('The result').evaluate((player: HTMLVideoElement) => player.readyState)).toBeGreaterThan(0);
+    return { ...await tool.getByLabel('The result').evaluate((player: HTMLVideoElement) => ({ seconds: player.duration, picture: player.videoWidth > 0 && player.clientHeight > 100 })),
+      ...await link.evaluate(async link => ({ name: (link as HTMLAnchorElement).download, bytes: Array.from(new Uint8Array(await (await fetch((link as HTMLAnchorElement).href)).arrayBuffer())) })) };
+  };
+  await choose('chromium-sound.webm');
+  await expect(tool.getByRole('status')).toHaveText('Repaired. The file now says how long it is.');
+  const sound = await result();
+  expect(sound).toMatchObject({ name: 'chromium-sound-fixed.webm', picture: false });
+  expect(sound.seconds).toBeGreaterThan(4);
+  expect(sound.seconds).toBeLessThan(5);
+  expect(statesLength(Buffer.from(sound.bytes))).toBe(true);
+  await choose('firefox-video.webm');
+  await expect(tool.getByRole('link')).toHaveText('Download firefox-video-fixed.webm');
+  expect(await result()).toMatchObject({ picture: true });
+  await choose('webkit-sound.m4a');
+  await expect(tool.getByRole('status')).toHaveText('The file is unchanged. It already says how long it is, or its length could not be found.');
+  await expect(tool.getByRole('link')).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Record WAV', exact: true }).click();
+  const converter = page.getByRole('region', { name: 'Convert a recording here' });
+  const convert = async () => {
+    const link = converter.getByRole('link');
+    await expect(link).toHaveText('Download firefox-sound.wav');
+    const wav = Buffer.from(await link.evaluate(async link => Array.from(new Uint8Array(await (await fetch((link as HTMLAnchorElement).href)).arrayBuffer()))));
+    return { magic: wav.toString('latin1', 0, 4), rate: wav.readUInt32LE(24), seconds: Math.round(wav.readUInt32LE(40) / 2 / wav.readUInt32LE(24)) };
+  };
+  await converter.locator('input').setInputFiles('tests/fixtures/recordings/firefox-sound.ogg');
+  await expect(converter.getByRole('status')).toHaveText(/^Converted to WAV, 1\d\d KB\.$/);
+  expect(await convert()).toEqual({ magic: 'RIFF', rate: 16_000, seconds: 4 });
+  await converter.getByLabel('Samples a second').selectOption('8,000');
+  await expect(converter.getByRole('status')).toHaveText(/^Converted to WAV, \d\d KB\.$/);
+  expect(await convert()).toEqual({ magic: 'RIFF', rate: 8_000, seconds: 4 });
+  await converter.locator('input').setInputFiles({ name: 'text.txt', mimeType: 'text/plain', buffer: Buffer.from('No sound') });
+  await expect(converter.getByRole('status')).toHaveText('This browser finds no sound that it can decode in this file.');
+  await expect(converter.getByRole('link')).toHaveCount(0);
+  expect(await page.evaluate(() => window.captureTest.urls.size)).toBe(0);
+});
+
 test('the formats page describes this engine', async ({ page, browser, browserName }) => {
   test.setTimeout(60_000);
   await page.goto('problems/recording-formats');
@@ -309,4 +396,103 @@ test('the microphone page is right about what leaves a track running', async ({ 
     clone.stop();
     return states;
   })).toEqual({ paused: 'live', stopped: 'live', removed: 'live', ended: 'ended', clone: 'live' });
+});
+
+test('the page about a missing mediaDevices is right about this engine and about Node.js', async ({ page, playwright, browserName }, testInfo) => {
+  await page.goto('problems/no-media-devices');
+  const messages = await table(page, 0);
+  const message = messages.find(({ Where }) => Where?.includes(ENGINE[browserName] ?? ''))?.Message;
+  const file = testInfo.outputPath('page.html');
+  await writeFile(file, '<!doctype html>');
+  const addresses: Record<string, string> = { 'A file on your disk': pathToFileURL(file).href, 'An HTTPS page in a frame of an HTTP page': 'http://outer.example/' };
+  const { code } = await transform((await block('problems/no-media-devices', 'canRecord = ')).replace('export ', ''), { loader: 'ts' });
+  await withBrowser(playwright[browserName], 'allows', { 'http://outer.example/': { body: '<iframe src="https://inner.example/" allow="microphone"></iframe>' } }, async tab => {
+    for (const { 'The page': where = '', 'navigator.mediaDevices': claim } of await table(page, 1)) {
+      await tab.goto(addresses[where] ?? where);
+      const found = await tab.frames().at(-1)?.evaluate(async code => {
+        const canRecord = (new Function(`${code}; return canRecord;`) as () => () => boolean)()();
+        const answer = await (async () => navigator.mediaDevices.getUserMedia({ audio: true }))().then(() => '', (error: Error) => error.message);
+        return { devices: typeof navigator.mediaDevices, secure: isSecureContext, canRecord, recorder: typeof MediaRecorder, message: isSecureContext ? '' : answer };
+      }, code);
+      const secure = claim === 'Available';
+      expect(found, where).toEqual({ devices: secure ? 'object' : 'undefined', secure, canRecord: secure, recorder: 'function', message: secure ? '' : message });
+    }
+  });
+  const server = (code: string) => spawnSync(process.execPath, ['-e', code], { encoding: 'utf8' });
+  expect(server('navigator.mediaDevices.getUserMedia({ audio: true })').stderr).toContain(`TypeError: ${messages.find(({ Where }) => Where?.includes('Node.js'))?.Message}\n`);
+  expect(server(`${code}; process.stdout.write(String(canRecord()))`).stdout).toBe('false');
+});
+
+test('the permission page is right about who can refuse the microphone in this engine', async ({ page, playwright, browserName }) => {
+  const path = 'problems/permission-errors';
+  await page.goto(path);
+  const chromium = browserName === 'chromium';
+  const text = await page.locator('main').innerText();
+  const names = (await table(page, 0)).map(({ Name }) => Name);
+  const [refused = ''] = (await table(page, 1)).map(row => row['Message in Chromium']);
+  const [forbidding, allowing] = await Promise.all(['microphone=()', 'microphone=(self)'].map(async value => {
+    const [name = '', header = ''] = (await block(path, value)).split(': ');
+    return { headers: { [name]: header } };
+  }));
+  const frame = await block(path, '<iframe');
+  const inner = /src="([^"]+)"/.exec(frame)?.[1] ?? '';
+  const [, naming = ''] = /`(microphone=\(self "[^`]+)`/.exec(await readFile(`site/${path}.md`, 'utf8')) ?? [];
+  const site: Site = {
+    'https://forbidden.example/': forbidding ?? {}, 'https://allowed.example/': allowing ?? {},
+    'https://frame.example/': { body: frame }, 'https://careless.example/': { body: frame.replace(' allow="microphone"', '') },
+    'https://sandbox.example/': { body: frame.replace(' ', ' sandbox="allow-scripts" ') }, 'https://open-sandbox.example/': { body: frame.replace(' ', ' sandbox="allow-scripts allow-same-origin" ') },
+    'https://nested.example/': { body: frame.replace(inner, 'https://careless.example/') },
+    'https://strict.example/': { ...allowing, body: frame }, 'https://naming.example/': { headers: { 'Permissions-Policy': naming }, body: frame },
+  };
+
+  await withBrowser(playwright[browserName], 'refuses', site, async tab => {
+    await tab.goto('https://page.example/');
+    const { name, message } = await request(tab);
+    expect(name).toBe('NotAllowedError');
+    if (chromium) expect(message).toBe(refused);
+    else for (const part of message.replace(/\.$/, '').split(', ')) expect(text).toContain(part);
+  });
+
+  await withBrowser(playwright[browserName], 'allows', site, async tab => {
+    const said: string[] = [];
+    tab.on('console', message => said.push(message.text()));
+    const open = async (address: string, constraints?: MediaStreamConstraints) => {
+      await tab.goto(address);
+      const innermost = tab.frames().at(-1);
+      if (!innermost) throw new Error('No frame');
+      return request(innermost, constraints);
+    };
+    expect((await open('https://page.example/')).name).toBe('granted');
+    const forbidden = await open('https://forbidden.example/');
+    expect(forbidden).toMatchObject(chromium ? { name: 'NotAllowedError', message: refused } : { name: 'granted' });
+    expect(said).toEqual(chromium ? [await block(path, 'policy violation')] : []);
+    expect((await open('https://allowed.example/')).name).toBe('granted');
+    expect((await open('https://frame.example/')).name).toBe('granted');
+    expect((await open('https://careless.example/')).name).toBe('NotAllowedError');
+    expect((await open('https://nested.example/')).name).toBe('NotAllowedError');
+    expect((await open('https://sandbox.example/')).name).toBe(chromium ? 'SecurityError' : 'NotAllowedError');
+    expect((await open('https://open-sandbox.example/')).name).toBe('granted');
+    expect((await open('https://strict.example/')).name).toBe(chromium ? 'NotAllowedError' : 'granted');
+    expect((await open('https://naming.example/')).name).toBe('granted');
+    expect((await open('https://page.example/', {})).name).toBe('TypeError');
+    expect((await open('https://page.example/', { audio: { deviceId: { exact: 'none' } } })).name).toBe('OverconstrainedError');
+  });
+
+  await withBrowser(playwright[browserName], 'has not been asked', site, async tab => {
+    const state = async (address: string) => {
+      await tab.goto(address);
+      return tab.frames().at(-1)?.evaluate(async () => (await navigator.permissions.query({ name: 'microphone' })).state);
+    };
+    expect(await state('https://page.example/')).toBe('prompt');
+    expect(await state('https://frame.example/')).toBe('prompt');
+    expect(await state('https://careless.example/')).toBe('denied');
+    expect(await state('https://forbidden.example/')).toBe(chromium ? 'denied' : 'prompt');
+  });
+
+  // The example has a sentence of its own for every error that a user can do something about.
+  const { code } = await transform((await block(path, 'function explain')).replace('export ', ''), { loader: 'ts' });
+  const explain = (new Function(`${code}; return explain;`) as () => (error: unknown) => string)();
+  const sentences = names.map((name = '') => explain(new DOMException('', name)));
+  expect(sentences.filter(sentence => sentence === explain(null))).toHaveLength(1);
+  expect(new Set(sentences).size).toBe(5);
 });

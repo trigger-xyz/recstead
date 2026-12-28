@@ -20,8 +20,10 @@ export function LevelMeter({ recorder }: { recorder: RecorderView }) {
       const samples = new Float32Array(analyser.fftSize);
       const draw = () => {
         analyser.getFloatTimeDomainData(samples);
-        const loudness = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
-        element.value = Math.min(1, loudness * 4); // Speech rarely fills more than a quarter of the range.
+        const power = samples.reduce((sum, sample) => sum + sample * sample, 0);
+        const loudness = Math.sqrt(power / samples.length);
+        // Speech rarely fills more than a quarter of the range.
+        element.value = Math.min(1, loudness * 4);
         frame = requestAnimationFrame(draw);
       };
       draw();

@@ -24,6 +24,7 @@ const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string
   ] },
   { text: 'Recipes', items: [
     { text: 'Record and transcribe', link: '/recipes/transcribe' },
+    { text: 'Stop on silence', link: '/recipes/stop-on-silence' },
     { text: 'Record WAV', link: '/recipes/wav' },
   ] },
   { text: 'Browser recording problems', items: [
@@ -31,6 +32,14 @@ const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string
     { text: 'Plays only once in Chrome', link: '/problems/firefox-webm' },
     { text: 'Formats and uploads', link: '/problems/recording-formats' },
     { text: 'Microphone stays on', link: '/problems/microphone-stays-on' },
+    { text: 'mediaDevices is undefined', link: '/problems/no-media-devices' },
+    { text: 'NotAllowedError', link: '/problems/permission-errors' },
+  ] },
+  { text: 'Other libraries', items: [
+    { text: 'React recorders compared', link: '/compare/react-audio-recorders' },
+    { text: 'react-media-recorder', link: '/compare/react-media-recorder' },
+    { text: 'react-audio-voice-recorder', link: '/compare/react-audio-voice-recorder' },
+    { text: 'react-audio-visualize', link: '/compare/react-audio-visualize' },
   ] },
 ];
 
@@ -62,7 +71,7 @@ export default defineConfig({
     // The bundler drops the package's 'use client' directive, which has no meaning on this site.
     build: { rolldownOptions: { checks: { moduleLevelDirective: false } } },
     resolve: { alias: [
-      { find: 'recstead/react', replacement: resolve(site, '../dist/react.js') },
+      { find: /^recstead\/(\w+)$/, replacement: resolve(site, '../dist/$1.js') },
       { find: 'recstead', replacement: resolve(site, '../dist/index.js') },
     ] },
     server: { fs: { allow: [resolve(site, '..')] } },
@@ -81,6 +90,11 @@ export default defineConfig({
       ['meta', { property: 'og:title', content: title }],
       ['meta', { property: 'og:description', content: page.description || description }],
       ['meta', { property: 'og:url', content: address + path }],
+      ['meta', { property: 'og:image', content: `${address}social.png` }],
+      ['meta', { property: 'og:image:width', content: '1200' }],
+      ['meta', { property: 'og:image:height', content: '630' }],
+      ['meta', { property: 'og:image:alt', content: 'A text field that records speech: a waveform, the time, and a button that inserts the text' }],
+      ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
     );
   },
   async buildEnd({ outDir }) { await Promise.all([writeLlmsFiles(outDir), writeRegistry(join(outDir, 'r'))]); },
@@ -96,7 +110,8 @@ async function writeLlmsFiles(outDir: string): Promise<void> {
       const source = await readFile(join(site, `${link}.md`), 'utf8');
       const [, frontmatter = '', body = ''] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(source) ?? [];
       const field = (name: string) => new RegExp(`^${name}: (.+)$`, 'm').exec(frontmatter)?.[1];
-      const markdown = `${(await expandIncludes(body, dirname(join(site, link)))).trim()}\n`;
+      // The site's own components are nothing to read.
+      const markdown = `${(await expandIncludes(body, dirname(join(site, link)))).replace(/^<(?:Component\w+|Record\w+) .*\/>\n\n/gm, '').trim()}\n`;
       index.push(`- [${field('title')}](${address}${link.slice(1)}.md): ${field('description')}`);
       full.push(markdown);
       await writeFile(join(outDir, `${link}.md`), markdown);
