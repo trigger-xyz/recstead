@@ -7,7 +7,7 @@ import {
 } from 'recstead';
 import { createRecorder as createFromCore, getCapabilities as capabilitiesFromCore, isRecorderFailure as isFailureFromCore } from 'recstead/core';
 import {
-  useRecorder, useRecorderSession, useRecordingUrl, type RecorderCallbacks, type RecorderView,
+  useRecorder, useRecorderSession, useRecordingTime, useRecordingUrl, type RecorderCallbacks, type RecorderView,
 } from 'recstead/react';
 
 const options: RecorderOptions = {
@@ -60,6 +60,9 @@ export function useEverything(shared: Recorder): (string | null)[] {
   const observed: RecorderView = useRecorderSession(shared, callbacks);
   const start: (overrides?: RecorderOptions) => Promise<SessionInfo> = owned.start;
   void start;
+  const live: (MediaStream | null)[] = [shared.getAnalysisStream(), owned.getAnalysisStream(), observed.getAnalysisStream()];
+  const elapsed: number = useRecordingTime(owned) + useRecordingTime(shared.getSnapshot(), 1000);
+  void [live, elapsed];
   return [useRecordingUrl(owned.result), useRecordingUrl(observed.result)];
 }
 
@@ -80,12 +83,14 @@ exactly<Same<Capabilities['environment'], 'browser' | 'server'>>();
 exactly<Same<Capabilities['mimeSupport'][string], boolean | null | undefined>>();
 exactly<Same<RecorderSource['kind'], 'microphone'>>();
 exactly<Same<keyof RecorderOptions, 'source' | 'mime' | 'audioBitsPerSecond' | 'maxBytes' | 'maxActiveMs' | 'initializationTimeoutMs' | 'finalizationTimeoutMs'>>();
-exactly<Same<keyof Recorder, 'start' | 'stop' | 'pause' | 'resume' | 'cancel' | 'reset' | 'dispose' | 'getSnapshot' | 'subscribe' | 'onEvent'>>();
+exactly<Same<keyof Recorder, 'start' | 'stop' | 'pause' | 'resume' | 'cancel' | 'reset' | 'dispose' | 'getSnapshot' | 'getAnalysisStream' | 'subscribe' | 'onEvent'>>();
 
 export function inspect(result: RecordingResult, snapshot: RecorderSnapshot): number {
   // Required fields are present without a check, and results and snapshots are read-only.
   const warning: RecordingWarning | undefined = result.warnings[0];
   const total: number = result.bytes + result.receivedBytes + result.activeMs + result.wallMs + (warning?.atActiveMs ?? 0) + snapshot.timing.activeMs;
+  const named: [File, string, string] = [result.blob, result.blob.name, result.extension];
+  void named;
   // @ts-expect-error A result cannot be modified.
   result.bytes = 0;
   // @ts-expect-error Its warnings cannot be modified.

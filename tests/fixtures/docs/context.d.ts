@@ -10,6 +10,7 @@ declare global {
   const isRecorderFailure: typeof Core.isRecorderFailure;
   const useRecorder: typeof Hooks.useRecorder;
   const useRecorderSession: typeof Hooks.useRecorderSession;
+  const useRecordingTime: typeof Hooks.useRecordingTime;
   const useRecordingUrl: typeof Hooks.useRecordingUrl;
 
   const recorder: Core.Recorder;
@@ -29,6 +30,7 @@ declare global {
   const chunks: Blob[];
   const player: HTMLAudioElement;
   const mimeType: string;
+  const form: FormData;
   const useEffect: typeof import('react').useEffect;
   function showProblem(error: unknown): void;
   // A server route reads its configuration from here.

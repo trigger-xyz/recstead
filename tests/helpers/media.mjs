@@ -25,7 +25,23 @@ export class Track extends ObservableTarget {
   muted = false;
   enabled = true;
   stops = 0;
+  /** Copies made of this track. As in browsers, stopping either one leaves the other running. */
+  copies = [];
   stop() { this.stops++; this.readyState = 'ended'; }
+  clone() {
+    const { kind, readyState, muted, enabled } = this;
+    const copy = Object.assign(new Track(), { kind, readyState, muted, enabled });
+    this.copies.push(copy);
+    return copy;
+  }
+}
+/** The browser's MediaStream, which an application can change while the recorder is using it. */
+export class Stream {
+  constructor(tracks = []) { this.tracks = [...tracks]; }
+  getTracks() { return [...this.tracks]; }
+  getAudioTracks() { return this.tracks.filter(track => track.kind === 'audio'); }
+  addTrack(track) { if (!this.tracks.includes(track)) this.tracks.push(track); }
+  removeTrack(track) { this.tracks = this.tracks.filter(item => item !== track); }
 }
 export function stream(...tracks) {
   if (!tracks.length) tracks.push(new Track());
@@ -79,7 +95,7 @@ export function environment(t, config = {}) {
     navigator: { mediaDevices: { getUserMedia(constraints) {
       const request = { ...pending(), constraints }; requests.push(request); return request.promise;
     } } },
-    MediaRecorder: NativeRecorder, isSecureContext: config.secure !== false,
+    MediaRecorder: NativeRecorder, MediaStream: Stream, isSecureContext: config.secure !== false,
     performance: { now: () => time },
     setTimeout: (fn, delay) => { const id = ++timerId; timers.set(id, { fn, at: time + delay }); return id; },
     clearTimeout: id => { timers.delete(id); },

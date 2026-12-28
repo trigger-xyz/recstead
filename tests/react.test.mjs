@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { act, StrictMode, Suspense, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { JSDOM } from 'jsdom';
-import { isRecorderFailure } from '../dist/index.js';
-import { useRecorder, useRecorderSession, useRecordingUrl } from '../dist/react.js';
+import { createRecorder, isRecorderFailure } from '../dist/index.js';
+import { useRecorder, useRecorderSession, useRecordingTime, useRecordingUrl } from '../dist/react.js';
 
 function installBrowser(t, { deferredPermission = false } = {}) {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://recstead.test/' });
@@ -19,7 +20,14 @@ function installBrowser(t, { deferredPermission = false } = {}) {
     enabled = true;
     muted = false;
     stops = 0;
+    copies = [];
     stop() { this.stops += 1; this.readyState = 'ended'; }
+    clone() { const copy = new Track(); this.copies.push(copy); return copy; }
+  }
+  class MediaStream {
+    constructor(tracks) { this.tracks = tracks; }
+    getTracks() { return this.tracks; }
+    getAudioTracks() { return this.tracks; }
   }
   function stream() {
     const track = new Track();
@@ -62,6 +70,7 @@ function installBrowser(t, { deferredPermission = false } = {}) {
       },
     },
     MediaRecorder,
+    MediaStream,
     isSecureContext: true,
     IS_REACT_ACT_ENVIRONMENT: true,
   };
@@ -101,8 +110,9 @@ function borrowedRecorder() {
   const listeners = new Set();
   const events = new Set();
   const calls = { stop: 0, cancel: 0, dispose: 0, subscriptions: 0 };
+  const analysis = { name: 'borrowed analysis stream' };
   return {
-    calls, listeners, events,
+    calls, listeners, events, analysis,
     getSnapshot() { return snapshot; },
     subscribe(listener) { calls.subscriptions += 1; listeners.add(listener); return () => listeners.delete(listener); },
     onEvent(listener) { events.add(listener); return () => events.delete(listener); },
@@ -111,6 +121,7 @@ function borrowedRecorder() {
     pause: async () => {}, resume: async () => {}, reset: async () => {},
     cancel: async () => { calls.cancel += 1; },
     dispose: async () => { calls.dispose += 1; },
+    getAnalysisStream() { return this === undefined ? null : analysis; },
     setStatus(status) {
       snapshot = Object.freeze({ ...snapshot, status });
       for (const listener of listeners) listener();
@@ -211,6 +222,46 @@ test('owned actions are ready in the component layout effect', async t => {
   assert.equal(result.sessionId, view.sessionId);
   assert.equal(view.status, 'recording');
   assert.equal(browser.requests.length, 1);
+});
+
+test('the analysis stream follows the mounted recorder: none before, one while recording, and none after unmount', async t => {
+  const browser = installBrowser(t);
+  let view;
+  const streams = [];
+  // Reading it in an effect, as a level meter does, and stopping it in the cleanup, as careful code does.
+  function Meter() {
+    view = useRecorder();
+    const { getAnalysisStream } = view;
+    const recording = view.status === 'recording';
+    useEffect(() => {
+      const stream = recording ? getAnalysisStream() : null;
+      if (!stream) return;
+      streams.push(stream);
+      return () => { for (const track of stream.getAudioTracks()) track.stop(); };
+    }, [recording, getAnalysisStream]);
+    return null;
+  }
+  await act(async () => browser.root.render(React.createElement(StrictMode, null, React.createElement(Meter))));
+  const { getAnalysisStream } = view;
+  assert.equal(getAnalysisStream(), null);
+  await act(async () => { await view.start(); });
+  assert.equal(view.getAnalysisStream, getAnalysisStream, 'the function is stable, like the commands');
+  assert.equal(getAnalysisStream(), streams[0]);
+  await act(async () => { await view.pause(); });
+  assert.equal(streams[0].getAudioTracks()[0].readyState, 'ended');
+  await act(async () => { await view.resume(); });
+  assert.equal(streams.length, 2, 'the next effect gets a stream that works');
+  assert.equal(streams[1].getAudioTracks()[0].readyState, 'live');
+  let result;
+  await act(async () => { result = await view.stop(); });
+  assert.equal(result.completion, 'complete');
+  assert.equal(getAnalysisStream(), null);
+  await act(async () => { await view.start(); });
+  await browser.unmount();
+  assert.equal(getAnalysisStream(), null);
+  const every = browser.tracks.flatMap(track => [track, ...track.copies]);
+  assert.equal(every.length, 5, 'two microphones, and three copies');
+  assert.deepEqual(every.filter(track => track.readyState !== 'ended'), []);
 });
 
 test('unmount rejects an outstanding start and releases a stream granted later', async t => {
@@ -332,6 +383,7 @@ test('borrowed controller subscriptions and actions follow replacement without d
   const firstStop = view.stop;
   await act(async () => { first.setStatus('recording'); });
   assert.equal(view.status, 'recording');
+  assert.equal(view.getAnalysisStream(), first.analysis);
   await act(async () => browser.root.render(React.createElement(View, { recorder: first, onEvent: event => newEvents.push(event) })));
   assert.equal(view.stop, firstStop);
   assert.equal(first.calls.subscriptions, 1);
@@ -346,12 +398,15 @@ test('borrowed controller subscriptions and actions follow replacement without d
   })));
   assert.equal(newEvents.length, 1, 'old controller events are ignored as soon as the new controller commits');
   assert.notEqual(view.stop, firstStop);
+  assert.equal(view.getAnalysisStream(), second.analysis);
   assert.equal(first.listeners.size, 0);
   assert.equal(first.events.size, 0);
   assert.equal(view.status, 'idle');
+  const { getAnalysisStream } = view;
   await browser.unmount();
   assert.equal(second.listeners.size, 0);
   assert.equal(second.events.size, 0);
+  assert.equal(getAnalysisStream(), second.analysis, 'the application still owns this controller and can listen to it');
   for (const recorder of [first, second]) {
     assert.equal(recorder.calls.dispose, 0);
     assert.equal(recorder.calls.cancel, 0);
@@ -466,4 +521,143 @@ test('StrictMode URL replay revokes the first effect URL and retains only the li
   assert.equal(value, 'blob:owned-2');
   await browser.unmount();
   assert.deepEqual(urls.revoked, ['blob:owned-1', 'blob:owned-2']);
+});
+
+test('the recording clock runs only while recording, in the steps it was asked for, and leaves out pauses', async t => {
+  const browser = installBrowser(t);
+  let now = 5000.25;
+  t.mock.method(performance, 'now', () => now);
+  /** @type {Map<number, { tick: () => void; every: number; due: number }>} */
+  const intervals = new Map();
+  let started = 0;
+  t.mock.method(globalThis, 'setInterval', (tick, every) => { intervals.set(++started, { tick, every, due: now + every }); return started; });
+  t.mock.method(globalThis, 'clearInterval', id => { intervals.delete(id); });
+  const renders = [];
+  function Clock({ timing, step }) {
+    const time = useRecordingTime({ timing }, step);
+    React.useLayoutEffect(() => { renders.push(time); });
+    return null;
+  }
+  const render = (timing, step) => act(async () => browser.root.render(React.createElement(StrictMode, null, React.createElement(Clock, { timing, step }))));
+  const wait = async ms => {
+    for (let passed = 0; passed < ms; passed += 50) await act(async () => {
+      now += 50;
+      for (const interval of intervals.values()) if (interval.due <= now) { interval.due += interval.every; interval.tick(); }
+    });
+  };
+  /** Every commit since the last look. A repeated value is a render that nobody needed. */
+  const shown = () => renders.splice(0);
+
+  await render({ activeMs: 0, activeSince: null });
+  assert.equal(intervals.size, 0);
+  assert.deepEqual(shown(), [0, 0], 'StrictMode runs the first effects twice');
+  await render({ activeMs: 0, activeSince: now }, 1000);
+  const first = now;
+  // Twenty-six ticks, and one render for each second that passed.
+  await wait(2600);
+  assert.deepEqual(shown(), [0, 1000, 2000]);
+  await wait(300);
+  assert.deepEqual(shown(), []);
+  await render({ activeMs: now - first, activeSince: null }, 1000);
+  assert.equal(intervals.size, 0);
+  assert.deepEqual(shown(), [2000], 'a pause shows the time recorded so far');
+  await render({ activeMs: 2900, activeSince: now }, 1000);
+  assert.deepEqual(shown(), [2000]);
+  await wait(200);
+  assert.deepEqual(shown(), [3000]);
+  await render({ activeMs: 3123.75, activeSince: null });
+  assert.deepEqual(shown(), [3100], 'the final time does not wait for a tick, and tenths are the default');
+  // A new recording starts at zero, not at the last time shown.
+  await render({ activeMs: 0, activeSince: now });
+  assert.deepEqual(shown(), [0]);
+  await wait(250);
+  assert.deepEqual(shown(), [100, 200]);
+  assert.equal(intervals.size, 1);
+  await browser.unmount();
+  assert.equal(intervals.size, 0);
+});
+
+test('a component that shows a shared recorder hears that its owner disposed it, and its clock stops', async t => {
+  const browser = installBrowser(t);
+  const recorder = createRecorder();
+  let view;
+  const events = [];
+  function Clock() {
+    view = useRecorderSession(recorder, { onEvent: event => events.push(event.type === 'state' ? event.snapshot.status : event.type) });
+    return useRecordingTime(view);
+  }
+  await act(async () => browser.root.render(React.createElement(StrictMode, null, React.createElement(Clock))));
+  await act(async () => { await view.start(); });
+  const intervals = t.mock.method(globalThis, 'clearInterval');
+  assert.equal(view.status, 'recording');
+  await act(async () => { await recorder.dispose(); });
+  assert.equal(view.status, 'disposed');
+  assert.equal(view.timing.activeSince, null);
+  assert.equal(intervals.mock.callCount(), 1);
+  assert.deepEqual(events.slice(-1), ['disposed']);
+  assert(browser.tracks.every(track => track.readyState === 'ended'));
+});
+
+test('hiding the component with Activity ends its recording, and showing it again gives a recorder that works', { skip: React.Activity ? false : 'This React has no Activity.' }, async t => {
+  const browser = installBrowser(t);
+  const shared = createRecorder();
+  const views = {};
+  function Owner() { views.owner = useRecorder(); return null; }
+  function Borrower() { views.borrower = useRecorderSession(shared); return null; }
+  const show = mode => act(async () => browser.root.render(React.createElement(React.Activity, { mode },
+    React.createElement(Owner), React.createElement(Borrower))));
+  await show('visible');
+  await act(async () => { await views.owner.start(); await shared.start(); });
+  const [owned, borrowed] = browser.tracks;
+  await show('hidden');
+  assert.deepEqual([owned.readyState, borrowed.readyState], ['ended', 'live'], 'a recorder that is kept outside goes on');
+  await show('visible');
+  assert.deepEqual([views.owner.status, views.borrower.status], ['idle', 'recording']);
+  await act(async () => { await views.owner.start(); });
+  assert.equal(views.owner.status, 'recording');
+  await act(async () => { await shared.dispose(); });
+});
+
+test('a recording clock mounted in the middle of a recording never shows an older time', async t => {
+  installBrowser(t);
+  let now = 9000;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.method(globalThis, 'setInterval', () => 1);
+  t.mock.method(globalThis, 'clearInterval', () => {});
+  globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  function Clock({ timing, step }) { return useRecordingTime({ timing }, step); }
+  const mount = () => {
+    const container = document.createElement('p');
+    const root = createRoot(container);
+    return {
+      // Synchronous, so what the page holds afterwards is what the browser paints first.
+      paint(timing, step) { flushSync(() => root.render(React.createElement(Clock, { timing, step }))); return container.textContent; },
+      unmount() { flushSync(() => root.unmount()); },
+    };
+  };
+  const paused = mount();
+  assert.equal(paused.paint({ activeMs: 450, activeSince: null }, 100), '400');
+  paused.unmount();
+  const { paint, unmount } = mount();
+  const timing = { activeMs: 450, activeSince: 7000 };
+  assert.equal(paint(timing, 100), '2400');
+  now = 9990;
+  assert.equal(paint(timing, 1000), '3000');
+  assert.equal(paint(timing, 100), '3400');
+  now = 12000;
+  assert.equal(paint({ activeMs: 0, activeSince: 11950 }, 10), '50', 'another recording');
+  unmount();
+  // Two clocks on one recording: each renders for its own changes, and for nothing else.
+  const ticks = [];
+  t.mock.method(globalThis, 'setInterval', tick => ticks.push(tick));
+  const calls = { tenths: [], seconds: [] };
+  function Counted({ name, step }) { const time = useRecordingTime({ timing: { activeMs: 0, activeSince: 20_000 } }, step); calls[name].push(time); return time; }
+  now = 20_000;
+  const clocks = createRoot(document.createElement('p'));
+  flushSync(() => clocks.render([React.createElement(Counted, { key: 1, name: 'tenths', step: 100 }), React.createElement(Counted, { key: 2, name: 'seconds', step: 1000 })]));
+  for (let tick = 0; tick < 42; tick++) { now += 50; flushSync(() => { for (const call of ticks) call(); }); }
+  flushSync(() => clocks.unmount());
+  assert.deepEqual(calls, { tenths: Array.from({ length: 22 }, (_, index) => index * 100), seconds: [0, 1000, 2000] });
+  function Refused({ step }) { try { return useRecordingTime({ timing }, step); } catch (error) { return error.name; } }
+  for (const step of [0, -100, 0.5, NaN, Infinity]) assert.equal(renderToString(React.createElement(Refused, { step })), 'RangeError', `step ${step}`);
 });

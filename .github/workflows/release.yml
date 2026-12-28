@@ -69,8 +69,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, engines: 'chromium,firefox,webkit', install: 'chromium firefox webkit', projects: '' }
-          - { os: macos-latest, engines: 'chromium,webkit', install: 'chromium webkit', projects: '--project=chromium --project=webkit' }
+          # Google Chrome comes with the machine.
+          - { os: ubuntu-latest, engines: 'chromium,chrome,firefox,webkit', install: 'chromium firefox webkit', projects: '' }
+          - { os: macos-latest, engines: 'chromium,chrome,webkit', install: 'chromium webkit', projects: '--project=chromium --project=chrome --project=webkit' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

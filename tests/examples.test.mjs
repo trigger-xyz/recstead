@@ -20,8 +20,8 @@ const { NoteStorage } = await import(pathToFileURL(join(compiled, 'vanilla/stora
 test.after(() => rm(compiled, { recursive: true, force: true }));
 const tick = () => new Promise(setImmediate);
 /** @returns {import('../src/core/types.js').RecordingResult} */
-const complete = () => ({ sessionId: 'session-1', completion: 'complete', blob: new Blob(['audio'], { type: 'audio/webm' }), mimeType: 'audio/webm',
-  bytes: 5, receivedBytes: 5, mimeSource: 'chunk', recorderMimeType: 'audio/webm', reason: 'user', activeMs: 1000, wallMs: 1000, warnings: [] });
+const complete = () => ({ sessionId: 'session-1', completion: 'complete', blob: new File(['audio'], 'recording.webm', { type: 'audio/webm' }), mimeType: 'audio/webm',
+  extension: 'webm', bytes: 5, receivedBytes: 5, mimeSource: 'chunk', recorderMimeType: 'audio/webm', reason: 'user', activeMs: 1000, wallMs: 1000, warnings: [] });
 const message = (id = 'message-001') => ({ id, conversation: 'team', bytes: 5, mimeType: 'audio/webm', createdAt: 1 });
 const note = (id = 'note-1', text = 'audio') => ({ id, title: 'A note', blob: new Blob([text], { type: 'audio/webm' }), mimeType: 'audio/webm', activeMs: 1000, createdAt: 1 });
 function deferred() {

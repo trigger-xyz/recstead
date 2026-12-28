@@ -5,6 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, resolve } from 'node:path';
 import { runNpm } from './lib/npm.mjs';
+import { browserWorkers } from './lib/workers.mjs';
 
 // Build the documentation site, check every link in it, and test it in the browsers.
 // Usage: check-site.mjs [playwright arguments]
@@ -22,8 +23,10 @@ const server = createServer((request, response) => { void serve(request.url ?? '
 await new Promise(done => { server.listen(0, '127.0.0.1', () => done(undefined)); });
 const address = server.address();
 assert(address && typeof address === 'object');
+// The pages keep no state on the server, so every parallel worker can use the same one.
+const urls = Array.from({ length: browserWorkers }, () => `http://127.0.0.1:${address.port}${BASE}`);
 const child = spawn(process.execPath, [resolve('node_modules/@playwright/test/cli.js'), 'test', '--config=playwright.site.config.ts', ...process.argv.slice(2)],
-  { stdio: 'inherit', env: { ...process.env, RECSTEAD_TEST_URL: `http://127.0.0.1:${address.port}${BASE}` } });
+  { stdio: 'inherit', env: { ...process.env, RECSTEAD_TEST_URL: urls.join(' ') } });
 process.exitCode = await new Promise(/** @param {(code: number) => void} done */ (done, reject) => {
   child.once('error', reject); child.once('exit', code => done(code ?? 1));
 });

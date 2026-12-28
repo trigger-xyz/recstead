@@ -1,6 +1,6 @@
 # API reference
 
-These APIs describe `1.0.0-beta.1`, the candidate for the 1.0 contract. Type declarations shipped with the package are the complete type reference. For patterns built on these APIs, read the [integration guide](integration.md).
+These APIs describe `1.0.0`. Type declarations shipped with the package are the complete type reference. For patterns built on these APIs, read the [integration guide](integration.md).
 
 ## Entry points
 
@@ -8,7 +8,7 @@ These APIs describe `1.0.0-beta.1`, the candidate for the 1.0 contract. Type dec
 | --- | --- |
 | `recstead` | `createRecorder`, `getCapabilities`, `isRecorderFailure` and core types |
 | `recstead/core` | The same core exports |
-| `recstead/react` | `useRecorder`, `useRecorderSession`, `useRecordingUrl` and hook types |
+| `recstead/react` | `useRecorder`, `useRecorderSession`, `useRecordingTime`, `useRecordingUrl` and hook types |
 
 The core has no React dependency. Importing it or creating a controller does not request permission or create browser resources. Recording requires a secure browser context with `getUserMedia` and `MediaRecorder`; server rendering cannot record audio.
 
@@ -109,16 +109,37 @@ removeEventListener();
 
 `stopping` is not yet a complete result. React may batch transient state updates.
 
-`timing` holds three numbers in milliseconds. `startedAt` and `activeSince` are readings of `performance.now()`, not dates. `startedAt` is when the native recorder started. `activeSince` is when the current stretch of recording began; it is `null` while paused and when no recording is running. `activeMs` is the recording time accumulated before that stretch. While `activeSince` is set, the live recording time is `activeMs + (performance.now() - activeSince)`; otherwise it is `activeMs`. `SessionInfo.startedAt` uses the same clock.
+`timing` holds three numbers in milliseconds. `startedAt` and `activeSince` are readings of `performance.now()` in the window that loaded Recstead, not dates. `startedAt` is when the native recorder started. `activeSince` is when the current stretch of recording began; it is `null` while paused and when no recording is running. `activeMs` is the recording time accumulated before that stretch. While `activeSince` is set, the live recording time is `activeMs + (performance.now() - activeSince)`; otherwise it is `activeMs`. `SessionInfo.startedAt` uses the same clock.
 
 | Event `type` | Carries | Sent |
 | --- | --- | --- |
-| `state` | `snapshot` | After every change to the snapshot, except disposal |
+| `state` | `snapshot` | After every change to the snapshot. Disposal is the last one, and no event follows it |
 | `result` | `result` | Once, when a recording completes, including one that ends at `maxActiveMs` |
 | `error` | `error` | Once, when a recording fails. Partial output is in `error.partial`, and no `result` event follows |
 | `warning` | `warning` | When a [warning](#results-and-failures) is recorded |
 
 Notifications are not emitted on every audio chunk or timer tick. A refused or cancelled command rejects its own promise and sends no `error` event. Result and error events identify their recording session; a callback must not assume that a historical event is the latest snapshot.
+
+## Listen while recording
+
+`getAnalysisStream()` returns the live microphone as a `MediaStream`, for a level meter, a waveform or speech detection. It returns `null` unless the status is `recording` or `paused`, and also when the browser cannot copy the track. It never asks for permission.
+
+```ts
+const stream = recorder.getAnalysisStream();
+if (stream) {
+  const context = new AudioContext();
+  const analyser = context.createAnalyser();
+  context.createMediaStreamSource(stream).connect(analyser);
+  await context.resume(); // WebKit starts a context suspended when no click created it.
+}
+```
+
+- The stream holds a copy of the recorded track. Muting, stopping or removing that copy never changes the recording.
+- Every call during a recording returns the same stream, so any number of meters share one copy. If you stopped its track or changed what the stream holds, the next call returns a new stream.
+- Recstead stops the copy together with the microphone. Clones you make of it are yours to stop: one that you forget keeps the microphone on.
+- A pause does not silence it. The microphone stays on while a recording is paused.
+
+The [integration guide](integration.md#show-that-the-microphone-hears-something) has a complete level meter.
 
 ## Results and failures
 
@@ -127,9 +148,10 @@ A successful result includes:
 | Field | Meaning |
 | --- | --- |
 | `sessionId` | Controller-local recording identifier |
-| `blob`, `bytes` | Assembled output and its size |
+| `blob`, `bytes` | The audio as a `File`, and its size. The file is named after its format, such as `recording.webm` |
 | `receivedBytes` | Bytes the native recorder delivered, including rejected overflow data |
 | `mimeType` | The format of the output. Empty when the browser did not report one |
+| `extension` | The usual file extension for `mimeType`, without a dot: `webm`, `ogg` or `m4a`. A replacement for `MediaRecorder` can also give `mp3`, `wav`, `aac` or `flac`. `bin` for any other format |
 | `mimeSource` | Where `mimeType` was read: `chunk` for the audio data, `recorder` for the native recorder, `unknown` for neither |
 | `recorderMimeType` | Cached native recorder MIME type |
 | `completion` | `complete`, or `partial` for output kept from a recording that failed |
@@ -205,14 +227,19 @@ The byte cap rejects an overflowing chunk in full and keeps only the preceding c
 ```ts
 const view = useRecorder(options, { onEvent });
 const sharedView = useRecorderSession(existingController, { onEvent });
+const elapsedMs = useRecordingTime(view);
 const url = useRecordingUrl(view.result);
 ```
 
-Both recorder hooks return the snapshot plus stable `start`, `stop`, `pause`, `resume`, `cancel` and `reset` actions.
+Both recorder hooks return the snapshot plus stable `start`, `stop`, `pause`, `resume`, `cancel`, `reset` and `getAnalysisStream` functions.
 
-`useRecorder` owns a controller for the mounted component. It creates a fresh controller when React StrictMode replays effect setup and cleanup. Cleanup disposes that generation. Retained actions invoked after unmount reject `NOT_READY`. The latest committed options apply to the next recording; they do not change a running session.
+`useRecorder` owns a controller for the mounted component. It creates a fresh controller when React StrictMode replays effect setup and cleanup. Cleanup disposes that generation. Retained actions invoked after unmount reject `NOT_READY`, and `getAnalysisStream` returns `null`. The latest committed options apply to the next recording; they do not change a running session.
 
-`useRecorderSession` observes a controller supplied by the application. Unmounting only detaches the hook; it does not stop or dispose the controller. The application owns that controller's lifetime. This hook does not add support for externally supplied media streams.
+React also runs that cleanup when it hides the component with `<Activity mode="hidden">`, so hiding it ends the recording. To keep recording in a hidden part of the page, create the controller outside that part and use `useRecorderSession`.
+
+`useRecorderSession` observes a controller supplied by the application. Unmounting only detaches the hook; it does not stop or dispose the controller, and retained functions keep working on it. The application owns that controller's lifetime. This hook does not add support for externally supplied media streams.
+
+`useRecordingTime(view, stepMs)` returns the recording time so far in milliseconds, without the pauses, rounded down to `stepMs`. The default step is 100, and a step below 1 throws a `RangeError`. The component that calls it renders again when the value changes, and only while recording, so call it in the component that shows the clock. A step of 1000 gives a clock in whole seconds that renders once a second. The hook reads the clock of its own window, so the recorder must come from the same window.
 
 `useRecordingUrl(result)` creates an object URL in an effect. It returns `null` before setup and when no result exists. Replacement and unmount revoke only URLs created by that hook. Keep the result itself if it must survive component cleanup.
 

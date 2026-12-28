@@ -86,18 +86,17 @@ export function undefinedUnions(text, unions) {
 }
 
 /**
- * Versions that do not name the current package. A line about the published check names the published baseline.
+ * Versions that do not name the current package.
  * @param {string} text
- * @param {{ version: string; baseline: string }} versions
+ * @param {string} version
  * @returns {string[]}
  */
-export function wrongVersions(text, { version, baseline }) {
+export function wrongVersions(text, version) {
   return text.split('\n').flatMap((line, index) => {
-    const expected = line.includes('test:browser:published') ? baseline : version;
-    const wrong = [...line.matchAll(NAMED_VERSION)].map(([found]) => found).filter(found => found !== expected);
+    const wrong = [...line.matchAll(NAMED_VERSION)].map(([found]) => found).filter(found => found !== version);
     // The next tag is where prereleases are. A stable release is what a plain install gets.
     if (!PRERELEASE.test(version) && /\brecstead@next\b/.test(line)) wrong.push('recstead@next');
-    return wrong.map(found => `line ${index + 1} names ${found}, expected ${found === 'recstead@next' ? 'recstead' : expected}`);
+    return wrong.map(found => `line ${index + 1} names ${found}, expected ${found === 'recstead@next' ? 'recstead' : version}`);
   });
 }
 
@@ -141,9 +140,9 @@ export function codeBlocks(text) {
 
 /**
  * Check the documentation in `root` against the package installed in `project`.
- * @param {{ root: string; project: string; version: string; baseline: string }} options
+ * @param {{ root: string; project: string; version: string }} options
  */
-export async function checkDocs({ root, project, version, baseline }) {
+export async function checkDocs({ root, project, version }) {
   /** @param {string} folder */
   const markdownIn = async folder => (await readdir(join(root, folder))).filter(name => name.endsWith('.md')).map(name => `${folder}/${name}`);
   const siteFolders = (await readdir(join(root, 'site'), { withFileTypes: true }))
@@ -167,7 +166,7 @@ export async function checkDocs({ root, project, version, baseline }) {
   const compiled = { standalone: /** @type {string[]} */ ([]), fragments: ['context.d.ts'] };
   for (const file of files) {
     const text = await readText(join(root, file));
-    problems.push(...wrongVersions(text, { version, baseline }).map(problem => `${file}: ${problem}`));
+    problems.push(...wrongVersions(text, version).map(problem => `${file}: ${problem}`));
     for (const { language, line, code } of codeBlocks(text)) {
       if (!COMPILED.includes(language)) continue;
       const standalone = /\bfrom 'recstead(?:\/\w+)?'/.test(code);

@@ -1,7 +1,7 @@
 import { acquireFailure, failure, isRecorderFailure, nativeName } from './errors.js';
 import { resolveOptions } from './options.js';
 import type { Options } from './options.js';
-import { compatibleMime, informativeMime, isWebm } from './output.js';
+import { compatibleMime, extensionFor, informativeMime, isWebm, toFile } from './output.js';
 import { getCapabilities, notifyObserver } from './platform.js';
 import type {
   Recorder, RecorderEvent, RecorderFailure, RecorderOptions, RecorderSnapshot,
@@ -34,7 +34,11 @@ interface Session {
   id: string;
   options: Options;
   requestedMimeType: string | null;
-  stream: MediaStream | null;
+  /** What this session has to stop: the recorded track first, then its copies for analysis. */
+  tracks: MediaStreamTrack[];
+  /** The copy that getAnalysisStream() gives out, and the stream it is in. */
+  copy: MediaStreamTrack | null;
+  analysis: MediaStream | null;
   recorder: MediaRecorder | null;
   detach: (() => void)[];
   start: Deferred<SessionInfo>;
@@ -70,8 +74,8 @@ function idleSnapshot(status: 'idle' | 'disposed' = 'idle', permissionPending = 
     timing: Object.freeze({ activeMs: 0, activeSince: null, startedAt: null }),
   });
 }
-function releaseTracks(stream: MediaStream): void {
-  for (const track of stream.getTracks()) {
+function stopTracks(tracks: readonly MediaStreamTrack[]): void {
+  for (const track of tracks) {
     try { track.stop(); } catch { /* Best effort; one broken track must not skip the rest. */ }
   }
 }
@@ -97,6 +101,12 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
     });
     return Object.freeze({ type: 'state', snapshot });
   };
+  const deliver = (event: RecorderEvent): void => {
+    if (event.type === 'state') {
+      for (const listener of [...subscribers]) if (subscribers.has(listener)) notifyObserver(listener, undefined);
+    }
+    for (const listener of [...observers]) if (observers.has(listener)) notifyObserver(listener, event);
+  };
   const emit = (...events: RecorderEvent[]): void => {
     if (disposed) return;
     notifications.push(...events);
@@ -105,17 +115,7 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
     try {
       while (!disposed && notifications.length) {
         const event = notifications.shift();
-        if (!event) continue;
-        if (event.type === 'state') {
-          for (const listener of [...subscribers]) {
-            if (disposed) break;
-            if (subscribers.has(listener)) notifyObserver(listener, undefined);
-          }
-        }
-        for (const listener of [...observers]) {
-          if (disposed) break;
-          if (observers.has(listener)) notifyObserver(listener, event);
-        }
+        if (event) deliver(event);
       }
     } finally { notifying = false; }
   };
@@ -166,8 +166,10 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
     if (stopNative && recorder && recorder.state !== 'inactive') {
       try { recorder.stop(); } catch { /* Cancellation never waits for the encoder. */ }
     }
-    if (session.stream) releaseTracks(session.stream);
-    session.stream = null;
+    // A stream the application can reach may have lost or gained tracks. This list has neither.
+    stopTracks(session.tracks.splice(0));
+    session.copy = null;
+    session.analysis = null;
     session.chunks.length = 0;
   };
   const listen = (session: Session, target: EventTarget, type: string, listener: (event: Event) => void): void => {
@@ -181,7 +183,7 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
   };
   const observeTrack = (session: Session): void => {
     if (!live(session)) return;
-    const track = session.stream?.getAudioTracks()[0];
+    const track = session.tracks[0];
     if (track && !track.enabled && !session.warnings.has('track-disabled')) addWarning(session, 'track-disabled');
   };
   const primary = (session: Session, error: RecorderFailure): void => {
@@ -209,9 +211,9 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
     emit(eventState({ status: 'finalizing', trackMuted: false, timing: timing(session) }));
     if (!live(session)) return;
     if (session.bytes === 0) primary(session, failure('EMPTY_OUTPUT', 'finalize', { sessionId: session.id }));
-    let blob: Blob | null = null;
+    let blob: File | null = null;
     if (session.bytes > 0) {
-      try { blob = new Blob(chunks, { type: session.chunkMime || session.recorderMime }); }
+      try { blob = toFile(chunks, session.chunkMime || session.recorderMime); }
       catch (cause) { primary(session, failure('RECORDING_FAILED', 'finalize', { sessionId: session.id, cause })); }
     }
     if (!blob || session.fatal || !isWebm(blob.type)) { publish(session, blob); return; }
@@ -224,7 +226,7 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
   };
 
   /** End a finished session with its output. Only the first call for a live session has an effect. */
-  const publish = (session: Session, blob: Blob | null): void => {
+  const publish = (session: Session, blob: File | null): void => {
     if (!live(session)) return;
     const extraWarnings: RecorderEvent[] = [];
     const mimeType = session.chunkMime || session.recorderMime;
@@ -235,7 +237,7 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
     }
     const result: RecordingResult | null = blob && Object.freeze({
       sessionId: session.id, blob, bytes: blob.size, receivedBytes: session.receivedBytes,
-      mimeType, mimeSource, recorderMimeType: session.recorderMime,
+      mimeType, mimeSource, extension: extensionFor(mimeType), recorderMimeType: session.recorderMime,
       completion: session.fatal ? 'partial' : 'complete', reason: reasonFor(session),
       activeMs: session.activeMs,
       wallMs: session.startedAt === null ? 0 : Math.max(0, (session.endedAt ?? session.startedAt) - session.startedAt),
@@ -342,9 +344,9 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
   };
 
   const initialize = (session: Session, stream: MediaStream): void => {
-    if (!live(session)) { releaseTracks(stream); return; }
-    session.stream = stream;
     const tracks = stream.getTracks();
+    if (!live(session)) { stopTracks(tracks); return; }
+    session.tracks.push(...tracks);
     const audio = stream.getAudioTracks();
     if (tracks.length !== 1 || audio.length !== 1 || audio[0]?.readyState !== 'live') {
       failBeforeRecording(session, failure('INVALID_SOURCE', 'initialize', { sessionId: session.id }));
@@ -484,7 +486,7 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
     catch (cause) { return Promise.reject(isRecorderFailure(cause) ? cause : failure('INVALID_OPTIONS', 'command', { cause })); }
     const session: Session = {
       id: String(++sequence), options, requestedMimeType: null,
-      stream: null, recorder: null, detach: [], start: deferred(), stop: deferred(), info: null,
+      tracks: [], copy: null, analysis: null, recorder: null, detach: [], start: deferred(), stop: deferred(), info: null,
       startCalled: false, stopping: false, dropData: false, fatal: null, reason: 'user', chunks: [],
       bytes: 0, receivedBytes: 0, chunkMime: '', recorderMime: '', warnings: new Map(),
       startedAt: null, activeSince: null, activeMs: 0, endedAt: null,
@@ -519,7 +521,7 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
       const request = navigator.mediaDevices.getUserMedia({ audio: options.constraints, video: false });
       Promise.resolve(request).then(stream => {
         const pending = clearAcquisition(token);
-        if (!pending || !live(pending)) { releaseTracks(stream); updatePermission(); return; }
+        if (!pending || !live(pending)) { stopTracks(stream.getTracks()); updatePermission(); return; }
         try { initialize(pending, stream); }
         catch (cause) { failBeforeRecording(pending, failure('RECORDING_FAILED', 'initialize', { sessionId: pending.id, cause })); }
       }, cause => {
@@ -578,12 +580,36 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
     dispose: () => {
       if (disposal) return disposal;
       disposed = true;
-      invalidate(true);
-      subscribers.clear(); observers.clear(); notifications.length = 0;
       disposal = Promise.resolve();
+      invalidate(true);
+      notifications.length = 0;
+      // Without this, a component that shows the recorder would go on showing it recording.
+      deliver(Object.freeze({ type: 'state', snapshot }));
+      // This also ends the delivery of an older event, when one of its listeners disposed the recorder.
+      subscribers.clear(); observers.clear();
       return disposal;
     },
     getSnapshot: () => snapshot,
+    getAnalysisStream: () => {
+      const session = current;
+      const recorded = session?.tracks[0];
+      const capturing = (): boolean => current === session && (snapshot.status === 'recording' || snapshot.status === 'paused');
+      if (!session || recorded?.readyState !== 'live' || !capturing()) return null;
+      let stream: MediaStream | null = null;
+      try {
+        // Cleanup code often stops the copy, or takes it out of the stream. The next caller still gets both.
+        if (session.copy?.readyState !== 'live') {
+          session.copy = recorded.clone();
+          session.tracks.push(session.copy);
+        }
+        const held = session.analysis?.getTracks();
+        if (held?.length !== 1 || held[0] !== session.copy) session.analysis = new MediaStream([session.copy]);
+        stream = session.analysis;
+      } catch { /* A browser that cannot copy the track loses this stream, not the recording. */ }
+      // If these calls were wrapped, they may have ended the session before its copy was registered.
+      if (current !== session) stopTracks(session.tracks.splice(0));
+      return capturing() ? stream : null;
+    },
     subscribe: (listener: () => void) => {
       if (!disposed) subscribers.add(listener);
       return () => { subscribers.delete(listener); };

@@ -8,8 +8,6 @@ const pageErrors = new WeakMap<Page, string[]>();
 const UNSUPPORTED = 'an engine without MediaRecorder reports an unsupported environment and never requests capture';
 /** These run in every engine build, with or without MediaRecorder. */
 const WITHOUT_CAPTURE = ['engine identity', 'responsive layouts fit a narrow viewport'];
-/** The published version from before Recstead completed the WebM header. */
-const LACKS_DURATION = process.env.RECSTEAD_TEST_PUBLISHED === '1' && process.env.RECSTEAD_TEST_VERSION === '1.0.0-beta.0';
 const EXTENSIONS: Record<string, string> = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a' };
 
 /** A finished download holds exactly the given audio, under a name that matches its format. */
@@ -88,6 +86,36 @@ test('messages record native audio, preview, send complete bytes and reload acce
   await info.attach('engine', { body: JSON.stringify({ mimeType: data.messages[0].mimeType }), contentType: 'application/json' });
 });
 
+test('the level meter hears a copy of the microphone, and an application that stops the copy keeps its recording', async ({ page }) => {
+  await page.goto('/react/');
+  await page.getByRole('button', { name: 'New voice message' }).click();
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  const meter = page.getByLabel('Microphone level');
+  await expect(meter).toBeVisible();
+  // Headless Firefox has no Web Audio to measure with. What happens to the copy is the same there.
+  if (await webAudioStarts(page)) {
+    await expect.poll(() => meter.evaluate(element => (element as HTMLMeterElement).value), { intervals: [20] }).toBeGreaterThan(0.05);
+  }
+  expect(await page.evaluate(() => {
+    const [track] = window.captureTest.tracks;
+    const states = window.captureTest.copies.map(copy => copy.readyState);
+    for (const copy of window.captureTest.copies) copy.stop();
+    return { states, separate: window.captureTest.copies.every(copy => copy !== track), microphone: track?.readyState, recorder: window.captureTest.recorders[0]?.state };
+  })).toEqual({ states: ['live'], separate: true, microphone: 'live', recorder: 'recording' });
+  await captureFor(page, 1200);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Ready to review' })).toBeVisible();
+  // Only the audio recorded after the copy was stopped makes the message this long.
+  expect(await decodedSeconds(page, 'Message draft')).toBeGreaterThan(1);
+  await assertReleased(page);
+  await page.getByRole('button', { name: 'Record again' }).click();
+  await expect(meter).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.captureTest.copies.filter(copy => copy.readyState === 'live').length)).toBe(1);
+  await page.getByRole('button', { name: 'Close composer' }).click();
+  await assertReleased(page);
+});
+
 test('sent message playback seeks forward and backward through the local HTTP endpoint', async ({ page }) => {
   await page.goto('/react/');
   await page.getByRole('button', { name: 'New voice message' }).click();
@@ -127,7 +155,6 @@ test('sent message playback seeks forward and backward through the local HTTP en
 });
 
 test('a finished recording shows its real length, seeks near its end and plays to it', async ({ page }, info) => {
-  test.skip(LACKS_DURATION, 'Published 1.0.0-beta.0 reports an infinite duration in Chromium; the next release fixes it.');
   test.setTimeout(120_000);
   const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
   const measured: (Playback & { case: string; decodedSeconds: number; addedBytes: number })[] = [];
@@ -167,7 +194,6 @@ test('a finished recording shows its real length, seeks near its end and plays t
 });
 
 test('WebM requested by the application shows its real length in every engine', async ({ page }) => {
-  test.skip(LACKS_DURATION, 'Published 1.0.0-beta.0 leaves the WebM duration as the browser wrote it.');
   await page.goto('/vanilla/');
   // Every engine records WebM when asked, also those that choose another format themselves.
   await page.evaluate(async entry => {
@@ -195,6 +221,36 @@ test('WebM requested by the application shows its real length in every engine', 
   expect(Math.abs(seen.durationSeconds - decoded), `shown ${seen.durationSeconds} s, decoded ${decoded} s`).toBeLessThan(0.1);
   expect(Math.abs(seen.seekedSeconds - (seen.durationSeconds - 0.5))).toBeLessThan(0.1);
   expect(seen.ended).toBe(true);
+  await assertReleased(page);
+});
+
+test('a form upload carries a file name and a type that match the recorded format', async ({ page }) => {
+  // cordova-plugin-file replaces the browser's File with an object that holds no data. Recordings must not use it.
+  await page.addInitScript(() => { Object.assign(window, { File: function File(this: object, name: unknown) { Object.assign(this, { name, size: 0 }); } }); });
+  await page.goto('/vanilla/');
+  await page.evaluate(async entry => {
+    const { createRecorder }: typeof import('recstead') = await import(entry);
+    const recorder = createRecorder();
+    Object.assign(window, { formRecorder: recorder });
+    await recorder.start();
+  }, '/@id/recstead');
+  await captureFor(page, 400);
+  const sent = await page.evaluate(async () => {
+    const { formRecorder } = window as unknown as { formRecorder: import('recstead').Recorder };
+    const result = await formRecorder.stop();
+    if (!result) throw new Error('Nothing was recorded');
+    const form = new FormData();
+    form.append('file', result.blob);
+    // The body as this browser would send it.
+    const body = await new Response(form).text();
+    return { head: body.slice(0, 400), type: result.mimeType.split(';')[0], extension: result.extension,
+      bytes: result.blob.size, received: result.receivedBytes };
+  });
+  expect(sent.received).toBeGreaterThan(0);
+  expect(sent.bytes).toBeGreaterThanOrEqual(sent.received);
+  expect(sent.extension).toBe(EXTENSIONS[sent.type]);
+  expect(sent.head).toContain(`filename="recording.${sent.extension}"`);
+  expect(sent.head.toLowerCase()).toContain(`content-type: ${sent.type}`);
   await assertReleased(page);
 });
 

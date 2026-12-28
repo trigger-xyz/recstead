@@ -34,10 +34,13 @@ export interface RecordingWarning {
 }
 export interface RecordingResult {
   readonly sessionId: string;
-  readonly blob: Blob;
+  /** The audio. Its name fits its format, such as `recording.webm`, and a form upload sends that name. */
+  readonly blob: File;
   readonly bytes: number;
   readonly receivedBytes: number;
   readonly mimeType: string;
+  /** The usual file extension for `mimeType`: `webm`, `ogg` or `m4a` in browsers, and `bin` for an unknown format. */
+  readonly extension: string;
   readonly mimeSource: 'chunk' | 'recorder' | 'unknown';
   readonly recorderMimeType: string;
   readonly completion: 'complete' | 'partial';
@@ -90,6 +93,17 @@ export interface Recorder {
   reset(): Promise<void>;
   dispose(): Promise<void>;
   getSnapshot(): RecorderSnapshot;
+  /**
+   * The live microphone, for a level meter, a waveform or speech detection. `null` unless the
+   * status is `recording` or `paused`. It never asks for permission.
+   *
+   * The stream holds a copy of the recorded track. Nothing you do to it changes the recording, and
+   * Recstead stops the copy when the recording ends. Later calls return the same stream, or a new
+   * one if you stopped its track or changed what it holds. While the recording is paused it still
+   * carries sound. Clones you make of the copy are yours to stop: one that you forget keeps the
+   * microphone on.
+   */
+  getAnalysisStream(): MediaStream | null;
   subscribe(listener: () => void): () => void;
   onEvent(listener: (event: RecorderEvent) => void): () => void;
 }

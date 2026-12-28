@@ -1,6 +1,7 @@
 // A MediaRecorder that streams WebM cannot go back to write the length of the recording into the
 // header. Chromium leaves the field out and Firefox leaves it at zero, so an audio player reports an
 // infinite duration. This reads the length from the encoded audio and completes that one field.
+import { toFile } from './output.js';
 
 const EBML = 0x1a45dfa3;
 const SEGMENT = 0x18538067;
@@ -39,7 +40,7 @@ function opusPacketMs(toc: number, count: number): number {
  * recording is not exactly the layout that needs it: one streamed Opus track, no index to
  * invalidate, no duration but zero, and nothing unread or unrecognized up to its last byte.
  */
-export async function withWebmDuration(recording: Blob, maxBytes: number, wanted: () => boolean): Promise<Blob | null> {
+export async function withWebmDuration(recording: File, maxBytes: number, wanted: () => boolean): Promise<File | null> {
   let view = new DataView(new ArrayBuffer(0));
   let base = 0;
   // Asked before every await: a long recording has thousands of packets in each block read.
@@ -154,7 +155,7 @@ export async function withWebmDuration(recording: Blob, maxBytes: number, wanted
   duration.setUint8(2, 0x88); // Eight bytes follow.
   duration.setFloat64(3, durationMs * 1_000_000 / scale);
   if (zero !== null) {
-    return new Blob([recording.slice(0, zero), duration.buffer.slice(3), recording.slice(zero + 8)], { type: recording.type });
+    return toFile([recording.slice(0, zero), duration.buffer.slice(3), recording.slice(zero + 8)], recording.type);
   }
   const size = info.end - info.body + DURATION_BYTES;
   // All bits set means "unknown size", so a width holds one value less than it seems to.
@@ -162,6 +163,6 @@ export async function withWebmDuration(recording: Blob, maxBytes: number, wanted
   if (width > 6 || recording.size + DURATION_BYTES + width - info.sizeWidth > maxBytes) return null;
   const sizeField = new Uint8Array(width);
   for (let index = width - 1, rest = size + 2 ** (7 * width); index >= 0; index--, rest = Math.floor(rest / 256)) sizeField[index] = rest % 256;
-  return new Blob([recording.slice(0, info.sizeAt), sizeField, recording.slice(info.body, info.end), duration,
-    recording.slice(info.end)], { type: recording.type });
+  return toFile([recording.slice(0, info.sizeAt), sizeField, recording.slice(info.body, info.end), duration,
+    recording.slice(info.end)], recording.type);
 }

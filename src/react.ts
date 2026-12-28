@@ -27,10 +27,10 @@ export interface RecorderCallbacks {
 
 export type RecorderView = RecorderSnapshot & Pick<
   Recorder,
-  'start' | 'stop' | 'pause' | 'resume' | 'cancel' | 'reset'
+  'start' | 'stop' | 'pause' | 'resume' | 'cancel' | 'reset' | 'getAnalysisStream'
 >;
 
-type RecorderActions = Pick<RecorderView, 'start' | 'stop' | 'pause' | 'resume' | 'cancel' | 'reset'>;
+type RecorderActions = Pick<RecorderView, 'start' | 'stop' | 'pause' | 'resume' | 'cancel' | 'reset' | 'getAnalysisStream'>;
 
 const IDLE_SNAPSHOT: RecorderSnapshot = Object.freeze({
   status: 'idle',
@@ -100,6 +100,7 @@ function createHost() {
     resume: () => attached ? attached.resume() : Promise.reject(notReady()),
     cancel: () => attached ? attached.cancel() : Promise.reject(notReady()),
     reset: () => attached ? attached.reset() : Promise.reject(notReady()),
+    getAnalysisStream: () => attached?.getAnalysisStream() ?? null,
   };
 
   return {
@@ -180,6 +181,7 @@ export function useRecorderSession(recorder: Recorder, callbacks?: RecorderCallb
         resume: () => recorder.resume(),
         cancel: () => recorder.cancel(),
         reset: () => recorder.reset(),
+        getAnalysisStream: () => recorder.getAnalysisStream(),
       } satisfies RecorderActions,
     };
   }, [recorder]);
@@ -187,6 +189,36 @@ export function useRecorderSession(recorder: Recorder, callbacks?: RecorderCallb
   useCommittedEffect(() => { binding.attachEvents(); }, [binding]);
   useEffect(() => () => binding.detachEvents(), [binding]);
   return useMemo(() => ({ ...snapshot, ...binding.actions }), [snapshot, binding]);
+}
+
+/**
+ * How long the recording is so far, in milliseconds and without its pauses, rounded down to `stepMs`.
+ * The component that calls this renders again when the value changes, and only while recording.
+ * Throws a `RangeError` unless `stepMs` is at least 1.
+ */
+export function useRecordingTime(recorder: Pick<RecorderSnapshot, 'timing'>, stepMs = 100): number {
+  if (!(stepMs >= 1 && stepMs < Infinity)) throw new RangeError('useRecordingTime needs a step of at least 1 ms.');
+  const { activeMs, activeSince } = recorder.timing;
+  const [read, setRead] = useState<{ since: number | null; ms: number }>({ since: null, ms: 0 });
+  /** What a reading of the clock shows. One from another stretch of the recording is over: the snapshot has its time. */
+  const show = ({ since, ms }: typeof read): number =>
+    Math.floor((since !== null && since === activeSince ? ms : activeMs) / stepMs) * stepMs;
+  const shown = show(read);
+  // Before the paint: a clock that is mounted while the recording runs never shows an older time.
+  useCommittedEffect(() => {
+    if (activeSince === null) return;
+    let showing = shown;
+    const tick = (): void => {
+      const now = { since: activeSince, ms: activeMs + performance.now() - activeSince };
+      if (show(now) === showing) return;
+      showing = show(now);
+      setRead(now);
+    };
+    tick();
+    const timer = setInterval(tick, Math.min(stepMs, 100));
+    return () => clearInterval(timer);
+  }, [activeMs, activeSince, stepMs]);
+  return shown;
 }
 
 /** Create an object URL for this result and revoke only that URL during cleanup. */

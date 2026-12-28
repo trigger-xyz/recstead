@@ -120,10 +120,11 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   const consumers = { version, tarballSha256: hash,
     typeChecks: ['5.0.4', '7.0.2'].flatMap(typescript => ['Bundler', 'NodeNext'].map(moduleResolution => ({ typescript, moduleResolution }))),
     next: { productionBuild: true, serverRendered: true, hydrationErrors: 0, recordedThroughHooks: true, routeChangeReleasedCapture: true, readmeExampleRecorded: true } };
+  const workflows = ['engine identity', 'messages record native audio', 'a finished recording shows its real length'];
   const engine = (/** @type {boolean} */ nativeRecorder) => ({ version: '1', nativeRecorder, mimeType: nativeRecorder ? 'audio/webm' : null,
-    resources: nativeRecorder ? { sessionsPerApp: 12 } : null, passed: nativeRecorder ? 20 : 2, failed: 0, skipped: [] });
+    resources: nativeRecorder ? { sessionsPerApp: 12 } : null, passed: nativeRecorder ? workflows : ['engine identity'], failed: [], skipped: [] });
   const evidence = (/** @type {string} */ platform, /** @type {Record<string, unknown>} */ engines) => ({ version, tarballSha256: hash, exitCode: 0, publicImportsWithoutAliases: true, playwrightArguments: [], host: { platform }, engines });
-  const host = evidence('darwin', { chromium: engine(true), webkit: engine(true) });
+  const host = evidence('darwin', { chromium: engine(true), chrome: engine(true), webkit: engine(true) });
   const container = evidence('linux', { chromium: engine(true), firefox: engine(true), webkit: engine(false) });
   const records = { 'package.json': manifest, '.artifacts/package-check.json': packageCheck, '.artifacts/consumer-check.json': consumers,
     '.artifacts/workflow-candidate.json': host, '.artifacts/container/workflow-candidate.json': container };
@@ -149,20 +150,26 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   const firefox = (/** @type {Record<string, unknown>} */ change) => ({ ...container, engines: { ...container.engines, firefox: { ...engine(true), ...change } } });
   await refusedWith(linux, { ...container, tarballSha256: 'stale' }, /Browser workflows checked a different tarball/);
   await refusedWith(linux, { ...container, exitCode: 1 }, /Browser workflow checks did not pass/);
-  await refusedWith(linux, firefox({ failed: 1 }), /firefox has failing workflows/);
+  await refusedWith(linux, firefox({ failed: ['notes survive reload'] }), /firefox has failing workflows in .*: notes survive reload/);
   // An engine that only reported its identity, as a focused run would, has not recorded anything.
-  await refusedWith(linux, firefox({ passed: 1, mimeType: null, resources: null }), /firefox passed without recording/);
+  await refusedWith(linux, firefox({ passed: ['engine identity'], mimeType: null, resources: null }), /firefox passed without recording/);
   await refusedWith(linux, firefox({ resources: null }), /firefox passed without recording/);
-  await refusedWith(linux, firefox({ passed: '20' }), /firefox has a malformed result/);
+  await refusedWith(linux, firefox({ passed: 3 }), /firefox has a malformed result/);
   // Skips are limited to the documented ones, so a workflow cannot quietly stop running.
   await refusedWith(linux, firefox({ skipped: ['a finished recording shows its real length'] }), /firefox skipped workflows it must run/);
+  // One that never started is in no list of its own engine. It is missed because the other engines ran it.
+  await refusedWith(linux, firefox({ passed: workflows.slice(0, 2) }), /firefox did not run every workflow in .*: a finished recording shows its real length/);
+  // Even when the only engine that ran it cannot record.
+  await refusedWith(linux, { ...container, engines: { ...container.engines, webkit: { ...engine(false), passed: ['engine identity', 'responsive layouts'] } } },
+    /chromium did not run every workflow in .*: responsive layouts/);
   await refusedWith(linux, firefox({ version: null }), /firefox has a malformed result/);
   await refusedWith(linux, { ...container, host: {} }, /did not record their platform/);
   // A run that selected tests is not evidence for the whole suite; choosing engines is fine, if the results agree with the choice.
   const hostRecord = '.artifacts/workflow-candidate.json';
+  await refusedWith(hostRecord, evidence('darwin', { chromium: engine(true), webkit: engine(true) }), /chrome has no passing native-recording result/);
   await refusedWith(hostRecord, { ...host, playwrightArguments: ['--project=chromium', '-g', 'engine identity'] }, /ran with extra Playwright arguments \(-g engine identity\)/);
   await refusedWith(linux, { ...container, playwrightArguments: ['--project=chromium'] }, /firefox has a result but was not among the engines chosen/);
-  await write(hostRecord, { ...host, playwrightArguments: ['--project=chromium', '--project=webkit'] });
+  await write(hostRecord, { ...host, playwrightArguments: ['--project=chromium', '--project=chrome', '--project=webkit'] });
   prepared();
   await write(hostRecord, host);
   // The package and consumer records must say what was checked, not only which tarball.
@@ -211,11 +218,11 @@ test('the docs check reads every public union and wants each value defined, and 
   assert.throws(() => publicUnions(`${declarations}export type Pair = ['left', 'right'];\n`), /was not recognized/);
 });
 
-test('the docs check tells a stale version from a dependency, a future release and the published baseline', () => {
-  const candidate = { version: '1.0.0-beta.1', baseline: '1.0.0-beta.0' };
-  const stable = { version: '1.0.0', baseline: '1.0.0-beta.1' };
+test('the docs check tells a stale version from a dependency and a future release', () => {
+  const candidate = '1.0.0-beta.1';
+  const stable = '1.0.0';
   const fine = ['Install `recstead@next`.', 'From 1.0.0 the package follows semantic versioning.', 'React 18.3.1 and `^18.3.1 || ^19.0.0`, Node.js 22.22.2, Chromium 159.0.',
-    'These APIs describe `1.0.0-beta.1`.', 'npm install ../recstead-1.0.0-beta.1.tgz', '`npm run test:browser:published` uses `1.0.0-beta.0`.'];
+    'These APIs describe `1.0.0-beta.1`.', 'npm install ../recstead-1.0.0-beta.1.tgz'];
   assert.deepEqual(wrongVersions(fine.join('\n'), candidate), []);
   for (const stale of ['`1.0.0-beta.0`', '1.0.0-beta.0', 'npm install recstead@1.0.0-beta.0', 'recstead-1.0.0-beta.0.tgz', 'voice-recorder#v1.0.0-beta.0', '`v1.0.0-beta.0`']) {
     assert.deepEqual(wrongVersions(`First line\n${stale}`, candidate), ['line 2 names 1.0.0-beta.0, expected 1.0.0-beta.1'], stale);
@@ -223,10 +230,9 @@ test('the docs check tells a stale version from a dependency, a future release a
   }
   for (const current of ['`1.0.0`', 'recstead@1.0.0', 'recstead-1.0.0.tgz', 'voice-recorder#v1.0.0']) {
     assert.deepEqual(wrongVersions(current, stable), [], current);
-    assert.deepEqual(wrongVersions(current, { ...stable, version: '1.0.1' }), ['line 1 names 1.0.0, expected 1.0.1'], current);
+    assert.deepEqual(wrongVersions(current, '1.0.1'), ['line 1 names 1.0.0, expected 1.0.1'], current);
   }
   assert.deepEqual(wrongVersions('npm install recstead@next', stable), ['line 1 names recstead@next, expected recstead']);
-  assert.deepEqual(wrongVersions('`npm run test:browser:published` uses `1.0.0-beta.1`.', candidate), ['line 1 names 1.0.0-beta.1, expected 1.0.0-beta.0']);
 });
 
 test('release notes are the first changelog section, which must be the current version', () => {
@@ -245,6 +251,12 @@ test('code blocks keep their language and line, and an unknown language or an op
   assert.throws(() => codeBlocks('```ts\nopen\n'), /at line 2 is not closed/);
 });
 
+test('the level meter in the integration guide is the one the browser workflows run', async () => {
+  const blocks = codeBlocks((await readFile('docs/integration.md', 'utf8')).replaceAll('\r\n', '\n'));
+  const example = (await readFile('examples/react/level.tsx', 'utf8')).replaceAll('\r\n', '\n');
+  assert(blocks.some(({ code }) => `${code}\n` === example), 'Copy examples/react/level.tsx into docs/integration.md.');
+});
+
 test('a documentation block that does not compile fails at its own line of the document', async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'recstead-docs-')));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -254,6 +266,7 @@ test('a documentation block that does not compile fails at its own line of the d
   await symlink(resolve('node_modules'), join(root, 'node_modules'), linkType);
   for (const name of ['@types/react', 'csstype']) await symlink(resolve('node_modules', name), join(project, 'node_modules', name), linkType);
   for (const name of ['dist', 'package.json']) await cp(name, join(project, 'node_modules/recstead', name), { recursive: true });
+  await writeFile(join(project, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
   for (const name of ['package-lock.json', 'CHANGELOG.md', 'docs/api.md', 'tests/fixtures/docs']) await cp(name, join(root, name), { recursive: true });
   for (const name of ['CONTRIBUTING.md', 'SECURITY.md', 'examples/README.md', 'site/recipes/recipe.md', 'site/node_modules/README.md']) await writeFile(join(root, name), 'Text\n');
   /** @type {{ version: string }} */
@@ -263,7 +276,7 @@ test('a documentation block that does not compile fails at its own line of the d
   const check = async (/** @type {string} */ call) => {
     await writeFile(join(root, 'README.md'), `# Title\n\n\`\`\`ts\nimport { createRecorder } from 'recstead';\n\n${call}\n\`\`\`\n`);
     return spawnSync(process.execPath, ['--input-type=module', '-e', `import { checkDocs } from ${JSON.stringify(library)};
-      console.log(JSON.stringify(await checkDocs(${JSON.stringify({ root, project, version, baseline: '1.0.0-beta.0' })})));`], { encoding: 'utf8' });
+      console.log(JSON.stringify(await checkDocs(${JSON.stringify({ root, project, version })})));`], { encoding: 'utf8' });
   };
   const good = await check('void createRecorder({ maxBytes: 1 });');
   assert.equal(good.status, 0, good.stdout + good.stderr);

@@ -23,7 +23,7 @@ const WEIGHTS = Object.entries({
   start: 10, startWithOptions: 3, stop: 8, pause: 5, resume: 5, cancel: 4, reset: 3, dispose: 0.3,
   grant: 12, deny: 3, nativeStart: 12, data: 12, nativeStop: 8, nativePause: 5, nativeResume: 5, nativeError: 2,
   nativeInactive: 1.5, trackEnded: 2, mute: 2, unmute: 2, hide: 1, show: 1, advance: 6, staleEvent: 4, reenter: 3,
-  read: 8, readError: 1,
+  read: 8, readError: 1, analyse: 8, stopCopy: 3, detachCopy: 2,
 });
 const TOTAL_WEIGHT = WEIGHTS.reduce((sum, [, weight]) => sum + weight, 0);
 const START_OPTIONS = [{}, { maxBytes: 32 }, { maxActiveMs: 2000 }, { mime: { candidates: ['audio/webm'], fallback: 'error' } },
@@ -110,8 +110,11 @@ async function execute(env, actions, coverage) {
   let starting = null;
   /** @type {string | null} */
   let reenter = null;
+  /** The analysis stream last handed out, and the copy it held then. @type {{ stream: Stream; copy: Track } | null} @typedef {import('./helpers/media.mjs').Stream} Stream */
+  let analysis = null;
   let disposed = false;
-  let notificationsAfterDispose = 0;
+  /** What was said from the disposal on: that the snapshot changed, once to each kind of listener. */
+  const lastWords = { snapshot: 0, state: 0, other: 0 };
   let chunkNumber = 0;
 
   const session = (/** @type {string} */ id) => {
@@ -186,13 +189,13 @@ async function execute(env, actions, coverage) {
     finally { starting = outer; }
   };
   recorder.subscribe(() => {
-    if (disposed) notificationsAfterDispose++;
     const status = recorder.getSnapshot().status;
+    if (disposed) lastWords[status === 'disposed' ? 'snapshot' : 'other']++;
     coverage.statuses[status] = (coverage.statuses[status] ?? 0) + 1;
     if (reenter) { const name = reenter; reenter = null; command(name); }
   });
   recorder.onEvent(event => {
-    if (disposed) notificationsAfterDispose++;
+    if (disposed) lastWords[event.type === 'state' && event.snapshot.status === 'disposed' ? 'state' : 'other']++;
     if (event.type === 'state') { coherent(event.snapshot); return; }
     if (event.type === 'warning') {
       // A callback may already have ended the session this warning was queued for.
@@ -212,6 +215,7 @@ async function execute(env, actions, coverage) {
     const received = delivered.reduce((sum, chunk) => sum + chunk.text.length, 0);
     if (!Object.isFrozen(result)) violations.push('result is not frozen');
     if (result.bytes !== result.blob.size) violations.push('result bytes differ from its Blob');
+    if (result.blob.name !== `recording.${result.extension}`) violations.push(`the file is named ${result.blob.name}, not after ${result.extension}`);
     if (result.receivedBytes !== received) violations.push(`receivedBytes ${result.receivedBytes} differs from delivered ${received}`);
     // Output is the delivered chunks, in order, up to the first one refused for size or format.
     let mime = '';
@@ -244,6 +248,23 @@ async function execute(env, actions, coverage) {
   const unread = () => env.reads.slice(base.reads).filter(read => !settledReads.has(read));
   /** The session a native or track event reaches, if the controller is still listening. */
   const listening = () => { const snapshot = recorder.getSnapshot(); return CAPTURING.includes(snapshot.status) && snapshot.sessionId ? session(snapshot.sessionId) : null; };
+
+  /** @param {Track | undefined} audio The track of the latest session. */
+  const analyse = audio => {
+    const { status } = recorder.getSnapshot();
+    const given = /** @type {Stream | null} */ (/** @type {unknown} */ (recorder.getAnalysisStream()));
+    if ((given !== null) !== (status === 'recording' || status === 'paused')) violations.push(`analysis stream while ${status}`);
+    if (!given || !audio) return;
+    count('analysisStreams');
+    const [copy] = given.getTracks();
+    if (!audio.copies.includes(copy) || copy.readyState !== 'live') { violations.push('the analysis stream holds no live copy of the recorded track'); return; }
+    if (analysis && audio.copies.includes(analysis.copy)) {
+      const usable = analysis.copy.readyState === 'live' && analysis.stream.getTracks().includes(analysis.copy);
+      if (usable !== (given === analysis.stream)) violations.push(usable ? 'a working analysis stream was replaced' : 'an unusable analysis stream was returned again');
+      if (!usable) count('replacedCopies');
+    }
+    analysis = { stream: given, copy };
+  };
 
   /** @param {{ kind: string; a: number; b: number }} action */
   const apply = async action => {
@@ -346,6 +367,10 @@ async function execute(env, actions, coverage) {
         if (current && recorder.getSnapshot().status === 'finalizing') violations.push('a finished read left the session unfinished');
         break;
       }
+      // An application takes the analysis stream, and may stop its track or remove it before asking again.
+      case 'analyse': analyse(audio); break;
+      case 'stopCopy': analysis?.copy.stop(); analyse(audio); break;
+      case 'detachCopy': analysis?.stream.removeTrack(analysis.copy); analyse(audio); break;
       case 'reenter': reenter = choose(REENTRANT, action.a); break;
     }
     await flush(); await flush();
@@ -372,6 +397,9 @@ async function execute(env, actions, coverage) {
     say(!active || live[0] === tracks.at(-1), 'the live track is not the current session track');
     say(tracks.every(item => item.stops <= 1), 'a track was stopped twice');
     say(!active || snapshot.trackMuted === tracks.at(-1)?.muted, 'mute state differs from the track');
+    // Copies made for analysis end with their session, also when the application removed them from the stream.
+    say(tracks.every(item => (active && item === tracks.at(-1)) || item.copies.every(copy => copy.readyState === 'ended')), 'a copy of a released track is still live');
+    if (snapshot.status !== 'recording' && snapshot.status !== 'paused') say(recorder.getAnalysisStream() === null, 'an analysis stream outside recording');
     // Listeners and timers belong to the active session only.
     const owner = active ? natives.at(-1) : undefined;
     say(natives.every(item => item === owner || item.listenerCount === 0), 'listeners remain on an earlier recorder');
@@ -380,7 +408,8 @@ async function execute(env, actions, coverage) {
     say(env.document.listenerCount - base.documentListeners === (active ? 1 : 0), 'document listener count');
     // A read that never completes must not hold the result back for ever, so finalizing always has its deadline.
     say(active ? env.timers.size <= 4 : env.timers.size === (snapshot.status === 'finalizing' ? 1 : 0), `${env.timers.size} timers`);
-    say(notificationsAfterDispose === 0, 'notification after disposal');
+    const told = disposed ? 1 : 0;
+    say(lastWords.snapshot === told && lastWords.state === told && lastWords.other === 0, 'disposal was not the last thing said, once');
     if (snapshot.sessionId === null) return;
     const model = session(snapshot.sessionId);
     // Time: the recording stops itself at its limit, and active time is exactly what the clock gave it.
@@ -461,7 +490,7 @@ test(`${RUNS} seeded lifecycle sequences keep every ownership invariant`, async 
       assert(coverage.codes[code] > 0, `No sequence produced ${code}`);
     }
     assert(coverage.results.complete > 0 && coverage.results.partial > 0, 'Sequences must produce complete and partial output');
-    for (const kind of ['stopResults', 'lateOutcomes', 'completeContent', 'partialContent', 'refusedChunk', 'timedResults', 'warnings', 'reads', 'staleReads']) {
+    for (const kind of ['stopResults', 'lateOutcomes', 'completeContent', 'partialContent', 'refusedChunk', 'timedResults', 'warnings', 'reads', 'staleReads', 'analysisStreams', 'replacedCopies']) {
       assert(coverage.verified[kind] >= 5, `Too few sequences exercised the ${kind} check`);
     }
   }

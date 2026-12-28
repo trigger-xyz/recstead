@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { createRecorder, getCapabilities, isRecorderFailure } from '../dist/index.js';
-import { environment, flush, stream, Track } from './helpers/media.mjs';
+import { environment, flush, Stream, stream, Track } from './helpers/media.mjs';
 const rejects = (promise, code) => assert.rejects(promise, error => isRecorderFailure(error) && error.code === code);
 
 async function complete(env, recorder, native, text = 'final') {
@@ -463,6 +463,75 @@ test('MIME evidence prefers chunks, falls back to recorder, and reports unknown 
   });
 });
 
+test('the recording is a file named after the format that was recorded, and a form sends that name', async t => {
+  for (const [type, extension] of [
+    ['audio/webm;codecs=opus', 'webm'], ['audio/ogg; codecs=opus', 'ogg'], ['audio/mp4; codecs=mp4a.40.2', 'm4a'], ['Audio/MP4', 'm4a'],
+    // Replacements for MediaRecorder add formats of their own.
+    ['audio/wav', 'wav'], ['audio/x-wav', 'wav'], ['audio/wave', 'wav'], ['audio/mpeg', 'mp3'], ['audio/mp3', 'mp3'],
+    ['audio/x-m4a', 'm4a'], ['audio/aac', 'aac'], ['audio/flac', 'flac'], ['video/webm', 'webm'],
+    ['', 'bin'], ['audio', 'bin'], ['audio/x-matroska', 'bin'], ['audio/../../etc', 'bin'], ['audio/constructor', 'bin'],
+  ]) await t.test(`${type || 'no type'} is .${extension}`, async t => {
+    const env = environment(t, { recorderMime: type });
+    const recorder = env.create();
+    const { native } = await env.begin(recorder);
+    await env.data(native, 'audio', type);
+    const stopping = recorder.stop();
+    await env.event(native, 'stop');
+    const { blob, extension: actual, mimeType } = await stopping;
+    assert.equal(actual, extension);
+    assert.deepEqual([mimeType, blob.type], [type.toLowerCase(), type.toLowerCase()]);
+    assert(blob instanceof File && blob instanceof Blob);
+    assert.equal(blob.name, `recording.${extension}`);
+    const form = new FormData();
+    form.append('file', blob);
+    assert.equal(form.get('file').name, `recording.${extension}`);
+  });
+});
+
+test('a page that replaced File, FormData or both cannot cost the user a recording without saying so', async t => {
+  const browser = { File, FormData };
+  /** Node writes its forms in JavaScript and uses the global File. A browser's form has its own. */
+  class BrowserForm extends browser.FormData {
+    append(...entry) {
+      const { File } = globalThis;
+      globalThis.File = browser.File;
+      super.append(...entry);
+      globalThis.File = File;
+    }
+  }
+  // What cordova-plugin-file 8 installs: an object that names a file on the device and holds no data.
+  const CordovaFile = function File(name, localURL, type, lastModifiedDate, size) {
+    Object.assign(this, { name: name || '', localURL: localURL || null, type: type || null, size: size || 0, start: 0, end: size || 0 });
+  };
+  const form = get => class { append() {} get() { return get(); } };
+  const failing = class { constructor() { throw new Error('replaced'); } };
+  const returning = make => function File(parts, name, { type }) { return make(new Blob(parts, { type }), name); };
+  for (const [name, globals, usable] of [
+    ['File holds no data', { File: CordovaFile, FormData: BrowserForm }, true],
+    ['File is missing', { File: undefined, FormData: BrowserForm }, true],
+    ['File only looks like one', { File: returning(({ size, type }, name) => ({ name, size, type })), FormData: BrowserForm }, true],
+    ['File forgets its name', { File: returning(blob => blob), FormData: BrowserForm }, true],
+    ['File loses the data', { File: returning((blob, name) => Object.assign(blob.slice(0, 5), { name })), FormData: BrowserForm }, true],
+    ['FormData returns nothing', { FormData: form(() => null) }, true],
+    ['FormData throws', { FormData: failing }, true],
+    ['File holds no data and FormData returns text', { File: CordovaFile, FormData: form(() => 'audio') }, false],
+    ['neither works', { File: failing, FormData: failing }, false],
+  ]) await t.test(name, async t => {
+    t.after(() => Object.assign(globalThis, browser));
+    Object.assign(globalThis, globals);
+    const env = environment(t);
+    const recorder = env.create();
+    const { native, input } = await env.begin(recorder);
+    const stopping = recorder.stop();
+    await env.data(native, 'whole recording'); await env.event(native, 'stop');
+    assert.equal(input.getTracks()[0].stops, 1);
+    if (!usable) { await rejects(stopping, 'RECORDING_FAILED'); assert.equal(recorder.getSnapshot().error.phase, 'finalize'); return; }
+    const { blob, bytes } = await stopping;
+    assert(blob instanceof browser.File);
+    assert.deepEqual([blob.name, blob.type, blob.size, bytes, await blob.text()], ['recording.webm', 'audio/webm;codecs=opus', 15, 15, 'whole recording']);
+  });
+});
+
 test('MIME parameter order and unknown codec details are compatible but explicit conflicts discard the suffix', async t => {
   const env = environment(t);
   const recorder = env.create();
@@ -588,6 +657,42 @@ test('reentrant disposal suppresses queued notifications while settled stop stay
   assert.equal(recorder.getSnapshot().status, 'disposed');
 });
 
+test('disposal is the last change of the snapshot, and every listener hears of it once', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  const { native, input } = await env.begin(recorder);
+  const heard = [];
+  recorder.subscribe(() => {
+    heard.push(`subscriber: ${recorder.getSnapshot().status}`);
+    // By now the microphone is released, and nothing can be started, subscribed or disposed again.
+    assert.equal(input.getTracks()[0].stops, 1);
+    void rejects(recorder.start(), 'DISPOSED');
+    recorder.subscribe(() => heard.push('late subscriber'));
+    void recorder.dispose();
+    gone();
+  });
+  const gone = recorder.subscribe(() => heard.push('unsubscribed by an earlier listener'));
+  recorder.onEvent(event => heard.push(`event: ${event.type} ${event.snapshot?.status}`));
+  await recorder.dispose();
+  await recorder.dispose();
+  await env.event(native, 'stop');
+  assert.deepEqual(heard, ['subscriber: disposed', 'event: state disposed']);
+});
+
+test('a listener that disposes the recorder leaves the others with nothing older to hear', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  const { native } = await env.begin(recorder);
+  const heard = [];
+  recorder.subscribe(() => { heard.push(`first: ${recorder.getSnapshot().status}`); void recorder.dispose(); });
+  recorder.subscribe(() => heard.push(`second: ${recorder.getSnapshot().status}`));
+  recorder.onEvent(event => heard.push(`event: ${event.type} ${event.snapshot?.status}`));
+  const pausing = recorder.pause();
+  await env.event(native, 'pause');
+  await pausing;
+  assert.deepEqual(heard, ['first: paused', 'first: disposed', 'second: disposed', 'event: state disposed']);
+});
+
 test('100 sessions return owned listeners and timers to baseline', async t => {
   const env = environment(t);
   const recorder = env.create();
@@ -665,6 +770,7 @@ test('idle cancel and reset preserve snapshot identity and cannot recurse throug
   const idle = recorder.getSnapshot();
   let notifications = 0;
   recorder.subscribe(() => {
+    if (recorder.getSnapshot().status === 'disposed') return;
     notifications++;
     assert.ok(notifications < 5, 'repeated idle notifications');
     void recorder.cancel(); void recorder.reset();
@@ -718,6 +824,119 @@ test('a granted stream that is not exactly one live audio track is refused and f
     assert.deepEqual(granted.map(track => [track.stops, track.listenerCount]), granted.map(() => [1, 0]));
     assert.equal(env.timers.size, 0);
   });
+});
+
+test('the analysis stream is one copy of the recorded track, available only while recording or paused', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  /** @type {Record<string, unknown>} */
+  const seen = {};
+  recorder.subscribe(() => { const { status } = recorder.getSnapshot(); seen[status] = recorder.getAnalysisStream(); });
+  assert.equal(recorder.getAnalysisStream(), null);
+  const { native, input } = await env.begin(recorder);
+  const [track] = input.getTracks();
+  const analysis = recorder.getAnalysisStream();
+  const [copy] = analysis.getAudioTracks();
+  assert.equal(analysis.getTracks().length, 1);
+  assert.notEqual(copy, track, 'the recorded track itself is never handed out');
+  const pausing = recorder.pause();
+  await env.event(native, 'pause'); await pausing;
+  assert.equal(recorder.getAnalysisStream(), analysis);
+  const resuming = recorder.resume();
+  await env.event(native, 'resume'); await resuming;
+  assert.equal(recorder.getAnalysisStream(), analysis);
+  const stopping = recorder.stop();
+  assert.equal(recorder.getAnalysisStream(), null);
+  assert.equal(copy.readyState, 'live', 'the copy ends with the capture, not with the command');
+  await env.data(native, 'final'); await env.event(native, 'stop');
+  assert.equal((await stopping).completion, 'complete');
+  assert.deepEqual([track, copy].map(item => item.stops), [1, 1]);
+  assert.equal(track.copies.length, 1);
+  assert.deepEqual(seen, { acquiring: null, initializing: null, recording: analysis, paused: analysis, stopping: null, finalizing: null, ready: null });
+
+  // The next session has its own, and one that nobody asks for makes no copy.
+  const second = await env.begin(recorder);
+  assert.notEqual(recorder.getAnalysisStream(), analysis);
+  await recorder.cancel();
+  assert.equal(recorder.getAnalysisStream(), null);
+  assert.deepEqual(second.input.getTracks()[0].copies.map(item => item.stops), [1]);
+  const quiet = env.create();
+  const third = await env.begin(quiet);
+  await quiet.dispose();
+  assert.equal(quiet.getAnalysisStream(), null);
+  assert.equal(third.input.getTracks()[0].copies.length, 0);
+});
+
+test('nothing an application does to the analysis stream changes the recording or leaves a copy running', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  const { native, input } = await env.begin(recorder);
+  const [track] = input.getTracks();
+  // Stopping the copy, as cleanup code does out of habit: the next caller gets one that works.
+  const first = recorder.getAnalysisStream();
+  first.getTracks()[0].stop();
+  const second = recorder.getAnalysisStream();
+  assert.notEqual(second, first);
+  assert.equal(second.getTracks()[0].readyState, 'live');
+  assert.equal(recorder.getAnalysisStream(), second);
+  // Taking the copy out of its stream and putting another track in: Recstead still knows which one is its own.
+  const own = new Track();
+  const [removed] = second.getTracks();
+  second.removeTrack(removed);
+  second.addTrack(own);
+  const third = recorder.getAnalysisStream();
+  assert.deepEqual(third.getTracks(), [removed], 'the next caller hears the microphone and nothing else, without another copy');
+  third.addTrack(own);
+  assert.deepEqual(recorder.getAnalysisStream().getTracks(), [removed]);
+  assert.equal(track.readyState, 'live');
+  assert.equal(recorder.getSnapshot().status, 'recording');
+  assert.equal(recorder.getSnapshot().error, null);
+  const result = await complete(env, recorder, native, 'whole recording');
+  assert.equal(result.completion, 'complete');
+  assert.equal(await result.blob.text(), 'whole recording');
+  assert.equal(removed.stops, 1, 'a copy the application removed is still stopped');
+  assert.deepEqual(track.copies.map(copy => copy.readyState), ['ended', 'ended']);
+  assert.equal(own.stops, 0, 'a track the application added is not Recstead\'s to stop');
+});
+
+test('a browser that cannot copy the track loses the analysis stream, not the recording', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  const input = stream();
+  const [track] = input.getTracks();
+  const starting = recorder.start();
+  await env.grant(0, input);
+  const native = env.natives[0];
+  await env.event(native, 'start'); await starting;
+  const copying = t.mock.method(track, 'clone', () => { throw new Error('unavailable'); });
+  assert.equal(recorder.getAnalysisStream(), null);
+  copying.mock.restore();
+  globalThis.MediaStream = class { constructor() { throw new Error('unavailable'); } };
+  for (let call = 0; call < 30; call++) assert.equal(recorder.getAnalysisStream(), null);
+  globalThis.MediaStream = Stream;
+  assert.equal((await complete(env, recorder, native)).completion, 'complete');
+  assert.deepEqual(track.copies.map(copy => copy.stops), [1], 'one copy, however often it was asked for, and it is stopped');
+});
+
+test('a copy that is made while the session ends is stopped, wherever in the browser it ends', async t => {
+  for (const command of ['cancel', 'dispose', 'stop']) {
+    for (const during of ['clone', 'MediaStream']) await t.test(`${command} during ${during}`, async t => {
+      const env = environment(t);
+      const recorder = env.create();
+      const { native, input } = await env.begin(recorder);
+      const [track] = input.getTracks();
+      let ending;
+      const end = () => { ending = recorder[command](); };
+      if (during === 'clone') {
+        const { clone } = track;
+        track.clone = () => { const copy = clone.call(track); end(); return copy; };
+      } else globalThis.MediaStream = class extends Stream { constructor(tracks) { super(tracks); end(); } };
+      assert.equal(recorder.getAnalysisStream(), null);
+      if (command === 'stop') { await env.data(native, 'audio'); await env.event(native, 'stop'); assert.equal((await ending).completion, 'complete'); }
+      await ending;
+      assert.deepEqual([track, ...track.copies].map(item => item.stops), [1, 1]);
+    });
+  }
 });
 
 test('documented defaults and limits are the ones in effect', async t => {

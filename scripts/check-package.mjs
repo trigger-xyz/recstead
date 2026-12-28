@@ -6,7 +6,7 @@ import { resolve, join } from 'node:path';
 import { build } from 'vite';
 import { createHash } from 'node:crypto';
 import { checkDocs } from './lib/docs.mjs';
-import { PUBLISHED_BASELINE, packedPackage, runNpm } from './lib/npm.mjs';
+import { packedPackage, runNpm } from './lib/npm.mjs';
 // Usage: check-package.mjs [--tarball=path]. Without a path it packs this checkout first.
 const [tarballArg, ...extra] = process.argv.slice(2);
 assert(!extra.length && (!tarballArg || tarballArg.startsWith('--tarball=')), 'The only argument is --tarball=path.');
@@ -66,7 +66,7 @@ void [getCapabilities, explicit, useRecorder, useRecorderSession, useRecordingUr
       await readFile(path);
     }
   }
-  const docs = await checkDocs({ root, project: temp, version: packed.version, baseline: PUBLISHED_BASELINE });
+  const docs = await checkDocs({ root, project: temp, version: packed.version });
   const reactEntry = await readFile(join(nodeModules, 'recstead/dist/react.js'), 'utf8');
   assert(/^['"]use client['"];/.test(reactEntry), 'React entry must retain use client directive');
   assert(reactEntry.includes('from "./index.js"') && !reactEntry.includes('getUserMedia'), 'React entry must import the core instead of bundling a copy');

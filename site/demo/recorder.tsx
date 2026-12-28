@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { getCapabilities, type RecorderSnapshot, type RecorderStatus } from 'recstead';
-import { useRecorder, useRecordingUrl } from 'recstead/react';
-import { canStart, canStop, errorMessage, extension, formatBytes } from '../../examples/shared/recording.js';
+import { useRef, useState } from 'react';
+import { getCapabilities, type RecorderStatus } from 'recstead';
+import { useRecorder, useRecordingTime, useRecordingUrl } from 'recstead/react';
+import { canStart, canStop, errorMessage, formatBytes } from '../../examples/shared/recording.js';
 
 const LIMIT_MS = 120_000;
 
@@ -17,21 +17,10 @@ function clock(ms: number): string {
   return `${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}.${tenths % 10}`;
 }
 
-/** Recording time that moves while the recorder runs. `activeSince` is a reading of performance.now(). */
-function useElapsed({ activeMs, activeSince }: RecorderSnapshot['timing']): number {
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    if (activeSince === null) return;
-    const timer = setInterval(() => setNow(performance.now()), 100);
-    return () => clearInterval(timer);
-  }, [activeSince]);
-  return activeMs + (activeSince === null ? 0 : Math.max(0, now - activeSince));
-}
-
 export function RecorderDemo() {
   const recorder = useRecorder({ maxActiveMs: LIMIT_MS });
   const url = useRecordingUrl(recorder.result);
-  const elapsed = useElapsed(recorder.timing);
+  const elapsed = useRecordingTime(recorder);
   const [message, setMessage] = useState('');
   const [supported] = useState(() => { const found = getCapabilities(); return found.mediaRecorder && found.microphone; });
   const { status, result } = recorder;
@@ -66,7 +55,7 @@ export function RecorderDemo() {
         <div><dt>Size</dt><dd>{formatBytes(result.bytes)}</dd></div>
         <div><dt>Result</dt><dd>{result.completion}</dd></div>
       </dl>
-      <a href={url} download={`recording.${extension(result.mimeType)}`}>Download the file</a>
+      <a href={url} download={result.blob.name}>Download the file</a>
     </div>}
     <p className="recorder-note">The audio stays in this tab. Nothing is uploaded.</p>
   </section>;

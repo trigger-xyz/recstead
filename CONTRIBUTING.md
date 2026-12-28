@@ -17,7 +17,7 @@ The demo command prints the address to open. Test recording with non-sensitive m
 `check` packs the library. To try that build in another application, install the file from there:
 
 ```sh
-npm install ../recstead/.artifacts/recstead-1.0.0-beta.1.tgz
+npm install ../recstead/.artifacts/recstead-1.0.0.tgz
 ```
 
 For changes to examples, recording lifetimes, uploads or storage, also run:
@@ -30,9 +30,9 @@ npm run check:consumers
 
 `test:browser` installs the candidate tarball in a temporary consumer and runs the application workflows in every engine that launches on your machine. An engine that cannot launch is reported as unavailable, not as passing. `npm run test:browser:container` runs the three Linux engines in Playwright's container image and needs Docker. `check:consumers` compiles a type-only project with the oldest and newest supported TypeScript and exercises a Next.js production build. That build includes the README's React example and the site's transcription recipe, as written.
 
-`npm run test:browser:published` checks the same examples against the pinned `1.0.0-beta.0` package. Browser reports and generated-audio traces stay under ignored `.artifacts/`. Do not collect traces from personal recordings.
+Browser reports and generated-audio traces stay under ignored `.artifacts/`. Do not collect traces from personal recordings.
 
-`npm run check:all` combines the repository, browser and consumer checks. `npm run release:prepare` also requires a passing native-recording result for Chromium, Firefox and WebKit, each for the exact tarball in `.artifacts/`.
+`npm run check:all` combines the repository, browser and consumer checks. `npm run release:prepare` also requires a passing native-recording result for Chromium, Firefox and WebKit, and for Google Chrome, each for the exact tarball in `.artifacts/`.
 
 `npm run lint` includes promise handling checks for the examples and browser tests. `npm run typecheck` checks library, tooling, examples and workflow tests. TypeScript 7 builds the declarations and runs the type checks; it is installed under the name `typescript-7`. The `typescript` package stays at 6 because typescript-eslint needs its JavaScript API, which TypeScript 7 does not have. Remove it when typescript-eslint works with TypeScript 7 alone.
 
@@ -78,7 +78,7 @@ It runs every check, publishes the checked tarball to npm as `next` with provena
 
 A run that fails can be started again. Each step does only what is missing, and stops if the version, the tag or the file that is already public differs from the checked one. The steps are in `scripts/lib/release.mjs`.
 
-After a release, set `PUBLISHED_BASELINE` in `scripts/lib/npm.mjs` to it, then bump `package.json` and start its changelog section as the first change of the next cycle.
+After a release, the first change of the next cycle bumps `package.json` and starts that version's changelog section.
 
 ## Reviewable reports and patches
 

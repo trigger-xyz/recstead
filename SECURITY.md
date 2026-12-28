@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Fixes are released for the latest version only. Before 1.0.0 that is the newest beta.
+Fixes are released for the latest version only.
 
 ## Report a vulnerability
 

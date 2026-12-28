@@ -29,6 +29,8 @@ Finalization starts by releasing the microphone, the native recorder and every l
 | Resource | Owner and release |
 | --- | --- |
 | Acquired stream and tracks | Controller. Released when the native recorder finishes, and after startup failure, cancellation or disposal |
+| Copy of the track for `getAnalysisStream()` | Session. Released with the microphone |
+| Clones the application makes of that copy | Application |
 | Recorder listeners and timers | Session. Removed when the session ends |
 | Chunk references | Session until assembly or cancellation |
 | Result retained by the controller | Cleared on a new recording, cancel, reset or disposal |
@@ -36,6 +38,8 @@ Finalization starts by releasing the microphone, the native recorder and every l
 | URL created by `useRecordingUrl` | Hook. Revoked on replacement or unmount |
 | URL created directly by application code | Application |
 | Upload request | Application |
+
+A session keeps its own list of the tracks it must stop. It never reads that list back from a stream, because an application can remove a track from a stream it was given. A copy exists only once the application asks to listen, and is never the recorded track itself: disabling or stopping that one would silence or end the recording.
 
 The library never performs an upload. Cancelling a recorder cannot cancel a request that the application already started.
 

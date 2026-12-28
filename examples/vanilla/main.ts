@@ -70,7 +70,7 @@ function renderCapture(): void {
       draft = { id: crypto.randomUUID(), result: snapshot.result };
       draftUrl = URL.createObjectURL(snapshot.result.blob);
       playback.src = draftUrl; draftDownload.href = draftUrl;
-      draftDownload.download = `voice-note${snapshot.result.completion === 'partial' ? '-partial' : ''}.${extension(snapshot.result.mimeType)}`;
+      draftDownload.download = `voice-note${snapshot.result.completion === 'partial' ? '-partial' : ''}.${snapshot.result.extension}`;
       title.value = '';
     } else { draftDownload.removeAttribute('href'); }
   }

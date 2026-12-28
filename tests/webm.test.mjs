@@ -66,6 +66,8 @@ async function outcome(env, native, options, type) {
   assert.equal(result.receivedBytes, native.length, 'receivedBytes counts what the recorder delivered');
   assert.equal(result.completion, 'complete');
   assert.equal(result.mimeType, type ?? TYPE);
+  assert.equal(result.blob.type, type ?? TYPE);
+  assert.equal(result.blob.name, `recording.${result.extension}`, 'a completed header keeps the name');
   if (bytes.equals(native)) return { bytes, duration: null };
   const at = bytes.indexOf(Buffer.from('448988', 'hex'));
   assert(at > 0, 'changed bytes must contain a Duration element');

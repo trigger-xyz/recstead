@@ -1,6 +1,6 @@
 # Testing and limits
 
-Every check behind a Recstead release is automated. This page lists what those checks cover for `1.0.0-beta.1`, how to run them, and what they do not cover.
+Every check behind a Recstead release is automated. This page lists what those checks cover for `1.0.0`, how to run them, and what they do not cover.
 
 ## Tested engines
 
@@ -9,10 +9,11 @@ The example applications run against the packed tarball, installed into a separa
 | Engine | Version | Host | Recorded format | Audio source |
 | --- | --- | --- | --- | --- |
 | Chromium | 159.0 | macOS, Linux | `audio/webm;codecs=opus` | Engine test device |
+| Google Chrome | 158.0 or newer | macOS, Linux | `audio/webm;codecs=opus` | Engine test device |
 | Firefox | 159.0 | Linux | `audio/ogg; codecs=opus` | Engine test device |
 | WebKit | 27.2 | macOS | `audio/mp4; codecs=mp4a.40.2` | Generated tone |
 
-These are the browser builds shipped with Playwright 1.65.1. Chromium and Firefox generate their own microphone input. The WebKit build has no capture device, so the tests supply a Web Audio tone when the application asks for the microphone; WebKit's recorder still encodes it.
+Google Chrome is the released browser, in the version that GitHub's machines carry when a release is checked. The others are the builds shipped with Playwright 1.65.1. Chrome, Chromium and Firefox generate their own microphone input. The WebKit build has no capture device, so the tests supply a Web Audio tone when the application asks for the microphone; WebKit's recorder still encodes it.
 
 The WebKit build for Linux has no `MediaRecorder`. On Linux the WebKit run checks two things: both applications report `UNSUPPORTED_ENVIRONMENT` and never request capture, and their layouts fit a narrow viewport.
 
@@ -26,16 +27,18 @@ Browser workflows, in every engine above:
 - Save, reload, replay, download and delete voice notes in IndexedDB, including a failed save and unavailable storage. Stored notes and downloads match the recording byte for byte.
 - Discard, close or navigate while the permission request is pending, then grant it. The late stream is released and nothing is recorded.
 - A denied request, followed by a successful retry.
+- Upload a recording in a form. Its file name and type match the recorded format, also on a page whose `File` was replaced, as `cordova-plugin-file` does.
 - A recorder error during capture. The partial output cannot be sent or saved as complete.
+- A level meter that listens to `getAnalysisStream()`. The application then stops the copy it was given, and the recording still holds everything said afterwards. Headless Firefox has no Web Audio, so there the test checks the copy and not the meter.
 - Twelve consecutive sessions in each application, ending with no live track, no active recorder and no retained object URL.
 
-Two checks run in fewer engines. Forcing IndexedDB closed needs the Chromium DevTools protocol, so that workflow runs in Chromium only. The generated-tone encoder page needs Web Audio, which headless Firefox cannot start on a host without an audio output device; Firefox's other workflows cover its encoder.
+Two checks run in fewer engines. Forcing IndexedDB closed needs the Chromium DevTools protocol, so that workflow runs in Chromium and Chrome only. The generated-tone encoder page needs Web Audio, which headless Firefox cannot start on a host without an audio output device; Firefox's other workflows cover its encoder.
 
 Core and hooks, in Node.js with controllable browser substitutes:
 
 - WebM duration tests on a recording made by Chromium, cut at every byte, on a header written by Firefox, and on constructed files: other layouts, timestamp scales, packet lengths and a ten-minute recording.
 - Deterministic tests for delayed acquisition, cancellation, native event order, limits, timeouts and MIME evidence.
-- A lifecycle model test. It runs 400 seeded random sequences of commands, permission outcomes, native events and timer advances. After every step it checks that only the active session holds a live track, listeners or timers, that every command settles with the right outcome, that an earlier session or a late permission answer cannot change the current state, that the output holds exactly the audio delivered, and that active time matches the clock. Hosted CI runs 25,000 more sequences with new seeds on every run.
+- A lifecycle model test. It runs 400 seeded random sequences of commands, permission outcomes, native events and timer advances. After every step it checks that only the active session holds a live track, listeners or timers, that every command settles with the right outcome, that an earlier session or a late permission answer cannot change the current state, that the output holds exactly the audio delivered, and that active time matches the clock. Hosted CI runs 20,000 more sequences with new seeds on every run.
 - React tests for StrictMode, Suspense, layout effects and URL ownership, on React 18.3.1, 19.0.0 and 19.3.1.
 - A snapshot of the public exports, declarations and package entry points, so an API change cannot happen by accident.
 
@@ -46,7 +49,7 @@ Package consumers, from the same tarball:
 - A type-only project compiled by TypeScript 5.0.4 and 7.0.2, with `Bundler` and `NodeNext` module resolution.
 - A Next.js 16.4.6 application with React 19.3.1: production build, server render, hydration without errors, a recording through the hooks, and release of the microphone when the route changes. It also builds the React example from the README and the [transcription recipe](https://trigger-xyz.github.io/recstead/recipes/transcribe) as written, and records with both. A local stand-in answers for the transcription API.
 
-Hosted CI runs on every push to `main`, on pull requests and once a week. It packs the tarball once. The browser workflows on Linux in all three engines and on macOS in Chromium and WebKit, the package consumers, and a load on Node.js 22.12.0, the oldest supported version, all install that file. The Node.js checks run on Linux with Node.js 22, 24 and 26, and on macOS and Windows with Node.js 24. A last job accepts the run only when every engine has passed with the same tarball and skipped nothing beyond the checks named above.
+Hosted CI runs on every push to `main`, on pull requests and once a week. It packs the tarball once. The browser workflows on Linux in all three engines and Chrome, and on macOS in Chromium, Chrome and WebKit, the package consumers, and a load on Node.js 22.12.0, the oldest supported version, all install that file. The Node.js checks run on Linux with Node.js 22, 24 and 26, and on macOS and Windows with Node.js 24. A last job accepts the run only when every engine has passed with the same tarball and skipped nothing beyond the checks named above.
 
 A release runs those same jobs and publishes the tarball they checked. It then compares the file that npm serves with that tarball, verifies its provenance and repeats the browser workflows on the version installed from npm, before `latest` moves to it.
 
@@ -56,7 +59,7 @@ No check uses a physical microphone, answers a real permission prompt or observe
 
 - Hardware behavior: device disconnection, device switching, sample-rate changes and operating-system audio interruptions.
 - Browser permission UI, including a prompt left unanswered. The tests delay and reject the request in script instead.
-- Branded Chrome, Edge, Firefox on macOS or Windows, and Safari. The engines above are their automation builds.
+- Safari itself, Edge, and Firefox as Mozilla ships it. Firefox and WebKit above are automation builds.
 - Mobile browsers: backgrounding, screen lock, calls and other interruptions.
 - Whether a third-party service accepts a recorded container or codec.
 
@@ -79,15 +82,13 @@ npm run test:browser
 npm run check:consumers
 ```
 
-`test:browser` runs the workflows in every engine that can launch on your machine and reports the others as unavailable. Pass `-- --project=chromium` to choose engines. Set `RECSTEAD_REQUIRE_ENGINES=chromium,firefox,webkit` to fail when a listed engine cannot launch. `check:consumers` runs the TypeScript and Next.js fixtures. `npm run check:all` runs all three commands.
+`test:browser` runs the workflows in every engine that can launch on your machine, and in Google Chrome if it is installed, and reports the others as unavailable. A machine with enough processors runs several tests at once, each worker with its own server. Pass `-- --project=chromium` to choose engines. Set `RECSTEAD_REQUIRE_ENGINES=chromium,firefox,webkit` to fail when a listed engine cannot launch. `check:consumers` runs the TypeScript and Next.js fixtures. `npm run check:all` runs all three commands.
 
 ```sh
 npm run test:browser:container
 ```
 
 This runs the three Linux engines in Playwright's container image against the tarball already packed on your machine. It needs Docker. Use it when an engine does not launch natively.
-
-`npm run test:browser:published` runs the same workflows against the published `1.0.0-beta.0` package, pinned by version. The two player checks are skipped for that version: it has the infinite WebM duration that the version after it fixes.
 
 Reports, traces and screenshots are written to `.artifacts/`, which Git ignores. Each run records the engine versions, the outcome counts and the SHA-256 of the tarball it tested.
 

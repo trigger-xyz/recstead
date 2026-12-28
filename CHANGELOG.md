@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.0.0
+
+The first stable version. From here on, a breaking change needs a new major version; the reference says [what counts as one](docs/api.md#versioning-and-support). An application written for `1.0.0-beta.1` runs unchanged. TypeScript asks for more in two rare cases: your own implementation of the `Recorder` interface needs `getAnalysisStream()`, and a `RecordingResult` built by hand, as in a test, needs a `File` and an `extension`.
+
+Core and React:
+
+- New `getAnalysisStream()` on the recorder and on both hooks: the live microphone for a level meter, a waveform or speech detection. It returns a copy of the recorded track, which Recstead stops with the microphone. Nothing an application does to that copy can change the recording.
+- `result.blob` is now a `File` named after its format: `recording.webm`, `recording.ogg` or `recording.m4a`. A form upload sends that name, which many servers and speech-to-text services read the format from. `result.extension` has the extension for a name of your own.
+- New `useRecordingTime()` hook: a clock for the recording that leaves out pauses, and renders only when the time it shows changes.
+- Disposal is announced like every other change: one last call of the `subscribe` listeners and one last `state` event, with the status `disposed`. Before, a component that showed a recorder it did not own went on showing it as recording.
+
+Checks:
+
+- The browser workflows also run in Google Chrome itself, and a release requires them to pass there.
+- A level meter runs in every engine, and the application stops its copy of the microphone in the middle of a recording.
+- The lifecycle model asks for the live stream at random moments, stops it and removes its track. After every step it checks that no copy outlives its session.
+- The browser suite runs in parallel on a machine with enough processors, with a server for each worker. Here it takes 45 seconds instead of two and a half minutes.
+
+Documentation:
+
+- The integration guide has a complete level meter, with the two calls that WebKit needs.
+
+Removed from the repository, not from the package: the `test:browser:published` script and its pinned version. A release already runs these workflows on the version it published.
+
 ## 1.0.0-beta.1
 
 Core:

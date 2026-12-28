@@ -59,6 +59,8 @@ if (result) {
 }
 ```
 
+For a server that expects a form, `form.append('file', result.blob)` sends the right file name too, such as `recording.webm`.
+
 `stop()` returns `null` when nothing was recorded, for example when the user stops while the permission prompt is open.
 
 ## Record without React
@@ -92,8 +94,9 @@ export const close = () => recorder.dispose();
 - **The microphone is released** after stop, discard, failure and unmount. That includes a permission the user grants after giving up.
 - **You get the whole file.** `stop()` waits for the last audio data. A recording that was cut short is marked `partial`, never passed off as complete.
 - **Players show the right length.** Chromium leaves the duration out of the WebM it records, which players show as `--:--`. Recstead fills it in.
-- **The format is the real one.** You get the MIME type the browser recorded, not a hopeful `.mp3`.
+- **The format is the real one.** You get the MIME type and the file name of what the browser recorded, not a hopeful `.mp3`.
 - **Every failure has a code**, such as `PERMISSION_DENIED`, `DEVICE_NOT_FOUND` or `INSECURE_CONTEXT`, so you can tell the user what to do.
+- **You can listen in.** `getAnalysisStream()` gives you the live sound for a level meter or a waveform, and nothing you do to it can harm the recording.
 - **Recordings have limits.** The defaults are 16 MiB and five minutes. You can change both.
 - **Server rendering and StrictMode work.** Nothing touches a browser API until you call `start()`.
 
@@ -101,15 +104,15 @@ The core has no dependencies and no React. The hooks need React 18.3.1 or newer.
 
 ## What it leaves to you
 
-Recstead records the microphone and nothing else. It does not capture a screen or a camera, convert to MP3 or WAV, draw waveforms, or upload. It returns a standard `Blob`, so any of those can come after it.
+Recstead records the microphone and nothing else. It does not capture a screen or a camera, convert to MP3 or WAV, or upload. It returns a standard `Blob`, so any of those can come after it.
 
 ## How it is tested
 
-Every release records in Chromium, Firefox and WebKit, each with its own encoder, then plays, decodes and uploads the result. A model test runs random sequences of commands and browser events, and checks after every step that no microphone is left on. The checks use generated audio and the engines' automation builds. Physical microphones, Safari itself and mobile devices are [not verified](docs/testing.md#not-verified).
+Every release records in Google Chrome, Chromium, Firefox and WebKit, each with its own encoder, then plays, decodes and uploads the result. A model test runs random sequences of commands and browser events, and checks after every step that no microphone is left on. The checks use generated audio and the engines' automation builds. Physical microphones, Safari itself and mobile devices are [not verified](docs/testing.md#not-verified).
 
 ## Status
 
-`1.0.0-beta.1` is a candidate for the 1.0 API, and a test guards that contract against accidental change. From 1.0.0 the package follows semantic versioning; the reference says [what counts as a breaking change](docs/api.md#versioning-and-support).
+`1.0.0` is stable and follows semantic versioning. A test guards the API against accidental change, and the reference says [what counts as a breaking change](docs/api.md#versioning-and-support).
 
 ## Read more
 

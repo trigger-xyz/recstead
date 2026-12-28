@@ -52,7 +52,7 @@ jobs:
           - { os: ubuntu-latest, node: 22, react: 18.3.1 }
           - { os: ubuntu-latest, node: 24, react: 19.0.0 }
           - { os: ubuntu-latest, node: 26, react: 19.3.1 }
-          - { os: macos-latest, node: 24, react: 19.3.1 }
+          # The macOS browser job also checks the package there.
           - { os: windows-latest, node: 24, react: 19.3.1 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,10 +116,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Google Chrome comes with the machine. Playwright would delete that copy before it downloads another.
           # Linux WebKit has no MediaRecorder; it runs the unsupported-environment workflow there.
-          - { os: ubuntu-latest, engines: 'chromium,firefox,webkit', install: 'chromium firefox webkit', projects: '', consumers: true }
+          - { os: ubuntu-latest, engines: 'chromium,chrome,firefox,webkit', install: 'chromium firefox webkit', projects: '' }
           # WebKit records natively on macOS only. Firefox is tested on Linux, not on macOS.
-          - { os: macos-latest, engines: 'chromium,webkit', install: 'chromium webkit', projects: '--project=chromium --project=webkit', consumers: false }
+          - { os: macos-latest, engines: 'chromium,chrome,webkit', install: 'chromium webkit', projects: '--project=chromium --project=chrome --project=webkit' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,10 +130,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Here, not in a job of its own: GitHub can run out of macOS machines, and a run needs every job.
+      - name: Check the package on macOS
+        if: matrix.os == 'macos-latest'
+        run: npm run check
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: candidate
           path: .artifacts
+      - name: Check the candidate tarball on macOS
+        if: matrix.os == 'macos-latest'
+        run: npm run check:package -- --tarball="$(ls .artifacts/recstead-*.tgz)"
       - name: Install browser engines
         run: npx playwright install --with-deps ${{ matrix.install }}
       - name: Exercise installed-package workflows in each engine
@@ -140,7 +148,7 @@ jobs:
         env:
           RECSTEAD_REQUIRE_ENGINES: ${{ matrix.engines }}
       - name: Check TypeScript and Next.js consumers
-        if: matrix.consumers
+        if: matrix.os == 'ubuntu-latest'
         run: npm run check:consumers
       - name: Keep the evidence records
         if: always()

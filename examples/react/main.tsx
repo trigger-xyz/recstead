@@ -4,6 +4,7 @@ import type { RecordingResult } from 'recstead';
 import { useRecorder, useRecordingUrl } from 'recstead/react';
 import { canStart, canStop, errorMessage, formatBytes, statusLabel } from '../shared/recording.js';
 import { MAX_RECORDING_BYTES } from '../shared/limits.mjs';
+import { LevelMeter } from './level.js';
 import { Outbox, type OutboxEntry, type SendScenario } from './outbox.js';
 
 const outbox = new Outbox();
@@ -59,6 +60,7 @@ function Composer({ conversation, onClose }: { conversation: string; onClose: ()
   return <section className="composer" aria-label="Voice message composer">
     <div className="item-heading"><h2>Say it in your own voice</h2><button className="quiet" onClick={onClose}>Close composer</button></div>
     <p className={`recording-status ${recorder.status === 'recording' ? 'live' : ''}`} role="status">{statusLabel(recorder.status)}</p>
+    {(recorder.status === 'recording' || recorder.status === 'paused') && <LevelMeter recorder={recorder} />}
     {recorder.permissionPending && <p className="notice">You can discard now. If permission is granted afterward, the microphone will be released. Resolve the browser prompt before trying again.</p>}
     <div className="actions">
       <button className="primary" ref={recordButton} disabled={recorder.permissionPending || !canStart(recorder.status)} onClick={() => run(() => recorder.start())}>{recorder.result ? 'Record again' : 'Record'}</button>

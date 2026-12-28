@@ -8,6 +8,8 @@ declare global {
       streams: MediaStream[];
       /** Every track handed to the application, kept apart from its stream. */
       tracks: MediaStreamTrack[];
+      /** Every copy made of a track, by the library or by the application. */
+      copies: MediaStreamTrack[];
       recorders: MediaRecorder[];
       /** What each recorder delivered, in order, before the library touched it. */
       chunks: Blob[][];
@@ -75,9 +77,12 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
     const NativeRecorder = window.MediaRecorder;
     const recorders: MediaRecorder[] = [];
     const chunks: Blob[][] = [];
+    const copies: MediaStreamTrack[] = [];
+    const nativeClone = MediaStreamTrack.prototype.clone;
+    MediaStreamTrack.prototype.clone = function () { const copy = nativeClone.call(this); copies.push(copy); return copy; };
     let grantPending: (() => Promise<void>) | undefined;
     const state: Window['captureTest'] = {
-      mode: 'normal', requests: 0, streams: [], tracks: [], recorders, chunks, urls: new Set(),
+      mode: 'normal', requests: 0, streams: [], tracks: [], copies, recorders, chunks, urls: new Set(),
       audioSeconds: () => tone?.currentTime ?? null,
       async grant() { if (!grantPending) throw new Error('No pending acquisition'); await grantPending(); },
       fail() { recorders.at(-1)?.dispatchEvent(new Event('error')); },
@@ -148,7 +153,7 @@ export async function record(page: Page, pause = false): Promise<void> {
 }
 
 export async function assertReleased(page: Page): Promise<void> {
-  await expect.poll(() => page.evaluate(() => window.captureTest.tracks.every(track => track.readyState === 'ended'))).toBe(true);
+  await expect.poll(() => page.evaluate(() => [...window.captureTest.tracks, ...window.captureTest.copies].every(track => track.readyState === 'ended'))).toBe(true);
 }
 
 /** A grant that arrives after the session ended: one stream was delivered, its track was stopped, and nothing recorded it. */
@@ -223,7 +228,7 @@ export async function nativeDigest(page: Page): Promise<AudioDigest> {
 export async function resourceCounts(page: Page): Promise<{ requests: number; streams: number; liveTracks: number; recorders: number; activeRecorders: number; urls: number }> {
   return page.evaluate(() => ({
     requests: window.captureTest.requests, streams: window.captureTest.streams.length,
-    liveTracks: window.captureTest.tracks.filter(track => track.readyState !== 'ended').length,
+    liveTracks: [...window.captureTest.tracks, ...window.captureTest.copies].filter(track => track.readyState !== 'ended').length,
     recorders: window.captureTest.recorders.length,
     activeRecorders: window.captureTest.recorders.filter(recorder => recorder.state !== 'inactive').length,
     urls: window.captureTest.urls.size,

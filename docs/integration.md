@@ -44,6 +44,59 @@ While the permission request is unanswered, `permissionPending` is true. The use
 
 The browser's request stays open after a discard. `permissionPending` stays true until the browser settles it, and a new `start()` in that interval rejects `ACQUISITION_PENDING`. Disable the record control while `permissionPending` is true.
 
+## Show that the microphone hears something
+
+`getAnalysisStream()` gives you the live sound while a recording runs. It returns `null` when there is nothing to hear, and Recstead stops the stream when the recording ends.
+
+```tsx
+import { useEffect, useRef } from 'react';
+import type { RecorderView } from 'recstead/react';
+
+/** How loud the microphone is while it records. */
+export function LevelMeter({ recorder }: { recorder: RecorderView }) {
+  const meter = useRef<HTMLMeterElement>(null);
+  const { getAnalysisStream } = recorder;
+  const recording = recorder.status === 'recording';
+
+  useEffect(() => {
+    const element = meter.current;
+    const stream = recording ? getAnalysisStream() : null;
+    if (!element || !stream) return;
+    let context: AudioContext | undefined;
+    let frame = 0;
+    try {
+      context = new AudioContext();
+      const analyser = context.createAnalyser();
+      context.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      const draw = () => {
+        analyser.getFloatTimeDomainData(samples);
+        const loudness = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
+        element.value = Math.min(1, loudness * 4); // Speech rarely fills more than a quarter of the range.
+        frame = requestAnimationFrame(draw);
+      };
+      draw();
+      context.resume().catch(() => {});
+    } catch { /* A recording is worth more than its meter. */ }
+    return () => {
+      cancelAnimationFrame(frame);
+      element.value = 0;
+      void context?.close();
+    };
+  }, [recording, getAnalysisStream]);
+
+  return <meter ref={meter} aria-label="Microphone level" />;
+}
+```
+
+Three details here were found by running it in each engine:
+
+- **Call `resume()`.** The meter starts in an effect, not in a click, and WebKit starts such an audio context suspended. Without the call the meter never moves in Safari.
+- **Catch its rejection.** Closing the context before it has started rejects the pending `resume()`.
+- **Never let the meter throw.** An error inside an effect unmounts the component, and with it the recording.
+
+Do not connect the analyser to `context.destination`: that plays the microphone through the speakers.
+
 ## Take the result once
 
 `stop()` resolves after the browser has delivered the final audio data. Its result is complete, or `stop()` rejects.
@@ -86,7 +139,21 @@ Each engine chooses its own container and codec. In the tested engines:
 | Firefox | `audio/ogg; codecs=opus` |
 | WebKit | `audio/mp4; codecs=mp4a.40.2` |
 
-Send `result.mimeType` as the `Content-Type`, and store it next to the bytes. Derive file extensions from it. Do not assume WebM, and do not relabel a Blob: changing the label does not convert the audio.
+Send `result.mimeType` as the `Content-Type`, and store it next to the bytes. Do not assume WebM, and do not relabel a Blob: changing the label does not convert the audio.
+
+`result.blob` is a `File` with a name that fits its format, `recording.webm`, `recording.ogg` or `recording.m4a`. Many servers and speech-to-text services read the format from that name. A form sends it for you:
+
+```ts
+const form = new FormData();
+form.append('file', result.blob);
+await fetch('/api/recordings', { method: 'POST', body: form });
+```
+
+For a name of your own, use `result.extension`:
+
+```ts
+form.append('file', result.blob, `interview.${result.extension}`);
+```
 
 If your server accepts one format only, request it and handle the refusal:
 

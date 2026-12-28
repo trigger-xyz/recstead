@@ -11,18 +11,20 @@ Record something, then play it, download it, and see the format your browser cho
 
 ## The code
 
-This demo uses two hooks. `useRecorder` owns the recording and releases the microphone when the component unmounts. `useRecordingUrl` makes the finished file playable.
+This demo uses three hooks. `useRecorder` owns the recording and releases the microphone when the component unmounts. `useRecordingTime` is the clock, and `useRecordingUrl` makes the finished file playable.
 
 ```tsx
-import { useRecorder, useRecordingUrl } from 'recstead/react';
+import { useRecorder, useRecordingTime, useRecordingUrl } from 'recstead/react';
 
 export function Recorder() {
   const recorder = useRecorder({ maxActiveMs: 120_000 });
+  const seconds = useRecordingTime(recorder, 1000) / 1000;
   const url = useRecordingUrl(recorder.result);
   const run = (command: Promise<unknown>) => void command.catch(() => {});
 
   return <>
     <p role="status">{recorder.status}</p>
+    <p>{seconds} s</p>
     <button onClick={() => run(recorder.start())}>Record</button>
     <button onClick={() => run(recorder.pause())}>Pause</button>
     <button onClick={() => run(recorder.resume())}>Resume</button>
@@ -34,4 +36,4 @@ export function Recorder() {
 }
 ```
 
-The [full source](https://github.com/trigger-xyz/recstead/blob/main/site/demo/recorder.tsx) adds the running clock, the microphone indicator and buttons that appear only when they apply. Two larger applications, a voice-message composer and a voice-notes workspace, are in the [examples](https://github.com/trigger-xyz/recstead/tree/main/examples).
+The [full source](https://github.com/trigger-xyz/recstead/blob/main/site/demo/recorder.tsx) adds the microphone indicator, the details of the file and buttons that appear only when they apply. Two larger applications, a voice-message composer and a voice-notes workspace, are in the [examples](https://github.com/trigger-xyz/recstead/tree/main/examples).

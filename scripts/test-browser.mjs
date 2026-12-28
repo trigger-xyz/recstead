@@ -7,17 +7,22 @@ import { join, resolve } from 'node:path';
 import { chromium, firefox, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 import { messageApiPlugin } from '../examples/server/messages.mjs';
-import { PUBLISHED_BASELINE, runNpm } from './lib/npm.mjs';
+import { runNpm } from './lib/npm.mjs';
+import { browserWorkers } from './lib/workers.mjs';
 
-// Usage: test-browser.mjs [--published[=version]] [--tarball=path] [playwright arguments]
+// Usage: test-browser.mjs [--published=version] [--tarball=path] [playwright arguments]
 // RECSTEAD_REQUIRE_ENGINES=chromium,firefox,webkit fails the run when a listed engine cannot launch.
-const ENGINES = /** @type {const} */ ({ chromium, firefox, webkit });
+/** The projects of playwright.config.ts. Google Chrome is the installed browser; the others come with Playwright. */
+const ENGINES = {
+  chromium: () => chromium.launch(), chrome: () => chromium.launch({ channel: 'chrome' }),
+  firefox: () => firefox.launch(), webkit: () => webkit.launch(),
+};
 const args = process.argv.slice(2);
-const publishedArg = args.find(argument => argument === '--published' || argument.startsWith('--published='));
+const publishedArg = args.find(argument => argument.startsWith('--published='));
 const tarballArg = args.find(argument => argument.startsWith('--tarball='));
 const playwrightArgs = args.filter(argument => argument !== publishedArg && argument !== tarballArg);
 const published = publishedArg !== undefined;
-const publishedVersion = publishedArg?.split('=')[1] || PUBLISHED_BASELINE;
+const publishedVersion = publishedArg?.split('=')[1];
 const target = published ? 'published' : 'candidate';
 const root = process.cwd();
 await mkdir('.artifacts', { recursive: true });
@@ -42,7 +47,7 @@ const runnable = [];
 for (const name of /** @type {(keyof typeof ENGINES)[]} */ (Object.keys(ENGINES))) {
   if (requested.length && !requested.includes(name)) continue;
   try {
-    const browser = await ENGINES[name].launch();
+    const browser = await ENGINES[name]();
     await browser.close();
     runnable.push(name);
   } catch (error) {
@@ -56,8 +61,9 @@ assert.equal(missing.length, 0, `Required engines did not launch: ${missing.join
 assert(runnable.length > 0, 'No browser engine could launch on this host.');
 
 const fixture = await realpath(await mkdtemp(join(tmpdir(), 'recstead-workflows-')));
-/** @type {import('vite').ViteDevServer | undefined} */
-let server;
+// Tests share nothing but their server's messages, so each parallel worker gets its own server.
+/** @type {import('vite').ViteDevServer[]} */
+const servers = [];
 /** @type {Record<string, unknown> | undefined} */
 let record;
 try {
@@ -75,20 +81,25 @@ try {
   /** @type {{ name: string; version: string }} */
   const installed = JSON.parse(await readFile(join(fixture, 'node_modules/recstead/package.json'), 'utf8'));
   assert.equal(installed.version, published ? publishedVersion : manifest.version);
-  // No aliases: every app import resolves to the independently installed package.
-  server = await createServer({ configFile: false, root: join(fixture, 'examples'),
-    plugins: [messageApiPlugin()], logLevel: 'warn',
-    server: { host: '127.0.0.1', port: 0, fs: { strict: true, allow: [join(fixture, 'examples'), join(fixture, 'node_modules'), join(root, 'node_modules')] } } });
-  await server.listen();
-  const address = server.httpServer?.address();
-  assert(address && typeof address === 'object');
-  const baseURL = `http://127.0.0.1:${address.port}`;
+  /** @type {string[]} */
+  const urls = [];
+  for (let index = 0; index < browserWorkers; index++) {
+    // No aliases: every app import resolves to the independently installed package.
+    const server = await createServer({ configFile: false, root: join(fixture, 'examples'), cacheDir: join(fixture, `.vite-${index}`),
+      plugins: [messageApiPlugin()], logLevel: 'warn',
+      server: { host: '127.0.0.1', port: 0, fs: { strict: true, allow: [join(fixture, 'examples'), join(fixture, 'node_modules'), join(root, 'node_modules')] } } });
+    servers.push(server);
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert(address && typeof address === 'object');
+    urls.push(`http://127.0.0.1:${address.port}`);
+  }
   const startedAt = new Date().toISOString();
   const projects = runnable.map(name => `--project=${name}`);
   const child = spawn(process.execPath, [resolve('node_modules/@playwright/test/cli.js'), 'test',
     ...playwrightArgs.filter(argument => !argument.startsWith('--project=')), ...projects], {
-    stdio: 'inherit', env: { ...process.env, RECSTEAD_TEST_URL: baseURL,
-      RECSTEAD_TEST_PUBLISHED: published ? '1' : '', RECSTEAD_TEST_VERSION: installed.version },
+    stdio: 'inherit', env: { ...process.env, RECSTEAD_TEST_URL: urls.join(' '),
+      RECSTEAD_TEST_PUBLISHED: published ? '1' : '' },
   });
   const code = await new Promise(/** @param {(code: number) => void} resolve */ (resolve, reject) => {
     child.once('error', reject); child.once('exit', (code, signal) => resolve(signal ? 1 : code ?? 1));
@@ -102,7 +113,7 @@ try {
   };
   process.exitCode = Number(code);
 } finally {
-  await server?.close();
+  await Promise.all(servers.map(server => server.close()));
   await rm(fixture, { recursive: true, force: true });
 }
 // Written last, so a run that fails anywhere, including in its cleanup, leaves no record.
@@ -110,7 +121,7 @@ assert(record);
 await writeFile(`.artifacts/workflow-${target}.json`, JSON.stringify(record, null, 2) + '\n');
 
 /**
- * Count outcomes per engine from Playwright's JSON report.
+ * The workflows that passed, failed and were skipped in each engine, from Playwright's JSON report.
  * @param {string} reportPath
  * @param {string[]} names
  */
@@ -118,8 +129,8 @@ async function summarize(reportPath, names) {
   /** @typedef {{ name: string; body?: string }} Attachment */
   /** @typedef {{ projectName: string; status: string; results: { attachments?: Attachment[] }[] }} ReportedTest */
   /** @typedef {{ specs?: { title: string; tests: ReportedTest[] }[]; suites?: Suite[] }} Suite */
-  /** @type {Record<string, { version: string | null; nativeRecorder: boolean | null; source: string | null; mimeType: string | null; resources: unknown; playback: unknown; passed: number; failed: number; skipped: string[] }>} */
-  const engines = Object.fromEntries(names.map(name => [name, { version: null, nativeRecorder: null, source: null, mimeType: null, resources: null, playback: null, passed: 0, failed: 0, skipped: [] }]));
+  /** @type {Record<string, { version: string | null; nativeRecorder: boolean | null; source: string | null; mimeType: string | null; resources: unknown; playback: unknown; passed: string[]; failed: string[]; skipped: string[] }>} */
+  const engines = Object.fromEntries(names.map(name => [name, { version: null, nativeRecorder: null, source: null, mimeType: null, resources: null, playback: null, passed: [], failed: [], skipped: [] }]));
   /** @type {{ suites?: Suite[] }} */
   const report = JSON.parse(await readFile(reportPath, 'utf8'));
   /** @param {Suite} suite */
@@ -128,9 +139,8 @@ async function summarize(reportPath, names) {
       for (const result of reported.tests) {
         const engine = engines[result.projectName];
         if (!engine) continue;
-        if (result.status === 'expected') engine.passed++;
-        else if (result.status === 'skipped') engine.skipped.push(reported.title);
-        else engine.failed++;
+        const outcome = result.status === 'expected' ? engine.passed : result.status === 'skipped' ? engine.skipped : engine.failed;
+        outcome.push(reported.title);
         for (const attachment of result.results.flatMap(entry => entry.attachments ?? [])) {
           if (attachment.name === 'resources' && attachment.body) engine.resources = JSON.parse(Buffer.from(attachment.body, 'base64').toString('utf8'));
           if (attachment.name === 'playback' && attachment.body) engine.playback = JSON.parse(Buffer.from(attachment.body, 'base64').toString('utf8'));
