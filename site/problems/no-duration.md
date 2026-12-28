@@ -104,6 +104,7 @@ This fix also helps everyone who receives the file. `fixWebmDuration` takes the 
 - It takes what Chromium, Firefox and WebKit record as WebM, sound and video. That includes H.264 from Chrome, which is stored as Matroska. No frame is changed or encoded again.
 - A video without sound counts up to the start of its last frame, because the browser does not write how long that one lasts.
 - It returns the same object when nothing is missing, or when it does not know the layout, so you can call it on every recording.
+- It reads the recording in pieces, so a video of several gigabytes needs little memory.
 - It has no dependencies, and adds less than 3 KB to your page once minified and compressed.
 
 The index is what makes seeking fast. We served a recording of 70 seconds at 100 KB per second and jumped to its 60th second:
@@ -136,18 +137,18 @@ ffmpeg -i recording.webm -c copy fixed.webm
 
 ### Coming from another package
 
-If you use `fix-webm-duration`, the function has the same name. Remove the duration from the call: this one reads it from the recording.
+If you use `fix-webm-duration`, the function has the same name. Remove the duration from the call: this one reads it from the recording. It is worth the change, because [that package breaks playback in WebKit](../compare/fix-webm-duration.md) and does nothing above 2 GB.
 
-We ran both packages below on [nine recordings](https://github.com/trigger-xyz/recstead/tree/main/tests/fixtures/recordings) and played the results in Google Chrome 158, on December 22, 2026. There are three from each engine: sound, video with sound, and a canvas.
+We ran both packages below on [nine recordings](https://github.com/trigger-xyz/recstead/tree/main/tests/fixtures/recordings) and played the results in Google Chrome 158 and WebKit 27.2, on December 23, 2026. There are three from each engine: sound, video with sound, and a canvas.
 
-| Package | Shows the right length | Seeks, and plays a second time |
-| --- | --- | --- |
-| None | 0 of 9 | 7 of 9 |
-| `fix-webm-duration` 1.0.6 | 9 of 9, as long as you measured it well | 7 of 9 |
-| `webm-duration-fix` 1.0.4 | 8 of 9 | 8 of 9 |
-| `recstead/webm` 1.0.0 | 9 of 9 | 9 of 9 |
+| Package | Right length in Chrome | Seeks and plays twice in Chrome | The same in WebKit |
+| --- | --- | --- | --- |
+| None | 0 of 9 | 7 of 9 | 9 of 9 |
+| `fix-webm-duration` 1.0.6 | 9 of 9, as long as you measured it well | 7 of 9 | 2 of 9 |
+| `webm-duration-fix` 1.0.4 | 8 of 9 | 8 of 9 | 9 of 9 |
+| `recstead/webm` 1.0.0 | 9 of 9 | 9 of 9 | 9 of 9 |
 
-The recordings that failed are Firefox's two with sound, and a canvas from Chromium for which `webm-duration-fix` wrote a length of zero.
+In Chrome, recordings with sound from Firefox [need the index](firefox-webm.md) to play. `webm-duration-fix` left one of the two unplayable, and wrote a length of zero for a canvas from Chromium.
 
 ## With Recstead
 

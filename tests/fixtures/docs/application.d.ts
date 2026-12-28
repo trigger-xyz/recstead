@@ -72,5 +72,6 @@ declare module 'node:fs' {
   export function openAsBlob(path: string): Promise<Blob>;
 }
 declare module 'node:fs/promises' {
-  export function writeFile(path: string, data: ReadableStream<Uint8Array>): Promise<void>;
+  export function writeFile(path: string, data: ReadableStream<Uint8Array>, options?: { flag?: string; mode?: number }): Promise<void>;
+  export function stat(path: string): Promise<{ mode: number }>;
 }

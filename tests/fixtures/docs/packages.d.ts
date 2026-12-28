@@ -25,6 +25,9 @@ declare module '@huggingface/transformers' {
     progress_callback: (event: { status: 'progress_total'; progress: number } | { status: 'initiate' | 'download' | 'progress' | 'done'; file: string } | { status: 'ready' }) => void;
   }): Promise<AutomaticSpeechRecognitionPipeline>;
 }
+declare module '@fix-webm-duration/fix' {
+  export function fixWebmDuration(blob: Blob, duration: number, options?: { logger?: ((message: string) => void) | false }): Promise<Blob>;
+}
 declare module 'ai' {
   export function transcribe(options: { model: string | { readonly modelId: string }; audio: Uint8Array | ArrayBuffer; abortSignal?: AbortSignal }): Promise<{ text: string }>;
 }

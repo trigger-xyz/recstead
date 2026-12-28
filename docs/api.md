@@ -280,9 +280,11 @@ export async function finish(chunks: Blob[]) {
 
 - It finds the length in the recording, so you do not have to measure it.
 - It takes sound and video, as Chromium, Firefox and WebKit record them. That includes H.264 from Chrome, whose recordings are Matroska, WebM's parent format. No frame is changed or re-encoded.
+- It reads the recording in pieces of 256 KB, so the size does not matter. Above 2 GB, browsers cannot read a recording as a whole. The index covers the first two days.
+- It also repairs recordings that the packages `fix-webm-duration` and `@fix-webm-duration/fix` [have made unplayable in WebKit](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration).
 - A `File` comes back as a `File` with the same name, a `Blob` as a `Blob`.
 - You get the same object back if nothing is missing, and for any file that is not built the way these browsers build one: another format, for example, or the output of most other software.
-- A recording that breaks off, such as `error.partial.blob`, keeps all its bytes and gets the length of its complete part.
+- A recording that breaks off, such as `error.partial.blob`, keeps its sound and picture and gets the length of its complete part.
 - It rejects only if the recording cannot be read.
 - It also works in Node.js, for files you have already stored. There, `openAsBlob()` from `node:fs` opens a file without loading all of it.
 

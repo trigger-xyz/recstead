@@ -1,0 +1,132 @@
+---
+title: fix-webm-duration breaks playback in WebKit, Safari's engine
+description: A recording repaired with fix-webm-duration does not play in WebKit, and above 2 GB nothing is repaired. The cause, a fix of ten lines, and a function that also repairs the broken files.
+---
+
+# fix-webm-duration breaks playback in WebKit
+
+You record with `MediaRecorder`, add the missing length with `fix-webm-duration`, and the result plays in Chrome. In WebKit, the engine of Safari, the player stays at zero, and `decodeAudioData` rejects with an `EncodingError`. The same recording plays there if you leave it as the browser made it.
+
+This happens to recordings that are longer than a few seconds and were made in chunks, with `recorder.start(1000)` for example, or in Firefox. Without chunks Chrome writes a complete file, and the package leaves it alone.
+
+There are two more limits:
+
+- **Above 2 GB it repairs nothing.** You get the recording back as it was, without an error.
+- **Below that it needs a lot of memory.** In Chrome it takes five times the size of the recording: 5 GB for 1 GB.
+
+`@fix-webm-duration/fix`, by the same author, does all of this too. We measured the latest versions of both, 1.0.6 and 1.0.1, on December 23, 2026: in Chrome 158, Firefox 159, and Playwright's builds of WebKit 18.2, 18.5, 26.0 and 27.2. We have not tested Safari itself.
+
+## Why it happens
+
+A WebM recording is a row of *clusters*, each with up to a few seconds. When the browser begins one, it does not know yet how long it will get, so it marks the size as unknown. The package replaces that mark in the first cluster with a number, and the number reaches to the end of the file. All the other clusters now lie inside the first one, where the format has no place for them. Chrome and Firefox play the file nevertheless. WebKit does not. When we put this one mark back, every recording played again. [An open pull request](https://github.com/yusitnikov/fix-webm-duration/pull/30) for the package does that, but there is no release with it.
+
+The limit has another cause. The package loads the whole recording into memory, and browsers refuse to do that above 2 GB. It catches the error and returns what it was given. [Its author calls this a known limitation](https://github.com/yusitnikov/fix-webm-duration/issues/25). The authors of Screenity, a screen recorder, [measured the same need for memory](https://github.com/alyssaxuu/screenity/blob/6eea82338e18cae108c76a4d3ffc821a3cc130ac/src/pages/Editor/utils/fixWebmDurationHeader.js#L1-L9) when their editor crashed with long recordings.
+
+A video with 8 Mbit/s has 2 GB after 36 minutes, and one with 25 Mbit/s after 11.
+
+## Fix 1: give the package only the start
+
+The length belongs into the first few hundred bytes of the file. So it is enough to repair the part in front of the first cluster, and to put the rest behind it as it was:
+
+```ts
+import { fixWebmDuration } from '@fix-webm-duration/fix';
+
+export async function fixLongRecording(
+  recording: Blob,
+  milliseconds: number,
+) {
+  const { type } = recording;
+  const start = await recording.slice(0, 65_536).arrayBuffer();
+  const bytes = new DataView(start);
+  for (let at = 0; at <= start.byteLength - 8; at++) {
+    // A cluster, followed by the mark for an unknown size.
+    if (bytes.getUint32(at) !== 0x1f43b675) continue;
+    if (bytes.getUint32(at + 4) !== 0x01ffffff) continue;
+    const head = await fixWebmDuration(
+      recording.slice(0, at, type),
+      milliseconds,
+      { logger: false },
+    );
+    return new Blob([head, recording.slice(at)], { type });
+  }
+  return recording; // Not made in chunks, or not WebM.
+}
+```
+
+Take the newer package for this, `@fix-webm-duration/fix`. The older one also writes a size for the file as a whole, and that would end in front of the sound.
+
+A recording of 2.3 GB takes a few milliseconds, and WebKit plays it. Two things stay as they were. There is no index, so it can take long to jump to another place, and Firefox may not do it at all. And [recordings from Firefox](../problems/firefox-webm.md) still do not play in Chrome.
+
+## Fix 2: change the import
+
+```sh
+npm install recstead
+```
+
+```ts
+import { fixWebmDuration } from 'recstead/webm';
+
+export async function finish(chunks: Blob[]) {
+  const type = chunks[0]?.type ?? '';
+  return fixWebmDuration(new Blob(chunks, { type }));
+}
+```
+
+This function is part of Recstead, the library that this site is about. It has no dependencies and adds less than 3 KB to your page. It does more than the package:
+
+- It reads the recording in pieces of 256 KB, so any size works, and with little memory.
+- It finds the length in the recording. You do not have to measure the time, and a pause cannot make it wrong.
+- It adds an index, which players need [to jump to another place quickly](../problems/no-duration.md#fix-4-write-the-length-into-the-file).
+- It makes [recordings from Firefox play in Chrome](../problems/firefox-webm.md), because of that index.
+- It also takes Matroska, which is what Chrome records with H.264.
+
+## Repair the files that are already broken
+
+`fixWebmDuration` from `recstead/webm` recognizes what the package has done to a file. It puts the marks back, corrects the length and adds the index. In our tests such files then played in Chromium, Chrome, Firefox and WebKit. Try it with one of yours:
+
+<RecordingTool to="webm" />
+
+This does the same with a stored file, in Node.js 22.12 or newer:
+
+```ts
+import { openAsBlob } from 'node:fs';
+import { stat, writeFile } from 'node:fs/promises';
+import { fixWebmDuration } from 'recstead/webm';
+
+/** Writes the repaired recording into a new file, if anything was wrong. */
+export async function repairFile(path: string, target: string) {
+  const recording = await openAsBlob(path);
+  const repaired = await fixWebmDuration(recording);
+  // The same object: nothing was wrong with this one.
+  if (repaired === recording) return false;
+  const { mode } = await stat(path);
+  // "wx" fails if there is a file already.
+  await writeFile(target, repaired.stream(), { flag: 'wx', mode });
+  return true;
+}
+```
+
+Play some of the results before you replace the old files.
+
+## Compared
+
+Nine recordings, three from each engine, and longer ones up to 2.3 GB:
+
+| | `fix-webm-duration` 1.0.6 | Fix 1 | `webm-duration-fix` 1.0.4 | `recstead/webm` 1.0.0 |
+| --- | --- | --- | --- | --- |
+| Right length in Chrome | 9 of 9 | 9 of 9 | 8 of 9 | 9 of 9 |
+| Seeks and plays twice in Chrome | 7 of 9 | 7 of 9 | 8 of 9 | 9 of 9 |
+| The same in Firefox | 8 of 9 | 8 of 9 | 9 of 9 | 9 of 9 |
+| The same in WebKit | 2 of 9 | 9 of 9 | 9 of 9 | 9 of 9 |
+| Repairs up to, in Chrome and Firefox | 2 GB | Any size | Any size | Any size |
+| Repairs up to, in WebKit | 100 MB | Any size | 100 MB | Any size |
+| More memory for 1.9 GB in Chrome | 9.5 GB | Too little to measure | 0.2 GB | 0.2 GB |
+| Who measures the length | You | You | It does | It does |
+| Index | No | No | Yes | Yes |
+
+- **Any size** means that 2.3 GB worked, and that nothing in the code depends on the size. We read the length and the structure of the large files, and played only the start.
+- **100 MB in WebKit** is what Playwright's build of version 27.2 allows. Safari itself may allow more.
+- `webm-duration-fix` is another package. It reads the recording in pieces too. Its latest version is from May 2022, and it wrote a length of zero into a recording of a canvas.
+- [Mediabunny](https://mediabunny.dev/) is a whole toolkit for media files, and writes the recording anew. All nine recordings then played in every browser. It adds about 100 KB to your page for this, and above 2 GB you have to let it write to a file and not to memory. Take it if you also cut recordings or turn them into MP4.
+
+[The script](https://github.com/trigger-xyz/recstead/blob/main/scripts/compare-webm.mjs) behind this table installs the packages from npm and prints what it finds. Run it with `npm run compare:webm`.

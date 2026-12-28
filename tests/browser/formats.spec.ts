@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
+import { longRecording } from '../helpers/long-recording.mjs';
 import { captureFor, observeCapture, playback, usesGeneratedSource, lacksNativeRecorder } from './capture.js';
 
 // A recording has to work for the person who receives it, whatever browser each of them has. These hold 4.3 s
@@ -15,6 +17,8 @@ test.beforeEach(async ({ page, browserName }) => {
 
 test('fixWebmDuration makes recordings from every browser show their length, seek and play twice in this one', async ({ page }, { project }) => {
   const names = ENGINES.flatMap(engine => ['sound', 'video', 'canvas'].map(kind => `${engine}-${kind}.webm`));
+  // Two packages have made these unplayable for WebKit.
+  names.push(...ENGINES.map(engine => `${engine}-video.fix-webm-duration.webm`), 'chromium-sound.fix-webm-duration-scoped.webm');
   // Of the browsers here, only Chrome plays H.264 in Matroska, which is also what it records.
   if (project.name === 'chrome') names.push('chrome-matroska.mkv');
   await page.evaluate(async ([entry, names]) => {
@@ -35,6 +39,28 @@ test('fixWebmDuration makes recordings from every browser show their length, see
     expect(Math.abs(seekedSeconds - (durationSeconds - 0.5)), `${name} lands at ${seekedSeconds} s`).toBeLessThan(0.1);
     expect({ name, ended, replayed }).toEqual({ name, ended: true, replayed: true });
   }
+});
+
+test('fixWebmDuration completes a recording of more than 2 GB, which no browser reads as a whole', async ({ page, browserName }) => {
+  const long = await page.evaluateHandle(longRecording, { start: await readFile('tests/fixtures/recordings/chromium-canvas.webm', 'base64'), megabytes: 2100 });
+  const completed = await long.evaluate(async ({ recording, milliseconds }, [entry, plays]) => {
+    const { fixWebmDuration }: typeof import('recstead/webm') = await import(entry);
+    const fixed = await fixWebmDuration(recording);
+    const head = new DataView(await fixed.slice(0, 400).arrayBuffer());
+    let stated = NaN;
+    for (let at = 0; at < 300; at++) if (head.getUint32(at) >>> 8 === 0x448988) stated = head.getFloat64(at + 3);
+    const player = document.createElement('video');
+    player.src = URL.createObjectURL(fixed);
+    if (plays) await new Promise((done, fail) => { player.onloadedmetadata = done; player.onerror = () => { fail(new Error(player.error?.message)); }; });
+    return { bytes: recording.size, added: fixed.size - recording.size, stated, shown: plays ? player.duration * 1000 : stated, wanted: milliseconds };
+    // Playwright's WebKit opens no Blob of more than about 100 MB in a player, completed or not.
+  }, ['/@id/recstead/webm', browserName !== 'webkit'] as const);
+  expect(completed.bytes).toBeGreaterThan(2 ** 31);
+  expect(Math.abs(completed.stated - completed.wanted)).toBeLessThan(1);
+  expect(Math.abs(completed.shown - completed.wanted)).toBeLessThan(100);
+  // A length, and an entry in the index for each cluster of five seconds.
+  expect(completed.added).toBeGreaterThan(27 * completed.wanted / 5000);
+  expect(completed.added).toBeLessThan(27 * completed.wanted / 5000 + 100);
 });
 
 test('toWav converts recordings from every browser, and the one made here, to the requested rate', async ({ page }) => {

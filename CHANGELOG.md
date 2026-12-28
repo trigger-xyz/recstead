@@ -32,13 +32,13 @@ Core and React:
 
 For recordings made without Recstead:
 
-- New `fixWebmDuration()` in `recstead/webm`: adds the missing length and index to a WebM recording with sound or video, from your own `MediaRecorder` or from a file you have stored. H.264 from Chrome, which is Matroska, counts too. It works in the browser and in Node.js, and finds the length in the recording itself.
+- New `fixWebmDuration()` in `recstead/webm`: adds the missing length and index to a WebM recording with sound or video, from your own `MediaRecorder` or from a file you have stored. H.264 from Chrome, which is Matroska, counts too. It works in the browser and in Node.js, takes files of any size, and finds the length in the recording itself. It also repairs files that the package `fix-webm-duration` [has made unplayable in WebKit](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration).
 - New `toWav()` and `toSamples()` in `recstead/wav`: convert any recording that the browser can decode to a 16-bit WAV file, or to the samples that a speech model takes, at the rate you ask for.
 
 Checks:
 
 - The browser workflows also run in Google Chrome itself, and a release requires them to pass there.
-- WebM recordings from Chromium, Firefox and WebKit are completed and then played twice in every engine.
+- WebM recordings from Chromium, Firefox and WebKit are completed and then played twice in every engine. A video of 2.1 GB is completed too.
 - A level meter runs in every engine, and the application stops its copy of the microphone in the middle of a recording.
 - The lifecycle model asks for the live stream at random moments, stops it and removes its track. After every step it checks that no copy outlives its session.
 - The components are tested in every engine on the documentation site. A separate workflow installs them with the current shadcn into a new Next.js application and into shadcn's chatbot template, builds the code from their pages and uses it.

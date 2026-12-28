@@ -324,3 +324,29 @@ test('the button on the page about mediaDevices turns the microphone off if the 
   await assertReleased(page);
   await expect(button(page, 'Record')).toBeEnabled();
 });
+
+test('fixLongRecording gives the package only what is in front of the first cluster', async ({ page }) => {
+  const code = codeBlocks((await readFile('site/compare/fix-webm-duration.md', 'utf8')).replaceAll('\r\n', '\n')).find(({ code }) => code.includes('function fixLongRecording'))?.code;
+  const { outputFiles: [script] } = await build({ bundle: true, write: false, format: 'iife', stdin: { loader: 'ts', contents: `${code ?? ''} window.fixLongRecording = fixLongRecording;` },
+    // `npm run compare:webm` uses the real package. This one keeps what it gets, and adds one byte.
+    plugins: [{ name: 'stand-in', setup({ onLoad, onResolve }) {
+      onResolve({ filter: /^@fix-webm-duration\/fix$/ }, ({ path }) => ({ path, namespace: 'stand-in' }));
+      onLoad({ filter: /.*/, namespace: 'stand-in' }, () => ({ contents: 'export const fixWebmDuration = (...given) => { window.given = given; return Promise.resolve(new Blob([given[0], "+"], { type: given[0].type })); };' }));
+    } }] });
+  await page.route('**/recording.webm', route => route.fulfill({ path: 'tests/fixtures/recordings/chromium-video.webm' }));
+  await page.route('**/empty.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><title>Empty</title></html>' }));
+  await page.goto('empty.html');
+  await page.addScriptTag({ content: script?.text ?? '' });
+  const result = await page.evaluate(async () => {
+    const { fixLongRecording, ...state } = window as unknown as { fixLongRecording: (recording: Blob, milliseconds: number) => Promise<Blob>; given?: [Blob, number] };
+    const recording = new Blob([await (await fetch('recording.webm')).arrayBuffer()], { type: 'video/webm;codecs=vp8,opus' });
+    // Another format, and a header in which the four bytes of a cluster are part of something else.
+    const others = ['OggS and more', new Uint8Array([0x1f, 0x43, 0xb6, 0x75, 0x01, 0x02, 0x03, 0x04, 0x05]), ''].map(part => new Blob([part]));
+    const untouched = (await Promise.all(others.map(async other => await fixLongRecording(other, 1000) === other))).every(Boolean) && state.given === undefined;
+    const fixed = await fixLongRecording(recording, 4300);
+    const [head, milliseconds] = (window as unknown as { given: [Blob, number] }).given;
+    const same = async (a: Blob, b: Blob) => a.size === b.size && String(new Uint8Array(await a.arrayBuffer())) === String(new Uint8Array(await b.arrayBuffer()));
+    return { untouched, headBytes: head.size, milliseconds, types: [head.type, fixed.type], rest: await same(fixed, new Blob([recording.slice(0, head.size), '+', recording.slice(head.size)])) };
+  });
+  expect(result).toEqual({ untouched: true, headBytes: 206, milliseconds: 4300, types: ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp8,opus'], rest: true });
+});

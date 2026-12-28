@@ -18,6 +18,7 @@
     "audio-recorder",
     "audio-recording",
     "dictation",
+    "fix-webm-duration",
     "getusermedia",
     "mediarecorder",
     "microphone",
@@ -138,6 +139,7 @@
     "check:registry": "node scripts/check-registry.mjs",
     "check:devices": "node scripts/check-devices.mjs",
     "compare": "node scripts/compare-recorders.mjs",
+    "compare:webm": "node scripts/compare-webm.mjs",
     "site": "npm run build && npm --prefix site run dev"
   },
   "devDependencies": {

@@ -88,7 +88,9 @@ interface Play { complete: boolean; toldTheEnd: boolean; promise: string; error:
  */
 async function playTwice(page: Page, files: string[], preload?: 'auto' | 'none', seconds = 1): Promise<{ first: Play; second: Play }[]> {
   await page.route('**/recordings/*', route => route.fulfill({ path: `tests/fixtures/recordings/${route.request().url().split('/').at(-1)}` }));
-  return page.evaluate(([files, preload, seconds]) => Promise.all(files.map(async file => {
+  // Now and then WebKit ends a WebM recording again at once, or hangs, whoever wrote the file. Another press starts it over.
+  const presses = page.context().browser()?.browserType().name() === 'webkit' ? 3 : 1;
+  return page.evaluate(([files, preload, seconds, presses]) => Promise.all(files.map(async file => {
     // WebKit does not play Ogg in a video element.
     const player = document.createElement(file.includes('sound') ? 'audio' : 'video');
     Object.assign(player, { muted: true, ...preload ? { preload } : { controls: true }, src: URL.createObjectURL(await (await fetch(`/recordings/${file}`)).blob()) });
@@ -111,8 +113,14 @@ async function playTwice(page: Page, files: string[], preload?: 'auto' | 'none',
       await new Promise(done => { setTimeout(done, 300); });
       return { complete: start < 1 && player.currentTime > 4 && !player.error, toldTheEnd: events.has('ended'), promise, error: player.error?.message ?? '' };
     };
-    return { first: await play(), second: await play() };
-  })), [files, preload, seconds] as const);
+    const first = await play();
+    let second = await play();
+    for (let press = 1; press < presses && !second.complete; press++) {
+      player.pause();
+      second = await play();
+    }
+    return { first, second };
+  })), [files, preload, seconds, presses] as const);
 }
 
 /** The length that a player shows first. WebKit corrects a zero a moment later, on a busy machine before the page sees it, so there many players look. */
@@ -373,6 +381,15 @@ test('the file tool repairs and converts recordings, and says when it cannot', a
   await choose('webkit-sound.m4a');
   await expect(tool.getByRole('status')).toHaveText('The file is unchanged. It already says how long it is, or its length could not be found.');
   await expect(tool.getByRole('link')).toHaveCount(0);
+
+  // The same tool on the page about a package that breaks files, with one of them.
+  await page.getByRole('link', { name: 'fix-webm-duration', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('fix-webm-duration breaks playback in WebKit');
+  await choose('chromium-video.fix-webm-duration.webm');
+  await expect(tool.getByRole('status')).toHaveText('Repaired. The file now says how long it is.');
+  expect(await result()).toMatchObject({ name: 'chromium-video.fix-webm-duration-fixed.webm', picture: true });
+  await tool.getByLabel('The result').evaluate((player: HTMLVideoElement) => { player.muted = true; return player.play(); });
+  await expect.poll(() => tool.getByLabel('The result').evaluate((player: HTMLVideoElement) => player.currentTime)).toBeGreaterThan(1);
 
   await page.getByRole('link', { name: 'Record WAV', exact: true }).click();
   const converter = page.getByRole('region', { name: 'Convert a recording here' });

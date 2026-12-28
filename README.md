@@ -7,6 +7,8 @@ Record a voice message, a note or speech to transcribe, and get back a complete 
 
 **[Try it in your browser](https://trigger-xyz.github.io/recstead/demo)** or read the [documentation](https://trigger-xyz.github.io/recstead/).
 
+You record with something else, and players show no length? [One function](#fix-or-convert-any-recording) completes any WebM recording, sound or video, of any size.
+
 ## Voice input for a chat box
 
 <a href="https://trigger-xyz.github.io/recstead/components/voice-input"><picture>
@@ -146,7 +148,7 @@ export async function finish(chunks: Blob[]) {
 }
 ```
 
-Recstead already does the first for its own recordings.
+The first takes sound and video of any size. It replaces `fix-webm-duration`, which [breaks playback in WebKit](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration) and repairs nothing above 2 GB. Recstead already uses it for its own recordings.
 <!-- #endregion start -->
 
 ## What it takes care of
@@ -185,7 +187,7 @@ Every release records in Google Chrome, Chromium, Firefox and WebKit, each with 
 - [Stop on silence](https://trigger-xyz.github.io/recstead/recipes/stop-on-silence): a hook that ends the recording when the user stops talking
 - [Record WAV](https://trigger-xyz.github.io/recstead/recipes/wav): for speech services and models that take nothing else
 - [Browser recording problems](https://trigger-xyz.github.io/recstead/problems/no-duration): recordings without a length, Firefox recordings that other browsers do not play, formats a server refuses, a microphone that stays on, `mediaDevices` that is undefined, and refused permission
-- [React audio recorders compared](https://trigger-xyz.github.io/recstead/compare/react-audio-recorders), and how to move here from `react-media-recorder` or `react-audio-voice-recorder` by changing one import
+- [React audio recorders compared](https://trigger-xyz.github.io/recstead/compare/react-audio-recorders), and how to move here from `react-media-recorder`, `react-audio-voice-recorder` or [`fix-webm-duration`](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration) by changing one import
 - For coding agents: `npx skills add trigger-xyz/recstead`, or the pages [as Markdown](https://trigger-xyz.github.io/recstead/llms.txt)
 - [Example applications](https://github.com/trigger-xyz/recstead/tree/main/examples): a voice-message composer in React, and voice notes in plain TypeScript
 - [Architecture](docs/architecture.md), [testing and limits](docs/testing.md), [changelog](CHANGELOG.md) and [contributing](CONTRIBUTING.md)

@@ -33,7 +33,7 @@ const READ_BYTES = 256 * 1024;
 const HEAD_BYTES = 18; // The most that is read at once: a name of four bytes, a size of eight and the first six bytes of a frame.
 const MAX_SECTION_BYTES = 64 * 1024; // Info and Tracks hold about a hundred bytes.
 const SPACING_NS = 2_000_000_000; // Between two entries of the index.
-const MAX_POINTS = 100_000; // Two days. Only a file made to use up the memory has more.
+const MAX_POINTS = 100_000; // Enough for two days. A file made to use up the memory gets no more either.
 
 /** The `end` is null when the size is not known. It lies behind the last byte when the recording breaks off. */
 interface Element { id: number; start: number; sizeAt: number; body: number; end: number | null }
@@ -53,6 +53,13 @@ function opusPacketMs(toc: number, count: number): number {
   const total = (frame ?? 0) * frames;
   return total > 0 && total <= 120 ? total : unsupported();
 }
+
+/** The size field of an element with all bits set, which means "unknown". It takes the same room. */
+const unknownSize = ({ sizeAt, body }: Element): Uint8Array<ArrayBuffer> => {
+  const field = new Uint8Array(body - sizeAt).fill(0xff);
+  field[0] = 0x1ff >> field.length;
+  return field;
+};
 
 /** Find the duration and the places where playback can start. Null for a layout that is not known here. */
 async function scan(recording: Blob, wanted: () => boolean) {
@@ -106,14 +113,16 @@ async function scan(recording: Blob, wanted: () => boolean) {
   if (header?.id !== EBML || header.end === null) return null;
   if (!loaded(header.end, HEAD_BYTES)) await load(header.end, HEAD_BYTES);
   const segment = parse(header.end);
-  if (segment?.id !== SEGMENT || segment.end !== null) return null;
+  if (segment?.id !== SEGMENT) return null;
 
   let info: Section | null = null;
-  let zero: number | null = null; // Where a duration of zero is stored, as the eight bytes of a number.
+  let stored: number | null = null; // Where the duration is, as the eight bytes of a number.
+  let stated = false; // The duration is not zero.
   let scale = 1_000_000; // Nanoseconds in one timestamp unit; this is the format's default.
   const tracks = new Map<number, Track>();
   let lead: Track | undefined; // The track that players seek by.
-  let firstCluster = 0;
+  let firstCluster: Element | null = null;
+  let nested = false;
   let cluster = 0;
   let clusterTime: number | null = null;
   let group = Infinity;
@@ -128,7 +137,13 @@ async function scan(recording: Blob, wanted: () => boolean) {
     if (!element) break;
     const { id, start, body, end } = element;
     if (id === CLUSTER && info && lead) {
-      firstCluster ||= start;
+      // The package fix-webm-duration writes the duration, and a size for the first cluster that reaches to the end of
+      // the file, or far beyond if the file is large. The others then lie inside it, and WebKit does not play that.
+      // Any other file that says where it ends, or how long it lasts, is finished.
+      if (!firstCluster) {
+        if ((stated || segment.end !== null) && (end === null || end < recording.size)) return null;
+        firstCluster = element;
+      } else nested ||= firstCluster.end !== null && firstCluster.end >= recording.size;
       cluster = start;
       clusterTime = null;
       position = body;
@@ -155,10 +170,9 @@ async function scan(recording: Blob, wanted: () => boolean) {
       const key = !track.video || id === BLOCK || (flags & 0x80) !== 0;
       const last = points[points.length - 1];
       // Chromium ignores an index with a single entry, so the second frame gets one too.
-      if (key && (!last || points.length === 1 || (track === lead && (clusterTime - last.clusterTime) * scale >= SPACING_NS))) {
+      if (key && points.length < MAX_POINTS && (!last || points.length === 1 || (track === lead && (clusterTime - last.clusterTime) * scale >= SPACING_NS))) {
         points.push({ track, time, block, cluster, clusterTime });
       }
-      if (points.length > MAX_POINTS) return null;
     } else if (id === REFERENCE_BLOCK && block > group) {
       // The frame in this group needs an earlier one.
       if (points[points.length - 1]?.block === block) points.pop();
@@ -169,16 +183,16 @@ async function scan(recording: Blob, wanted: () => boolean) {
       clusterTime = unsigned(body, end);
     } else if (id === SEEK_HEAD && end === body && !info) {
       // An empty index points at nothing that could move.
-    } else if (id === CUES && end === recording.size) {
-      // WebKit adds its index here, where no player looks for it.
+    } else if (id === CUES && end >= recording.size) {
+      // WebKit adds its index here, where no player looks for it. It can be cut off.
       mediaEnd = start;
     } else if (id === INFO && !info && !lead) {
       info = { ...element, end };
       for (const child of await children(info)) {
         if (child.id === DURATION) {
-          // Any other duration is right, or is not ours to correct.
-          if (zero !== null || child.end - child.body !== 8 || view.getFloat64(child.body - base) !== 0) return null;
-          zero = child.body;
+          if (stored !== null || child.end - child.body !== 8) return null;
+          stored = child.body;
+          stated = view.getFloat64(stored - base) !== 0;
         }
         if (child.id === TIMESTAMP_SCALE) scale = unsigned(child.body, child.end);
         // A checksum would no longer be right.
@@ -201,7 +215,13 @@ async function scan(recording: Blob, wanted: () => boolean) {
     } else return null;
     position = end;
   }
-  return info && duration > 0 && scale > 0 ? { origin: segment.body, info, zero, duration, tracks, points, firstCluster, mediaEnd } : null;
+  if (!info || !firstCluster || duration === 0 || scale === 0) return null;
+  // That package writes a zero if it was given one. Without any duration, the file is from other software.
+  if (!nested && (stated || (segment.end !== null && stored === null))) return null;
+  // Back to what the browser had written, with every byte in its place.
+  const streamed = !nested && segment.end === null ? recording : new Blob([recording.slice(0, segment.sizeAt), unknownSize(segment),
+    recording.slice(segment.body, firstCluster.sizeAt), unknownSize(firstCluster), recording.slice(firstCluster.body)]);
+  return { streamed, origin: segment.body, info, stored, duration, tracks, points, firstCluster: firstCluster.start, mediaEnd };
 }
 
 /** The lowest bytes of a whole number, the highest first. */
@@ -231,15 +251,15 @@ const encode = (id: number, body: number[]): number[] =>
 export async function completeWebm(recording: Blob, maxBytes = Infinity, wanted = (): boolean => true): Promise<Blob | null> {
   const found = await scan(recording, wanted);
   if (!found) return null;
-  const { origin, info, zero, tracks, points, firstCluster, mediaEnd } = found;
+  const { streamed, origin, info, stored, tracks, points, firstCluster, mediaEnd } = found;
   const length = new DataView(new ArrayBuffer(8));
   length.setFloat64(0, found.duration);
   const duration = encode(DURATION, [...new Uint8Array(length.buffer)]);
   const size = sizeField(info.end - info.body + duration.length);
-  const head = new Blob(zero === null
-    ? [recording.slice(0, info.sizeAt), new Uint8Array(size), recording.slice(info.body, info.end), new Uint8Array(duration), recording.slice(info.end, firstCluster)]
-    : [recording.slice(0, zero), length, recording.slice(zero + 8, firstCluster)]);
-  const media = recording.slice(firstCluster, mediaEnd);
+  const head = new Blob(stored === null
+    ? [streamed.slice(0, info.sizeAt), new Uint8Array(size), streamed.slice(info.body, info.end), new Uint8Array(duration), streamed.slice(info.end, firstCluster)]
+    : [streamed.slice(0, stored), length, streamed.slice(stored + 8, firstCluster)]);
+  const media = streamed.slice(firstCluster, mediaEnd);
   /** The index with every cluster moved by this many bytes, which does not change its size. */
   const index = (distance: number): Uint8Array<ArrayBuffer> => new Uint8Array(encode(CUES, points.flatMap(({ track, time, cluster }, at) => encode(CUE_POINT, [
     ...encode(CUE_TIME, numberField(time, 8)),

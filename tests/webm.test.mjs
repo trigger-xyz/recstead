@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { openAsBlob } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { transform } from 'esbuild';
 import { isRecorderFailure } from '../dist/index.js';
 import { fixWebmDuration } from '../dist/webm.js';
+import { codeBlocks } from '../scripts/lib/docs.mjs';
 import { environment, flush } from './helpers/media.mjs';
 import { elements, inside } from './helpers/webm.mjs';
 
@@ -112,14 +114,16 @@ function gained(bytes, native) {
       assert(starts.some(([track, start]) => start === time && (entry === 0 || track === number)), `track ${number} can start at ${time}`);
     }
   }
-  // Take out what was added, and give Info its former size: the native recording remains, without its own index.
+  // Take out what was added, and give Info its former size: the native recording remains, without its own index, which can be cut off.
+  const rested = before.at(-1)?.end ?? 0;
+  const own = only(before, '1c53bb6b')?.at ?? (native.toString('hex', rested, rested + 4) === '1c53bb6b' ? rested : undefined);
   const added = { at: info.body + at.at, body: info.body + at.body, end: info.body + at.end };
   const former = only(before, '1549a966');
   const zero = inside(native, former).some(child => child.id === '4489');
   const rest = [bytes.subarray(added.end, index?.at ?? bytes.length), ...(index ? [bytes.subarray(index.end)] : [])];
   assert(Buffer.concat(zero ? [bytes.subarray(0, added.body), Buffer.alloc(8), ...rest]
     : [bytes.subarray(0, info.at), native.subarray(former.at, former.body), bytes.subarray(info.body, added.at), ...rest])
-    .equals(native.subarray(0, only(before, '1c53bb6b')?.at)), 'the encoded data and everything else stay as they were');
+    .equals(native.subarray(0, own)), 'the encoded data and everything else stay as they were');
   if (index) assert.equal(found[found.indexOf(index) + 1].id, '1f43b675', 'the index is where a player finds it before the first cluster');
   return { duration: at.bytes.readDoubleBE(), points: points.map(({ time, positions }) => [time, ...positions.map(({ number }) => number)]) };
 }
@@ -182,6 +186,91 @@ test('so does a recording with H.264 from Chrome, which is Matroska', async () =
   assert.deepEqual(await complete(await fixture('chrome-matroska.mkv')), { duration: 4327, points: [[0, 1, 2], [69, 2], [3679, 1]] });
 });
 
+// Files that fix-webm-duration 1.0.6 and @fix-webm-duration/fix 1.0.1 have made of these recordings in Chrome 158. They give the
+// first cluster a size that reaches to the end of the file, so that the others lie inside it. WebKit does not play that.
+/** The same file with the sizes of the segment and the first cluster "unknown", as the browser had written them. @param {Buffer} broken */
+function streamedAgain(broken) {
+  const streamed = Buffer.from(broken);
+  const [segment, first] = ['18538067', '1f43b675'].map(id => [...elements(broken)].find(element => element.id === id) ?? assert.fail(id));
+  for (const { at, body } of [segment, first]) {
+    streamed.fill(0xff, at + 4, body);
+    streamed[at + 4] = 0x1ff >> body - at - 4;
+  }
+  const { body, end } = [...elements(streamed)].find(({ id }) => id === '1549a966') ?? assert.fail('no Info');
+  const length = body + (inside(streamed, { body, end }).find(({ id }) => id === '4489') ?? assert.fail('no duration')).body;
+  return streamed.fill(0, length, length + 8);
+}
+for (const [name, by] of /** @type {const} */ ([
+  ['chromium-video', 'fix-webm-duration'], ['firefox-video', 'fix-webm-duration'], ['webkit-video', 'fix-webm-duration'], ['chromium-sound', 'fix-webm-duration-scoped'],
+])) test(`a recording that another package has broken is repaired: ${name}.${by}`, async () => {
+  const [native, broken] = [await fixture(`${name}.webm`), await fixture(`${name}.${by}.webm`)];
+  const [first, second] = [...elements(broken)].filter(({ id }) => id === '1f43b675');
+  const width = first.body - first.at - 4;
+  assert(broken.readUIntBE(first.at + 4, width) - 2 ** (7 * width) === broken.length - first.body && second, 'the fixture is broken in the way this is about');
+  const blob = new Blob([broken], { type: TYPE });
+  const repaired = await fixWebmDuration(blob);
+  assert.notEqual(repaired, blob);
+  assert.equal(repaired.type, TYPE);
+  const bytes = Buffer.from(await repaired.arrayBuffer());
+  assert.deepEqual(gained(bytes, streamedAgain(broken)), await complete(native));
+  const frames = (/** @type {Buffer} */ file) => [...elements(file)].filter(({ id }) => ['a3', 'a1', 'e7'].includes(id)).map(({ body, end }) => file.toString('hex', body, end));
+  assert.deepEqual(frames(bytes), frames(native));
+  assert.equal(await fixWebmDuration(repaired), repaired, 'it is complete now');
+  // An upload that broke off is repaired as far as it goes.
+  for (const lost of [1, 1000]) {
+    const cut = broken.subarray(0, -lost);
+    const saved = Buffer.from(await (await fixWebmDuration(new Blob([cut]))).arrayBuffer());
+    assert.deepEqual(gained(saved, streamedAgain(cut)), await complete(native.subarray(0, -lost)));
+  }
+});
+
+test('so are the other files that these packages can leave', async () => {
+  const stated = Buffer.alloc(8);
+  stated.writeDoubleBE(4000);
+  const [info, zero] = [stated, Buffer.alloc(8)].map(length => element('1549a966', SCALE, element('4489', length)));
+  const repaired = async (/** @type {Buffer} */ broken) => gained(Buffer.from(await (await fixWebmDuration(new Blob([broken]))).arrayBuffer()), streamedAgain(broken));
+  // Above 256 MB, @fix-webm-duration/parser 1.0.1 writes the lowest three bytes of a size twice: 0x10000007 becomes this.
+  const beyond = Buffer.concat([Buffer.from('1f43b675', 'hex'), Buffer.from('0100000710000007', 'hex'), element('e7', uint(0)), block(0), cluster(2000, block(0)), cluster(4000, block(0))]);
+  assert.deepEqual(await repaired(recording({ info, clusters: [beyond] })), { duration: 4020, points: [[0, 1], [2000, 1], [4000, 1]] });
+  // Given a length of zero, the older one writes that zero. This recording has only one cluster.
+  const inside = Buffer.concat([zero, TRACKS, element('1f43b675', element('e7', uint(0)), block(0), block(20))]);
+  assert.deepEqual(await repaired(Buffer.concat([EBML, element('18538067', inside)])), { duration: 40, points: [[0, 1], [20, 1]] });
+});
+
+test('a finished recording stays as it is, and only its start is read', async t => {
+  const second = Buffer.concat(Array.from({ length: 50 }, (_, index) => block(index * 20, Buffer.concat([PACKET_20_MS, Buffer.alloc(396, 0x1f)]))));
+  /** @param {number} count */
+  const clusters = count => Array.from({ length: count }, (_, index) => element('1f43b675', element('e7', uint(index * 1000)), second));
+  const length = Buffer.alloc(8);
+  length.writeDoubleBE(100_000);
+  const stated = element('1549a966', SCALE, element('4489', length));
+  const finished = (/** @type {Buffer} */ info, /** @type {Buffer[]} */ media) => Buffer.concat([EBML, element('18538067', info, TRACKS, ...media)]);
+  /** @type {number[]} */
+  const reads = [];
+  const read = Blob.prototype.arrayBuffer;
+  t.after(() => { Blob.prototype.arrayBuffer = read; });
+  Blob.prototype.arrayBuffer = function () { reads.push(this.size); return read.call(this); };
+  // Every way to say that a file is finished. The last one has clusters of unknown size behind its duration, as webm-duration-fix writes it.
+  for (const [what, bytes] of Object.entries({
+    'its size and its duration are there': finished(stated, clusters(100)),
+    'only its size is there': finished(INFO, clusters(100)),
+    'only its duration is there': recording({ info: stated, clusters: clusters(100) }),
+    'more bytes follow than its size says': Buffer.concat([finished(stated, clusters(100)), Buffer.alloc(4)]),
+    'its clusters are open': recording({ info: stated, clusters: Array.from({ length: 100 }, (_, index) => cluster(index * 1000, second)) }),
+  })) {
+    reads.length = 0;
+    const blob = new Blob([bytes]);
+    assert.equal(await fixWebmDuration(blob), blob, what);
+    assert.equal(reads.length, 1, what);
+  }
+  // The only cluster also reaches to the end, but nothing lies inside it. This takes a look at the whole file.
+  const only = element('1f43b675', element('e7', uint(0)), ...Array.from({ length: 20 }, () => second));
+  for (const info of [stated, INFO]) {
+    const blob = new Blob([finished(info, [only])]);
+    assert.equal(await fixWebmDuration(blob), blob);
+  }
+});
+
 test('damaged recordings gain what they can, and nothing else changes', async () => {
   // Simple random numbers that are the same in every run.
   let seed = 1;
@@ -189,10 +278,13 @@ test('damaged recordings gain what they can, and nothing else changes', async ()
   let completed = 0;
   for (const name of ['chromium-canvas', 'chromium-video', 'firefox-video', 'webkit-canvas']) {
     const native = await fixture(`${name}.webm`);
+    const size = [...elements(native)].find(({ id }) => id === '1f43b675') ?? assert.fail('no cluster');
     for (let round = 0; round < 500; round++) {
       // Most of what the library reads is in the first bytes and around the borders of clusters.
       const damaged = Buffer.from(native.subarray(0, random(4) ? native.length : random(native.length)));
       for (let count = random(3); count > 0; count--) damaged[random(random(2) ? 400 : damaged.length)] = random(256);
+      // Damage to this size looks like what the packages above do, and is repaired.
+      native.copy(damaged, size.at, size.at, size.body);
       if (await complete(damaged)) completed++;
     }
   }
@@ -222,7 +314,7 @@ test('the index that WebKit writes behind the recording moves to the front', asy
   const native = recording({ clusters, after: element('1c53bb6b', entry(0, 60), entry(10_000, 90)) });
   assert.deepEqual(await complete(native), { duration: 10_020, points: [[0, 1], [9980, 1], [10_000, 1]] });
   assert.equal(await complete(Buffer.concat([native, element('ec', Buffer.alloc(3))])), null, 'an index with something behind it is unknown');
-  assert.equal(await complete(native.subarray(0, -1)), null, 'so is one that breaks off');
+  assert.deepEqual(await complete(native.subarray(0, -1)), await complete(native), 'one that breaks off goes away');
 });
 
 test('the length and the index span clusters, chunk boundaries and reads of a long recording', async t => {
@@ -248,12 +340,13 @@ test('the length and the index span clusters, chunk boundaries and reads of a lo
   assert.equal(gained(bytes, native).duration, 600_000);
 });
 
-test('a file made of nothing but places to start is left alone', async () => {
-  // Anybody can send such a file to a server that repairs recordings. An index of any length would use up its memory.
-  const clusters = Array.from({ length: 100_001 }, (_, index) => cluster(index * 2000, block(0)));
-  const [longest, longer] = [clusters.slice(1), clusters].map(clusters => new Blob([recording({ clusters })]));
-  assert.equal((await fixWebmDuration(longest)).size, longest.size + 11 + 8 + 100_000 * 27);
-  assert.equal(await fixWebmDuration(longer), longer);
+test('the index has room for two days, and what comes after that still counts for the length', async () => {
+  // Anybody can send a file made of nothing but places to start to a server that repairs recordings. An index of any length would use up its memory.
+  const native = new Blob([recording({ clusters: Array.from({ length: 100_010 }, (_, index) => cluster(index * 2000, block(0))) })]);
+  const completed = await fixWebmDuration(native);
+  assert.equal(completed.size, native.size + 11 + 8 + 100_000 * 27);
+  const head = Buffer.from(await completed.slice(0, 200).arrayBuffer());
+  assert.equal(head.readDoubleBE(head.indexOf(Buffer.from('448988', 'hex')) + 3), 100_009 * 2000 + 20);
 });
 
 test('a frame is read whole wherever a read ends', async () => {
@@ -339,6 +432,9 @@ test('any other layout comes back as it is', async t => {
     'a seek head': recording({ before: element('114d9b74', Buffer.alloc(8)) }),
     'an existing duration': recording({ info: element('1549a966', SCALE, element('4489', Buffer.alloc(8, 0x40))) }),
     'a segment of known size': Buffer.concat([EBML, Buffer.from('18538067', 'hex'), size(known.length), known]),
+    // As fix-webm-duration would leave it, but there is no room for a length of eight bytes.
+    'clusters inside the first one, with a duration of four bytes': recording({ info: element('1549a966', SCALE, element('4489', Buffer.from('447a0000', 'hex'))),
+      clusters: [element('1f43b675', element('e7', uint(0)), block(0), cluster(1000, block(0)))] }),
     'uncompressed sound': recording({ tracks: element('1654ae6b', track('A_PCM/FLOAT/IEEE')) }),
     'an empty track list': recording({ tracks: element('1654ae6b') }),
     'a track without a number': recording({ tracks: element('1654ae6b', element('ae', element('83', Buffer.from([2])), element('86', 'A_OPUS'))) }),
@@ -426,6 +522,30 @@ test('a stored file is completed from disk to disk, and is then complete', async
   assert.deepEqual(gained(await readFile(target), await readFile(source)), { duration: 4326, points: [[0, 1, 2], [6, 2]] });
   const again = await openAsBlob(target);
   assert.equal(await fixWebmDuration(again), again);
+});
+
+test('the function on the page about fix-webm-duration repairs a stored file, and leaves a good one alone', async t => {
+  const page = (await readFile(new URL('../site/compare/fix-webm-duration.md', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
+  const block = codeBlocks(page).find(({ code }) => code.includes('function repairFile')) ?? assert.fail('the page has no such function');
+  const { code } = await transform(block.code.replace("'recstead/webm'", JSON.stringify(new URL('../dist/webm.js', import.meta.url).href)), { loader: 'ts' });
+  const folder = await mkdtemp(join(tmpdir(), 'recstead-page-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await writeFile(join(folder, 'repair.mjs'), code);
+  /** @type {{ repairFile: (path: string, target: string) => Promise<boolean> }} */
+  const { repairFile } = await import(pathToFileURL(join(folder, 'repair.mjs')).href);
+  const broken = await fixture('chromium-video.fix-webm-duration.webm');
+  const [path, target] = ['stored.webm', 'repaired.webm'].map(name => join(folder, name));
+  await writeFile(path, broken, { mode: 0o600 });
+  assert.equal(await repairFile(path, target), true);
+  const repaired = await readFile(target);
+  assert(repaired.equals(Buffer.from(await (await fixWebmDuration(new Blob([broken]))).arrayBuffer())) && repaired.length > broken.length);
+  assert((await readFile(path)).equals(broken), 'the old file stays');
+  // Windows has no such modes.
+  if (process.platform !== 'win32') assert.equal((await stat(target)).mode & 0o777, 0o600, 'a private recording stays private');
+  await assert.rejects(repairFile(path, target), { code: 'EEXIST' }, 'nothing is overwritten');
+  assert((await readFile(target)).equals(repaired));
+  assert.equal(await repairFile(target, join(folder, 'again.webm')), false);
+  assert.deepEqual((await readdir(folder)).sort(), ['repair.mjs', 'repaired.webm', 'stored.webm']);
 });
 
 test('other formats and partial recordings are never read back', async t => {

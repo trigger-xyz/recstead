@@ -49,7 +49,7 @@ Take the type from the first chunk, because each browser now gives you a differe
 
 ## Fix 2: complete the file
 
-This works for sound and video. `fixWebmDuration` writes the real length over the zero and adds the index. The sound and the picture stay as they are.
+This works for sound and video. `fixWebmDuration` writes the real length over the zero and adds the index. The sound and the picture stay as they are. A length alone, which is what [`fix-webm-duration`](../compare/fix-webm-duration.md) adds, does not help here.
 
 ```sh
 npm install recstead

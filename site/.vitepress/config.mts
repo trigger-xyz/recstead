@@ -43,6 +43,7 @@ const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string
   ] },
   { text: 'Other libraries', items: [
     { text: 'React recorders compared', link: '/compare/react-audio-recorders' },
+    { text: 'fix-webm-duration', link: '/compare/fix-webm-duration' },
     { text: 'react-media-recorder', link: '/compare/react-media-recorder' },
     { text: 'react-audio-voice-recorder', link: '/compare/react-audio-voice-recorder' },
     { text: 'react-audio-visualize', link: '/compare/react-audio-visualize' },

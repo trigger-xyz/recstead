@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { _android as android } from '@playwright/test';
 import { serveSite } from './lib/site.mjs';
@@ -19,7 +19,10 @@ const expected = EXPECTED[target];
 assert(expected, 'Usage: check-devices.mjs safari|iphone|android|chrome=<path to chromedriver>');
 /** @typedef {{ id: string; title: string; ok: boolean | null; detail: string }} Finding */
 /** @typedef {{ agent: string; step: string; findings: Finding[] }} Answer */
+/** @typedef {(script: string) => Promise<any>} Run In the browser. The script can return a value. */
 
+/** Found only when this runs: a fresh checkout has no dist yet when the types are checked. @type {typeof import('../src/webm.js')} */
+const { fixWebmDuration } = await import(new URL('../dist/webm.js', import.meta.url).href);
 const site = await serveSite();
 const address = `http://localhost:${site.port}/recstead/problems/browser-test`;
 const { agent, step, findings } = await (target === 'android' ? onAndroid() : withWebDriver()).finally(() => { site.close(); });
@@ -31,18 +34,46 @@ await mkdir('.artifacts/devices', { recursive: true });
 await writeFile(`.artifacts/devices/${target}.json`, JSON.stringify({ target, agent, findings }, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${report}\n`);
 assert.equal(step, 'done', 'The page did not finish its test. The last row is where it stopped.');
-assert.deepEqual(Object.fromEntries(findings.map(({ id, ok }) => [id, ok])), expected, 'Not what was expected from this browser.');
+const played = Object.fromEntries(findings.filter(({ id }) => id.startsWith('webm-')).map(({ id, ok }) => [id, ok]));
+assert.deepEqual(Object.fromEntries(findings.filter(({ id }) => !(id in played)).map(({ id, ok }) => [id, ok])), expected, 'Not what was expected from this browser.');
+assert(played['webm-repaired'] || !played['webm-recorded'], 'This browser plays a recording from Chromium, but not after the repair.');
 
-/** Press the button that needs no microphone, and wait for the end of the test. If it does not come, this tells how far it got. @param {() => Promise<unknown>} press @param {(script: string) => Promise<unknown>} run @returns {Promise<Answer>} */
+/** Press the button that needs no microphone, and wait for the end of the test. If it does not come, this tells how far it got. @param {() => Promise<unknown>} press @param {Run} run @returns {Promise<Answer>} */
 async function answers(press, run) {
   await press();
   for (const end = Date.now() + 180_000; ;) {
     const answer = /** @type {Answer} */ (await run(`
       const { step, findings } = document.querySelector('.browser-test').dataset;
       return { agent: navigator.userAgent, step, findings: JSON.parse(findings) };`));
-    if (answer.step === 'done' || Date.now() > end) return answer;
+    if (answer.step === 'done') return { ...answer, findings: [...answer.findings, ...await playing(run)] };
+    if (Date.now() > end) return answer;
     await new Promise(done => { setTimeout(done, 500); });
   }
+}
+
+/**
+ * Whether the browser plays a video as Chromium has recorded it, then as the package fix-webm-duration leaves it, which no WebKit
+ * of Playwright plays, and then as our function repairs that. What Safari does with the second is only reported.
+ * @param {Run} run
+ * @returns {Promise<Finding[]>}
+ */
+async function playing(run) {
+  const [recorded, broken] = await Promise.all(['chromium-video.webm', 'chromium-video.fix-webm-duration.webm'].map(name => readFile(`tests/fixtures/recordings/${name}`)));
+  assert(recorded && broken);
+  const files = { recorded, package: broken, repaired: Buffer.from(await (await fixWebmDuration(new Blob([new Uint8Array(broken)]))).arrayBuffer()) };
+  await run(`window.played = null;
+    const files = ${JSON.stringify(Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, bytes.toString('base64')])))};
+    Promise.all(Object.keys(files).map(async name => {
+      const recording = new Blob([Uint8Array.from(atob(files[name]), letter => letter.charCodeAt(0))], { type: 'video/webm' });
+      const player = Object.assign(document.createElement('video'), { muted: true, playsInline: true, src: URL.createObjectURL(recording) });
+      document.body.prepend(player);
+      const ended = await new Promise(done => { player.onended = () => done(true); player.onerror = () => done(false); setTimeout(done, 12000, false); player.play().catch(() => {}); });
+      return { name, ended, reached: player.currentTime, length: String(player.duration), error: player.error?.message ?? '' };
+    })).then(results => { window.played = results; });`);
+  /** @type {{ name: 'recorded' | 'package' | 'repaired'; ended: boolean; reached: number; length: string; error: string }[]} */
+  const results = await until(() => run('return window.played'), 'The recordings gave no answer.', 60_000);
+  const titles = { recorded: 'Plays a video as Chromium recorded it', package: 'Plays it after fix-webm-duration', repaired: 'Plays it after our repair' };
+  return results.map(({ name, ended, reached, length, error }) => ({ id: `webm-${name}`, title: titles[name], ok: ended, detail: `${reached.toFixed(1)} of ${Number(length).toFixed(1)} s${error && `, ${error}`}` }));
 }
 
 /** Safari, and Chrome to try this script. @returns {Promise<Answer>} */
@@ -74,7 +105,8 @@ async function withWebDriver() {
     }
     const at = `/session/${session}`;
     await call('POST', `${at}/url`, { url: address });
-    const run = (/** @type {string} */ script) => call('POST', `${at}/execute/sync`, { script, args: [] });
+    /** @type {Run} */
+    const run = script => call('POST', `${at}/execute/sync`, { script, args: [] });
     /** @type {Record<string, string>} */
     const button = await until(async () => call('POST', `${at}/element`, { using: 'css selector', value: '.browser-test button:not(.main)' }).catch(() => null), 'The page has no test.', 60_000);
     // The page has its button before it can react to it.
