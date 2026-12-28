@@ -91,9 +91,11 @@ function gained(bytes, native) {
   assert(at && (at.bytes.length === 8 || at.bytes.length === 4), 'no duration');
   const points = !index ? [] : inside(bytes, index).map(point => {
     const [time, ...positions] = inside(bytes, { body: index.body + point.body, end: index.body + point.end });
-    assert.equal(time.id, 'b3');
+    assert.deepEqual([point.id, time.id], ['bb', 'b3']);
     return { time: Number(time.bytes.readBigUInt64BE()), positions: positions.map(position => {
-      const [number, cluster] = [...elements(position.bytes)].map(child => position.bytes.subarray(child.body, child.end));
+      const fields = [...elements(position.bytes)];
+      assert.deepEqual([position.id, ...fields.map(child => child.id)], ['b7', 'f7', 'f1']);
+      const [number, cluster] = fields.map(child => position.bytes.subarray(child.body, child.end));
       return { number: number[0], cluster: Number(cluster.readBigUInt64BE()) };
     }) };
   });
@@ -423,6 +425,18 @@ test('a frame is read whole wherever a read ends', async () => {
   }
 });
 
+test('the parts before the sound are read whole too, wherever a read ends', async () => {
+  // A read gets 256 KB. Room that a writer left moves the start of Info over the end of the first one, then all of Tracks.
+  const place = recording().indexOf(INFO), wide = 256 * 1024;
+  for (let start = wide - INFO.length - TRACKS.length - 2; start <= wide + 2; start++) {
+    const native = recording({ before: Buffer.concat([Buffer.from('ec', 'hex'), size(start - place - 5, 4), Buffer.alloc(start - place - 5)]) });
+    assert.equal(native.indexOf(INFO), start);
+    assert.equal(await lengthOf(native), 40, `Info at ${start}`);
+  }
+  const long = Buffer.concat([element('1a45dfa3', element('4282', 'webm'), element('ec', Buffer.alloc(wide))), recording().subarray(EBML.length)]);
+  assert.equal(await lengthOf(long), 40);
+});
+
 test('a video is indexed at its key frames, and its first entry serves every track', async () => {
   const clusters = [
     cluster(0, picture(0, true), sound(6), picture(33)),
@@ -495,6 +509,9 @@ test('pictures with transparency are indexed where a frame needs no earlier one'
   const tracks = element('1654ae6b', track('V_VP9'));
   const clusters = [cluster(0, transparent(0, true), transparent(40)), cluster(1000, transparent(0)), cluster(2000, transparent(0), transparent(30, true), transparent(60)), cluster(4000, transparent(0, true))];
   assert.deepEqual(await complete(recording({ tracks, clusters })), { duration: 4000, points: [[0, 1], [2030, 1], [4000, 1]] });
+  // The lowest flag says that a decoder may leave the frame out. That does not make it one to start from, and it is not lacing.
+  const optional = [cluster(0, picture(0, true), block(40, PICTURE, 0x01)), cluster(2000, block(0, PICTURE, 0x01)), cluster(4000, block(0, PICTURE, 0x81))];
+  assert.deepEqual(await complete(recording({ tracks, clusters: optional })), { duration: 4000, points: [[0, 1], [4000, 1]] });
   // A recording that begins in the middle is indexed from its first key frame, and without one it only gains its length.
   for (const make of [transparent, picture]) {
     const middle = [cluster(0, make(0), make(40)), cluster(1000, make(0, true))];
@@ -505,11 +522,14 @@ test('pictures with transparency are indexed where a frame needs no earlier one'
 
 test('packet durations follow the Opus table and the timestamp scale', async () => {
   const last = (/** @type {number[]} */ packet) => lengthOf(recording({ clusters: [cluster(0, block(0), block(120, Buffer.from(packet)))] }));
+  // RFC 6716, table 2: three times four configurations for speech, two times two for both, four times four for music.
+  const table = [10, 20, 40, 60, 10, 20, 40, 60, 10, 20, 40, 60, 10, 20, 10, 20, 2.5, 5, 10, 20, 2.5, 5, 10, 20, 2.5, 5, 10, 20, 2.5, 5, 10, 20];
+  for (const [config, expected] of table.entries()) assert.equal(await last([config << 3, 9]), 120 + expected, `configuration ${config}`);
   // Configuration, frames per packet, expected milliseconds.
-  for (const [config, code, count, expected] of [[0, 0, 0, 10], [3, 0, 0, 60], [11, 1, 0, 120], [12, 0, 0, 10], [15, 2, 0, 40],
-    [16, 0, 0, 2.5], [31, 0, 0, 20], [31, 3, 3, 60], [31, 3, 0x83, 60], [28, 3, 48, 120]]) {
+  for (const [config, code, count, expected] of [[11, 1, 0, 120], [15, 2, 0, 40], [31, 3, 3, 60], [31, 3, 0x83, 60], [28, 3, 48, 120]]) {
     assert.equal(await last([config << 3 | code, count, 9]), 120 + expected, `configuration ${config}, code ${code}`);
   }
+  assert.equal(await last([31 << 3 | 3, 3]), 180, 'frames without content, as in silence');
   assert.equal(await last([31 << 3]), 140, 'a packet can be a single byte');
   assert.equal(await last([]), 120, 'an empty one has no length');
   assert.equal(await last([31 << 3 | 3, 0, 9]), null, 'a packet without frames is malformed');
@@ -558,6 +578,8 @@ test('any other layout comes back as it is', async t => {
     'a block without a cluster timestamp': recording({ clusters: [Buffer.concat([open('1f43b675'), block(0)])] }),
     'a block without flags': recording({ tracks: element('1654ae6b', track('V_VP9')), clusters: [cluster(0, transparent(0, true), element('a3', Buffer.from([0x81, 0, 20])), transparent(40, true))] }),
     'a block with an impossible size': recording({ clusters: [cluster(0, block(0), Buffer.from('a300', 'hex'), Buffer.alloc(20, 1))] }),
+    'a block that does not say its size': recording({ clusters: [cluster(0, block(0), open('a3'), PACKET_20_MS)] }),
+    'an Info that does not say its size': recording({ info: Buffer.concat([open('1549a966'), SCALE]) }),
     'a frame before the start': recording({ clusters: [cluster(0, block(-1), block(20))] }),
     'a cluster with two timestamps': recording({ clusters: [cluster(0, block(0), element('e7', uint(5)), block(20))] }),
     'a timestamp of nine bytes': recording({ clusters: [Buffer.concat([open('1f43b675'), element('e7', Buffer.alloc(9)), block(0)])] }),
@@ -620,6 +642,35 @@ test('fixWebmDuration keeps the name and the type, and returns the same object w
   await assert.rejects(fixWebmDuration(unreadable), { name: 'NotReadableError' });
 });
 
+test('a recording in a Blob of another implementation is repaired, and is not taken for text', async () => {
+  // As in the package node-fetch: it has the methods of a Blob, and the one of Node.js does not know it.
+  class OtherBlob {
+    #bytes;
+    constructor(bytes, type) { this.#bytes = bytes; this.type = type; }
+    get size() { return this.#bytes.length; }
+    get [Symbol.toStringTag]() { return 'Blob'; }
+    async arrayBuffer() { return new Uint8Array(this.#bytes).buffer; }
+    async text() { return this.#bytes.toString(); }
+    stream() { return new Blob([this.#bytes]).stream(); }
+    slice(start = 0, end = this.size, type = '') { return new OtherBlob(this.#bytes.subarray(start, end), type); }
+  }
+  class OtherFile extends OtherBlob { name = 'Voice note 12.webm'; lastModified = 1; }
+  const bytes = async recording => Buffer.from(await recording.arrayBuffer());
+  const expected = await bytes(await fixWebmDuration(new Blob([CHROMIUM])));
+  const blob = await fixWebmDuration(new OtherBlob(CHROMIUM, 'audio/webm'));
+  assert(blob instanceof Blob && !(blob instanceof File));
+  assert(expected.equals(await bytes(blob)));
+  assert.equal(blob.type, 'audio/webm');
+  const file = await fixWebmDuration(new OtherFile(CHROMIUM, 'audio/webm'));
+  assert(file instanceof File && expected.equals(await bytes(file)));
+  assert.deepEqual([file.name, file.type], ['Voice note 12.webm', 'audio/webm']);
+  for (const complete of [new OtherFile(expected, 'audio/webm'), new OtherBlob(Buffer.from('not a recording'), '')]) {
+    assert.equal(await fixWebmDuration(complete), complete, 'nothing is missing');
+  }
+  const unreadable = Object.assign(new OtherBlob(CHROMIUM, ''), { arrayBuffer: () => Promise.reject(new Error('gone')) });
+  await assert.rejects(fixWebmDuration(unreadable), { message: 'gone' });
+});
+
 test('a stored file is completed from disk to disk, and is then complete', async t => {
   const folder = await mkdtemp(join(tmpdir(), 'recstead-webm-'));
   t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
@@ -638,7 +689,7 @@ test('the function on the page about fix-webm-duration repairs a stored file, an
   const block = codeBlocks(page).find(({ code }) => code.includes('function repairFile')) ?? assert.fail('the page has no such function');
   const { code } = await transform(block.code.replace("'recstead/webm'", JSON.stringify(new URL('../dist/webm.js', import.meta.url).href)), { loader: 'ts' });
   const folder = await mkdtemp(join(tmpdir(), 'recstead-page-'));
-  t.after(() => rm(folder, { recursive: true, force: true }));
+  t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
   await writeFile(join(folder, 'repair.mjs'), code);
   /** @type {{ repairFile: (path: string, target: string) => Promise<boolean> }} */
   const { repairFile } = await import(pathToFileURL(join(folder, 'repair.mjs')).href);
@@ -704,6 +755,7 @@ test('a read that fails or never finishes still delivers the native recording in
   const recorder = env.create({ finalizationTimeoutMs: 1000 });
   const { native } = await env.begin(recorder);
   await env.event(native, 'dataavailable', { data: new Blob([CHROMIUM], { type: TYPE }) });
+  env.advance(300);
   const stopping = recorder.stop();
   env.advance(600);
   await env.event(native, 'stop');

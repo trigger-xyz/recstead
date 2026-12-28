@@ -37,11 +37,12 @@ import { toWav } from 'recstead/wav';
 
 export async function send(recording: Blob) {
   const wav = await toWav(recording, 16_000);
-  await fetch('/api/speech', {
+  const response = await fetch('/api/speech', {
     method: 'POST',
     headers: { 'Content-Type': wav.type },
     body: wav,
   });
+  if (!response.ok) throw new Error(`The server answered ${response.status}`);
 }
 ```
 
@@ -58,30 +59,45 @@ import { useState } from 'react';
 import { useRecorder } from 'recstead/react';
 import { toWav } from 'recstead/wav';
 
-export function WavRecorder({ onWav }: { onWav: (wav: File) => void }) {
-  const recorder = useRecorder();
-  const [problem, setProblem] = useState('');
+/** Records, and gives each recording as WAV to `onRecorded`. */
+export function WavRecorder({ onRecorded }: {
+  onRecorded: (wav: File) => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  const recorder = useRecorder({}, {
+    onEvent: event => {
+      if (event.type !== 'result') return;
+      toWav(event.result.blob, 16_000).then(onRecorded, () => {
+        setFailed(true);
+      });
+    },
+  });
   const recording = recorder.status === 'recording';
-
-  async function toggle() {
-    setProblem('');
-    try {
-      if (!recording) { await recorder.start(); return; }
-      const result = await recorder.stop();
-      if (result) onWav(await toWav(result.blob, 16_000));
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : 'It failed.');
-    }
-  }
+  const toggle = () => {
+    setFailed(false);
+    return recording ? recorder.stop() : recorder.start();
+  };
 
   return <>
-    <button onClick={() => void toggle()}>
+    <button
+      type="button"
+      // A double click, or Enter held down, would end what has just begun.
+      onClick={event => {
+        if (event.detail < 2) void toggle().catch(() => {});
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Enter' && event.repeat) event.preventDefault();
+      }}
+    >
       {recording ? 'Stop' : 'Record'}
     </button>
-    {problem && <p role="alert">{problem}</p>}
+    {failed && <p role="alert">This recording cannot be converted.</p>}
+    {recorder.error && <p role="alert">{recorder.error.message}</p>}
   </>;
 }
 ```
+
+It goes by the `result` event and not by the click on Stop, because a recording can also end by itself, such as after five minutes. `onRecorded` gets each recording once, and it is WAV already, so send it as it is. Keep it until it has arrived, so that you can send it again.
 
 ## Samples for a model in the page
 
@@ -103,6 +119,8 @@ If the model runs in a worker, call this in the page and send the result over. A
 async function toWav(recording: Blob, sampleRate: number) {
   const context = new OfflineAudioContext(1, 1, sampleRate);
   const audio = await context.decodeAudioData(await recording.arrayBuffer());
+  // WebKit finds nothing in a recording of a few hundredths of a second.
+  if (!audio.length) throw new Error('The recording holds no sound.');
   const samples = audio.getChannelData(0);
   const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
   const text = (at: number, value: string) =>

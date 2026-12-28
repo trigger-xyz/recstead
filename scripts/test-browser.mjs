@@ -10,9 +10,10 @@ import { messageApiPlugin } from '../examples/server/messages.mjs';
 import { firefoxHome } from './lib/firefox.mjs';
 import { runNpm } from './lib/npm.mjs';
 import { browserWorkers } from './lib/workers.mjs';
+import { incomplete, workflowTitles } from './lib/workflows.mjs';
 
 // Usage: test-browser.mjs [--published=version] [--tarball=path] [playwright arguments]
-// RECSTEAD_REQUIRE_ENGINES=chromium,firefox,webkit fails the run when a listed engine cannot launch.
+// RECSTEAD_REQUIRE_ENGINES=chromium,firefox,webkit fails the run when a listed engine cannot launch, or was not chosen.
 /** The projects of playwright.config.ts. Google Chrome is the installed browser; the others come with Playwright. */
 const ENGINES = {
   chromium: () => chromium.launch(), chrome: () => chromium.launch({ channel: 'chrome' }),
@@ -57,8 +58,8 @@ for (const name of /** @type {(keyof typeof ENGINES)[]} */ (Object.keys(ENGINES)
     console.warn(`Engine unavailable on this host: ${name}. ${unavailable[name]}`);
   }
 }
-const missing = required.filter(name => (!requested.length || requested.includes(name)) && !runnable.includes(name));
-assert.equal(missing.length, 0, `Required engines did not launch: ${missing.join(', ')}`);
+const missing = required.filter(name => !(/** @type {string[]} */ (runnable)).includes(name));
+assert.equal(missing.length, 0, `Required engines did not launch, or were not chosen: ${missing.join(', ')}`);
 assert(runnable.length > 0, 'No browser engine could launch on this host.');
 
 const fixture = await realpath(await mkdtemp(join(tmpdir(), 'recstead-workflows-')));
@@ -102,10 +103,18 @@ try {
     stdio: 'inherit', env: { ...process.env, RECSTEAD_TEST_URL: urls.join(' '),
       RECSTEAD_TEST_PUBLISHED: published ? '1' : '' },
   });
-  const code = await new Promise(/** @param {(code: number) => void} resolve */ (resolve, reject) => {
+  let code = await new Promise(/** @param {(code: number) => void} resolve */ (resolve, reject) => {
     child.once('error', reject); child.once('exit', (code, signal) => resolve(signal ? 1 : code ?? 1));
   });
   const engines = await summarize(`.artifacts/browser-${target}-results.json`, runnable);
+  // Playwright is content with the tests it finds. A run that selected some of them on purpose is not complete anyway.
+  if (playwrightArgs.every(argument => argument.startsWith('--project='))) {
+    const titles = await workflowTitles();
+    for (const [name, result] of Object.entries(engines)) {
+      const gap = incomplete(name, platform(), result, titles);
+      if (gap) { console.error(gap); code ||= 1; }
+    }
+  }
   record = {
     startedAt, completedAt: new Date().toISOString(), package: installed.name, version: installed.version,
     installedFrom: published ? spec : `recstead-${manifest.version}.tgz`, publicImportsWithoutAliases: true,

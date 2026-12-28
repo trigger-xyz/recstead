@@ -67,9 +67,11 @@ import { createDictationAdapter } from '@/lib/dictation-adapter';
 import { transcribeInBrowser } from '@/lib/transcribe-in-browser';
 
 const [dictation] = useState(
-  () => createDictationAdapter(transcribeInBrowser),
+  () => createDictationAdapter(transcribeInBrowser, { deadline: false }),
 );
 ```
+
+`deadline: false` is for the first use, which can take minutes. Otherwise the adapter gives up after two. This function looks after itself: it gives up when nothing has moved for five minutes.
 
 ## With a route you have already
 
@@ -124,7 +126,7 @@ export function DictationProblem() {
 }
 ```
 
-Put it anywhere inside `AssistantRuntimeProvider`. The four codes are the same as from assistant-ui's own adapter. Every other failure has [a code of Recstead](../guide/api.md#results-and-failures).
+Put it anywhere inside `AssistantRuntimeProvider`. The four codes are the same as from assistant-ui's own adapter. A text that has not come after two minutes counts as `network` too, also with a function of your own. Every other failure has [a code of Recstead](../guide/api.md#results-and-failures).
 
 ## What the adapter takes care of
 

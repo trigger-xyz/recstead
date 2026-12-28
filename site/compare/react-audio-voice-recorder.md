@@ -10,7 +10,7 @@ With React 19, a page that imports `react-audio-voice-recorder` 2.2.0 fails with
 - `Cannot read properties of undefined (reading 'ReactCurrentDispatcher')` in development
 - `Cannot read properties of undefined (reading 'ReactCurrentOwner')` in a production build. In Next.js, `next build` stops with "Error occurred prerendering page"
 
-Firefox and Safari word it differently, but name the same two.
+Firefox and WebKit word it differently, but name the same two.
 
 Nothing is wrong in your project. The package contains a copy of React 18's JSX runtime, and that copy looks for a part of React that version 19 no longer has. npm does not warn you, because the package declares that it works with every version from 16.2 on.
 

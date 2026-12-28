@@ -137,13 +137,17 @@ test('server rendering is idle and does not acquire a microphone or make object 
   const urls = mockObjectUrls(t);
   const borrowed = borrowedRecorder();
   borrowed.setStatus('recording');
+  let views;
   function View() {
     const owned = useRecorder();
     const observed = useRecorderSession(borrowed);
+    views = [owned, observed];
     const url = useRecordingUrl({ blob: new Blob(['server']) });
     return React.createElement('p', null, `${owned.status}/${observed.status}/${url}`);
   }
   assert.equal(renderToString(React.createElement(View)), '<p>idle/idle/null</p>');
+  const data = value => JSON.parse(JSON.stringify(value));
+  for (const view of views) assert.deepEqual(data(view), data(createRecorder().getSnapshot()), 'everything is as in a recorder that was just made');
   assert.equal(borrowed.listeners.size, 0);
   assert.equal(borrowed.events.size, 0);
   assert.equal(urls.created.length, 0, 'a URL made during a server render could never be revoked');
@@ -208,7 +212,27 @@ test('StrictMode replays effects with a usable fresh controller and unmount rele
     assert.deepEqual([error.code, error.phase, error.message], ['NOT_READY', 'command', 'The recorder is not mounted.']);
     return true;
   });
-  await assert.rejects(view.stop(), { code: 'NOT_READY' });
+  for (const command of ['stop', 'pause', 'resume', 'cancel', 'reset']) await assert.rejects(view[command](), { code: 'NOT_READY' }, command);
+});
+
+test('every command reaches the recorder through either hook, and neither needs a callback', async t => {
+  const browser = installBrowser(t);
+  const problems = t.mock.method(console, 'error', () => {});
+  const shared = createRecorder();
+  for (const useView of [() => useRecorder(), () => useRecorderSession(shared)]) {
+    let view;
+    function View() { view = useView(); return null; }
+    await act(async () => browser.root.render(React.createElement(View)));
+    const after = async command => { await act(async () => { await view[command](); }); return view.status; };
+    for (const [command, status] of [['start', 'recording'], ['pause', 'paused'], ['resume', 'recording'], ['stop', 'ready']]) assert.equal(await after(command), status);
+    assert.equal(await view.result.blob.text(), 'test recording');
+    assert.equal(await after('reset'), 'idle');
+    assert.equal(view.result, null);
+    assert.equal(await after('start'), 'recording');
+    assert.equal(await after('cancel'), 'idle');
+  }
+  await act(async () => { await shared.dispose(); });
+  assert.deepEqual(problems.mock.calls.map(call => call.arguments), []);
 });
 
 test('owned actions are ready in the component layout effect', async t => {
@@ -312,6 +336,31 @@ test('new committed options affect the next start and callback changes do not re
   await act(async () => { await view.cancel(); });
   await act(async () => { await view.start(); });
   assert.deepEqual(browser.requests.map(request => request.audio.deviceId.exact), ['first', 'once', 'second', 'second']);
+});
+
+test('an option that throws rejects the start of the hook too, and a start that is shared reads none', async t => {
+  const browser = installBrowser(t);
+  let view, given, armed = false;
+  const cause = new Error('from a getter');
+  const options = { get maxBytes() { if (armed) throw cause; return 1024; } };
+  // Not as a prop: a development build of React looks into those itself.
+  function View() { view = useRecorder(given); return null; }
+  const render = next => { given = next; return act(async () => browser.root.render(React.createElement(View))); };
+  const refused = promise => act(async () => { await assert.rejects(promise, error => error.code === 'INVALID_OPTIONS' && error.cause === cause); });
+  await render(options);
+  armed = true;
+  // Both used to throw at once, past the catch() of the caller.
+  await refused(view.start());
+  await render(undefined);
+  await refused(view.start(options));
+  assert.equal(browser.requests.length, 0);
+  armed = false;
+  await render(options);
+  await act(async () => { await view.start(); });
+  armed = true;
+  await act(async () => { assert.equal((await view.start()).sessionId, view.sessionId); });
+  await act(async () => { await assert.rejects(view.start(options), { code: 'BUSY' }); });
+  assert.deepEqual([view.status, browser.requests.length], ['recording', 1]);
 });
 
 test('a suspended uncommitted render cannot install new options or callbacks', async t => {
@@ -649,6 +698,7 @@ test('a recording clock mounted in the middle of a recording never shows an olde
   assert.equal(paint(timing, 100), '3400');
   now = 12000;
   assert.equal(paint({ activeMs: 0, activeSince: 11950 }, 10), '50', 'another recording');
+  assert.equal(paint({ activeMs: 0, activeSince: 11951.25 }, 1), '48', 'the smallest step is a millisecond');
   unmount();
   // Two clocks on one recording: each renders for its own changes, and for nothing else.
   const ticks = [];

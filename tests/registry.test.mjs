@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { format } from 'node:util';
 import test from 'node:test';
-import { transform } from 'esbuild';
+import { build, transform } from 'esbuild';
+import { JSDOM, VirtualConsole } from 'jsdom';
 import { codeBlocks } from '../scripts/lib/docs.mjs';
 
 // What `npx shadcn add trigger-xyz/recstead/...` installs. The browser behavior of the components is tested in
@@ -121,29 +122,49 @@ test('the transcription route names each format, and refuses what it cannot tran
   delete process.env.OPENAI_API_KEY;
   assert.deepEqual(await post('audio/webm', audio), [500, { error: 'The server has no API key' }]);
   assert.match(logged.pop(), /OPENAI_API_KEY.*\.env\.local/);
-  process.env.OPENAI_API_KEY = 'test-key';
+  // Node.js would repeat such a key in its message that the header is not valid.
+  for (const key of ['', ' ', 'test-key\nof two lines', 'test-key\u0001', 'test-key…']) {
+    process.env.OPENAI_API_KEY = key;
+    assert.deepEqual(await post('audio/webm', audio), [500, { error: 'The server has no API key' }]);
+    assert.doesNotMatch(logged.pop(), /test-key/);
+  }
+  assert.equal(sent.length, 0);
+  // A line break at its end is common, and harmless.
+  process.env.OPENAI_API_KEY = 'test-key\n';
 
-  for (const [type, name] of [['audio/webm;codecs=opus', 'recording.webm'], ['audio/ogg; codecs=opus', 'recording.ogg'], ['audio/mp4; codecs=mp4a.40.2', 'recording.m4a']]) {
+  for (const [type, name] of [['audio/webm;codecs=opus', 'recording.webm'], ['audio/ogg; codecs=opus', 'recording.ogg'], ['audio/mp4; codecs=mp4a.40.2', 'recording.m4a'], ['Audio/WebM', 'recording.webm']]) {
     assert.deepEqual(await post(type, audio), [200, { text: 'Hello.' }]);
     const { address, method, headers, body } = sent.pop();
     assert.deepEqual([address, method, headers], ['https://api.openai.com/v1/audio/transcriptions', 'POST', { Authorization: 'Bearer test-key' }]);
     const file = body.get('file');
-    assert.deepEqual([file.name, file.type, new Uint8Array(await file.arrayBuffer()), body.get('model')], [name, type.split(';')[0], audio, 'gpt-transcribe']);
+    assert.deepEqual([file.name, file.type, new Uint8Array(await file.arrayBuffer()), body.get('model')], [name, type.split(';')[0].toLowerCase(), audio, 'gpt-transcribe']);
   }
 
   await refusesBySize(post, () => sent.at(-1).body.get('file').arrayBuffer());
-  for (const type of ['audio/wav', 'text/html', '']) assert.deepEqual(await post(type, audio), [415, { error: 'Unsupported audio format' }]);
+  for (const type of ['audio/wav', 'text/html', '', 'constructor', '__proto__']) assert.deepEqual(await post(type, audio), [415, { error: 'Unsupported audio format' }]);
   assert.deepEqual(sent.map(({ body }) => body.get('file').size), [4 * MEBIBYTE, 4 * MEBIBYTE], 'Only what is small enough is sent.');
 
+  // Some services repeat the key that they got, each in its own way, so what they say stays out of the log.
+  process.env.OPENAI_API_KEY = 'test/key';
+  const refusal = (error, status) => () => Response.json({ error }, { status });
   const failures = [
-    [() => new Response('The key is wrong', { status: 401 }), 'Error: 401 The key is wrong'],
-    [() => Response.json({ message: 'Hello' }), 'Error: The answer has no text'],
+    [refusal({ message: 'Incorrect API key provided: test/key', type: 'invalid_request_error', param: null, code: 'invalid_api_key' }, 401), 'Error: The API answered 401 (invalid_api_key)'],
+    [refusal({ message: 'test/key sent an empty file', type: 'invalid_request_error', param: 'file', code: null }, 400), 'Error: The API answered 400 (invalid_request_error)'],
+    [refusal({ code: 'Unknown test/key', type: ['test/key'] }, 401), 'Error: The API answered 401 (?)'],
+    [refusal('Unknown test/key', 401), 'Error: The API answered 401 (?)'],
+    [() => new Response(String.raw`{"error":"Unknown test\/key"}`, { status: 401 }), 'Error: The API answered 401 (?)'],
+    [() => new Response('Unknown test/key', { status: 500 }), 'Error: The API answered 500 (?)'],
+    [() => new Response('test/key is wrong'), 'Error: The answer has no text'],
+    [() => Response.json(null), 'Error: The answer has no text'],
+    [() => Response.json({ message: 'test/key' }), 'Error: The answer has no text'],
     [() => { throw new TypeError('fetch failed'); }, 'TypeError: fetch failed'],
   ];
   for (const [next, reason] of failures) {
     answer = next;
     assert.deepEqual(await post('audio/webm', audio), [502, { error: 'Transcription failed' }]);
-    assert(logged.pop().startsWith(`Transcription failed ${reason}\n`), reason);
+    const line = logged.pop();
+    assert(line.startsWith(`Transcription failed ${reason}\n`), line);
+    assert.doesNotMatch(line, /test.{0,2}key/);
   }
 
   await cancels(post, logged, next => { answer = () => next(sent.at(-1).signal); });
@@ -166,10 +187,20 @@ test('the route with the AI SDK gives it the recording, and has the same limits'
 
   answer = () => ({ text: '' });
   assert.deepEqual(await post('audio/webm', audio), [200, { text: '' }], 'Silence is no failure.');
-  // The SDK's error has the request in it, and with it what the user said.
-  answer = ({ audio }) => { throw Object.assign(new Error('The key is wrong'), { requestBodyValues: { audio: Buffer.from(audio).toString('base64') } }); };
-  assert.deepEqual(await post('audio/webm', audio), [502, { error: 'Transcription failed' }]);
-  assert.equal(logged.pop(), 'Transcription failed Error: The key is wrong');
+  /** The SDK's errors have the request in them, and with it what the user said. Their message can repeat the key. */
+  const failure = (name, more) => ({ audio }) => { throw Object.assign(new Error('Refused test-key'), { name, requestBodyValues: { audio: Buffer.from(audio).toString('base64') }, ...more }); };
+  const last = Object.assign(new Error('Slow down, test-key'), { name: 'GatewayRateLimitError', statusCode: 429 });
+  for (const [next, reason] of [
+    [failure('GatewayAuthenticationError', { statusCode: 401 }), 'GatewayAuthenticationError 401'],
+    [failure('AI_RetryError', { lastError: last, errors: [last, last, last] }), 'GatewayRateLimitError 429'],
+    [failure('AI_APICallError'), 'AI_APICallError'],
+    // Node.js does this when a provider of the SDK sends a key with a line break inside.
+    [() => new Headers({ Authorization: 'Bearer test-key\nof two lines' }), 'TypeError'],
+  ]) {
+    answer = next;
+    assert.deepEqual(await post('audio/webm', audio), [502, { error: 'Transcription failed' }]);
+    assert.equal(logged.pop(), `Transcription failed ${reason}`);
+  }
 
   await cancels(post, logged, next => { answer = ({ abortSignal }) => next(abortSignal); });
 });
@@ -192,4 +223,48 @@ test('the recipes explain the same code that the registry installs', async () =>
   assert.equal(await block('transcribe', '// app/api/transcribe/route.ts'), await program(await readText('registry/transcribe-route.ts')));
   const [, watch = ''] = (await readText('registry/use-silence.ts')).split('Returns a function that ends the watch. */\n');
   assert.equal(await block('stop-on-silence', 'export function watchSilence'), await program(watch));
+});
+
+test('the components record in jsdom, with the stand-ins that the page about testing offers', async t => {
+  const standIns = codeBlocks(await readText('site/recipes/testing.md')).find(({ code }) => code.startsWith('// src/test/microphone.ts'))?.code;
+  assert(standIns, 'The page about testing has no stand-ins.');
+  /** The files of a project that uses the components. @type {import('esbuild').Plugin} */
+  const project = { name: 'project', setup({ onLoad, onResolve }) {
+    onResolve({ filter: /^@\// }, ({ path }) => path === '@/components/ui/button' ? { path, namespace: 'button' } :
+      { path: join(process.cwd(), path === '@/lib/utils' ? 'tests/fixtures/components/utils.ts' : `${path.replace(/^@\/\w+/, 'registry')}.tsx`) });
+    onLoad({ filter: /./, namespace: 'button' }, () => ({ loader: 'tsx', resolveDir: process.cwd(), contents: 'export const Button = ({ variant, size, ...props }) => <button type="button" {...props} />;' }));
+  } };
+  const { outputFiles: [script] } = await build({ bundle: true, write: false, format: 'iife', jsx: 'automatic', plugins: [project], stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `${standIns}
+    import { createRoot } from 'react-dom/client';
+    import { VoiceInput } from '@/components/voice-input';
+    import { VoiceRecorder } from '@/components/voice-recorder';
+    const root = createRoot(document.body);
+    const given = window.given = [];
+    window.microphone = installMicrophone();
+    window.leave = () => root.unmount();
+    root.render(<><VoiceInput onTranscript={text => given.push(text)} transcribe={async () => 'Words'} /><VoiceRecorder onSave={({ completion }) => { given.push(completion); }} /></>);` } });
+  const { window } = new JSDOM('<!doctype html><title>Test</title>', { url: 'https://recstead.test/', runScripts: 'outside-only', virtualConsole: new VirtualConsole() });
+  t.after(() => window.close());
+  const errors = [];
+  window.addEventListener('error', ({ message }) => errors.push(message));
+  const until = async (check, what) => {
+    for (const end = Date.now() + 5_000; !check(); await new Promise(done => { setTimeout(done, 5); })) {
+      assert(errors.length === 0 && Date.now() < end, [`Waited for ${what}. The page has: ${window.document.body.textContent}`, ...errors].join('\n'));
+    }
+  };
+  const button = name => [...window.document.querySelectorAll('button')].find(button => name === (button.getAttribute('aria-label') ?? button.textContent));
+  window.eval(script.text);
+  for (const [start, finish, given] of [['Start voice input', 'Insert as text', 'Words'], ['Record', 'Save', 'complete']]) {
+    await until(() => button(start), start);
+    button(start).click();
+    await until(() => button(finish) && window.microphone.isOn(), finish);
+    button(finish).click();
+    await until(() => window.given.at(-1) === given && !window.microphone.isOn(), given);
+  }
+  await until(() => button('Record'), 'Record');
+  button('Record').click();
+  await until(() => window.microphone.isOn(), 'the microphone');
+  window.leave();
+  await until(() => !window.microphone.isOn(), 'the end of the recording');
+  assert.deepEqual(errors, []);
 });

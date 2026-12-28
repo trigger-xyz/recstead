@@ -62,17 +62,6 @@ function reportObserverFailure(): void {
   }
 }
 
-function mergeOptions(defaults: RecorderOptions | undefined, overrides: RecorderOptions | undefined): RecorderOptions {
-  const merged = { ...defaults };
-  if (overrides) {
-    for (const key of Object.keys(overrides) as (keyof RecorderOptions)[]) {
-      const value = overrides[key];
-      if (value !== undefined) Object.assign(merged, { [key]: value });
-    }
-  }
-  return merged;
-}
-
 function createHost() {
   let attached: Recorder | null = null;
   let options: RecorderOptions | undefined;
@@ -87,14 +76,7 @@ function createHost() {
   }
 
   const actions: RecorderActions = {
-    start: overrides => {
-      if (!attached) return Promise.reject(notReady());
-      const status = attached.getSnapshot().status;
-      if (overrides === undefined && status !== 'idle' && status !== 'ready' && status !== 'failed') {
-        return attached.start();
-      }
-      return attached.start(mergeOptions(options, overrides));
-    },
+    start: overrides => attached ? attached.start(overrides) : Promise.reject(notReady()),
     stop: () => attached ? attached.stop() : Promise.reject(notReady()),
     pause: () => attached ? attached.pause() : Promise.reject(notReady()),
     resume: () => attached ? attached.resume() : Promise.reject(notReady()),
@@ -116,7 +98,10 @@ function createHost() {
     },
     attach(): void {
       if (attached) return;
-      const recorder: Recorder = createRecorder();
+      // The recorder looks its options up when a recording starts, and finds those of the latest render.
+      const recorder: Recorder = createRecorder(new Proxy<RecorderOptions>({}, {
+        get: (_, name) => options?.[name as keyof RecorderOptions],
+      }));
       attached = recorder;
       const unsubscribe = recorder.subscribe(() => {
         if (attached === recorder) notify();

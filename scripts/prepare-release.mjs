@@ -4,15 +4,12 @@ import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { EXISTING, TYPESCRIPT } from './lib/consumers.mjs';
 import { FIRST_TAG } from './lib/release.mjs';
+import { incomplete, workflowTitles } from './lib/workflows.mjs';
 
 // Bind every piece of release evidence to one tarball. Nothing here publishes.
+// RECSTEAD_REQUIRE_EVIDENCE="darwin=chromium,webkit linux=chromium,firefox" names the engines that must have run on each
+// platform. Without it, which GitHub does not allow, each engine is enough once, wherever it has recorded.
 const ENGINES = ['chromium', 'chrome', 'firefox', 'webkit'];
-/** The only workflows an engine that records may skip, each for a reason in docs/testing.md. */
-const CAPTURE_ONLY = 'an engine without MediaRecorder reports an unsupported environment and never requests capture';
-const FORCED_CLOSE = 'saving a retained draft reconnects after browser storage forcibly closes IndexedDB';
-const GENERATED_TONE = 'the generated-tone encoder check passes final-only and multiple-chunk output';
-/** @type {Record<string, string[]>} */
-const ALLOWED_SKIPS = { chromium: [CAPTURE_ONLY], chrome: [CAPTURE_ONLY], firefox: [CAPTURE_ONLY, FORCED_CLOSE, GENERATED_TONE], webkit: [CAPTURE_ONLY, FORCED_CLOSE] };
 // A report from an earlier run names a publish command; it must not outlive a run that fails.
 await rm('.artifacts/release-candidate.json', { force: true });
 /** Every named flag must be exactly true: a record written by an older or partial check is not evidence. */
@@ -44,8 +41,14 @@ assert.equal(hash, checked.tarballSha256, 'The tarball changed after its consume
 const sources = ['.artifacts/workflow-candidate.json', '.artifacts/container/workflow-candidate.json'].filter((path, index) => index === 0 || existsSync(path));
 /** @type {Record<string, { evidence: string; platform: string; version: string | null; mimeType: string | null; passed: string[]; skipped: string[] }[]>} */
 const engines = Object.fromEntries(ENGINES.map(name => [name, []]));
-/** The title of every workflow in any report. One that an engine never started is missing from its own. @type {Set<string>} */
-const workflowTitles = new Set();
+const titles = await workflowTitles();
+const required = (process.env.RECSTEAD_REQUIRE_EVIDENCE ?? '').split(' ').filter(Boolean).flatMap(entry => {
+  const [platform, names = ''] = entry.split('=');
+  return names.split(',').map(name => `${name} on ${platform}`);
+});
+assert(required.length > 0 || process.env.GITHUB_ACTIONS !== 'true', 'On GitHub, RECSTEAD_REQUIRE_EVIDENCE has to say which engines must have run on each platform.');
+/** @type {string[]} */
+const ran = [];
 for (const path of sources) {
   /** @type {Workflows} */
   const workflows = JSON.parse(await readFile(path, 'utf8'));
@@ -62,37 +65,34 @@ for (const path of sources) {
   for (const [name, result] of Object.entries(workflows.engines ?? {})) {
     assert(!chosen.length || chosen.includes(name), `${name} has a result but was not among the engines chosen in ${path}`);
     assert(typeof result.version === 'string' && result.version && typeof result.nativeRecorder === 'boolean' &&
-      [result.passed, result.failed, result.skipped].every(titles => Array.isArray(titles)), `${name} has a malformed result in ${path}`);
+      [result.passed, result.failed, result.skipped].every(list => Array.isArray(list)), `${name} has a malformed result in ${path}`);
     assert.equal(result.failed.length, 0, `${name} has failing workflows in ${path}: ${result.failed.join('; ')}`);
-    for (const title of [...result.passed, ...result.skipped]) workflowTitles.add(title);
+    const gap = incomplete(name, platform, result, titles);
+    assert(!gap, `${gap} (${path})`);
+    ran.push(`${name} on ${platform}`);
     // An engine build without MediaRecorder only proves the unsupported-environment path.
     if (result.nativeRecorder !== true) continue;
     // The engine has to have recorded: the format comes from an uploaded and decoded recording,
     // the resource counts from the repeated-session workflow. Reporting its identity is not enough.
     assert(typeof result.mimeType === 'string' && result.mimeType.startsWith('audio/') &&
       Number(result.resources?.sessionsPerApp) > 0, `${name} passed without recording in ${path}`);
-    const unexpected = result.skipped.filter(title => !ALLOWED_SKIPS[name]?.includes(title));
-    assert.equal(unexpected.length, 0, `${name} skipped workflows it must run in ${path}: ${unexpected.join('; ')}`);
     engines[name]?.push({ evidence: path, platform, version: result.version,
       mimeType: result.mimeType, passed: result.passed, skipped: result.skipped });
   }
 }
-for (const [name, results] of Object.entries(engines)) {
-  for (const { passed, skipped, evidence } of results) {
-    const missing = [...workflowTitles].filter(title => !passed.includes(title) && !skipped.includes(title));
-    assert.equal(missing.length, 0, `${name} did not run every workflow in ${evidence}: ${missing.join('; ')}`);
-  }
-}
+const absent = required.filter(one => !ran.includes(one));
+assert.equal(absent.length, 0, `There is no result for ${absent.join(', ')}.`);
 for (const name of ENGINES) {
   assert(engines[name]?.length, `${name} has no passing native-recording result for this tarball. Run npm run test:browser:container, or npm run test:browser on a host where ${name} launches.`);
 }
-/** @type {{ version: string; tarballSha256: string; typeChecks?: unknown; existing?: unknown; next?: Record<string, unknown> }} */
+/** @type {{ version: string; tarballSha256: string; typeChecks?: unknown; existing?: unknown; components?: Record<string, unknown>; next?: Record<string, unknown> }} */
 const consumers = JSON.parse(await readFile('.artifacts/consumer-check.json', 'utf8'));
 assert.equal(consumers.version, manifest.version, 'Consumer fixtures checked a different package version.');
 assert.equal(consumers.tarballSha256, hash, 'Consumer fixtures checked a different tarball.');
 assert.deepEqual(consumers.typeChecks, TYPESCRIPT, 'Consumer fixtures did not record every TypeScript check.');
 assert.deepEqual(consumers.existing, EXISTING.map(project => ({ ...project, recorded: true })), 'Consumer fixtures did not record in every existing project.');
-completed(consumers.next, ['productionBuild', 'serverRendered', 'recordedThroughHooks', 'routeChangeReleasedCapture', 'readmeExampleRecorded'], 'The Next.js consumer');
+completed(consumers.components, ['typesOfReact18', 'strictReactCompiler', 'renderedOnServer', 'examplesInOldTypeScript'], 'The project with the components');
+completed(consumers.next, ['productionBuild', 'serverRendered', 'recordedThroughHooks', 'routeChangeReleasedCapture', 'readmeExampleRecorded', 'recipeTranscribed'], 'The Next.js consumer');
 assert.equal(consumers.next?.hydrationErrors, 0, 'The Next.js consumer recorded hydration errors.');
 
 const publishCommand = `npm publish ${artifact} --access public --tag ${tag} --registry=https://registry.npmjs.org/`;

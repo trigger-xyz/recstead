@@ -37,7 +37,16 @@ export default function HandsFree() {
 
   return (
     <div>
-      <button onClick={() => void toggle().catch(() => {})}>
+      <button
+        type="button"
+        // A double click, or Enter held down, would end what has just begun.
+        onClick={event => {
+          if (event.detail < 2) void toggle().catch(() => {});
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && event.repeat) event.preventDefault();
+        }}
+      >
         {recording ? 'Stop' : 'Record'}
       </button>
       {recording && <p>Speak. The recording ends when you are quiet.</p>}
@@ -122,7 +131,7 @@ export function watchSilence(
         onSilence();
       }
     }, 100);
-    // Safari starts this suspended, and refuses if the watch ends first.
+    // WebKit starts this suspended, and refuses if the watch ends first.
     audio.resume().catch(() => {});
   } catch {
     // Without this, people still have the button.

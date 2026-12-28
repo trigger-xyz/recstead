@@ -5,7 +5,7 @@ description: Recstead, react-media-recorder, react-voice-visualizer and react-au
 
 # React audio recorders compared
 
-We make one of these, so do not take our word for it. [The script](https://github.com/trigger-xyz/recstead/blob/main/scripts/compare-recorders.mjs) behind this table installs the others from npm, takes Recstead from its repository, and prints what it finds. This is from 23 December 2026, in Chrome 158, Firefox 159 and WebKit 27.2. All three gave the same answers.
+We make one of these, so do not take our word for it. [The script](https://github.com/trigger-xyz/recstead/blob/main/scripts/compare-recorders.mjs) behind this table installs the others from npm, takes Recstead from its repository, and prints what it finds. This is from 23 December 2026, in Chrome 158, Firefox 159 and Playwright's WebKit 27.2. All three gave the same answers.
 
 | | Recstead | react-media-recorder | react-voice-visualizer | react-audio-voice-recorder |
 | --- | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ We make one of these, so do not take our word for it. [The script](https://githu
 | Microphone off after a stop | Yes | Yes | Yes | Yes |
 | Off after leaving | Yes | **No** | **No** | **No** |
 | Off if allowed after leaving | Yes | **No** | **No** | **No** |
-| Real file type | Yes | **No** | Yes | Yes |
+| Real file type by default | Yes | **No** | Yes | Yes |
 | A refusal gives | A code | A code | An error, briefly | An error |
 | Camera, screen | No | Yes | No | No |
 | Waveform | [Yes](../components/voice-input.md#the-waveform-alone) | No | Yes | Small |
@@ -25,7 +25,7 @@ We make one of these, so do not take our word for it. [The script](https://githu
 - **React 19:** `react-audio-voice-recorder` does not start with it. Its other answers are from React 18.
 - **Leaving** means that the component is removed while it records, as when somebody follows a link in your app. The browser then goes on to show that the page uses the microphone, and it does. You can see this for yourself: start a recording, go to another page of your app, and look at the sign for it in the tab.
 - **Allowed after leaving:** the browser asks for the microphone, the user goes elsewhere in your app, and answers only then.
-- **Real file type:** `react-media-recorder` calls every sound recording `audio/wav`. It is one [only if you ask for that](react-media-recorder.md#the-file-is-not-a-wav).
+- **Real file type by default:** `react-media-recorder` calls a sound recording `audio/wav`, unless you [set another option](react-media-recorder.md#the-file-is-not-a-wav). It is one only if you ask for that.
 - **An error, briefly:** `react-voice-visualizer` clears its `error` again at once. An effect sees it, and a message in your page does not stay.
 - **Compressed:** the code of the hook, minified and gzipped, without React. For `react-voice-visualizer` it includes the waveform.
 
@@ -60,9 +60,9 @@ It has nothing to stop while the browser still asks for the microphone. If the u
 
 ## The same recording in different browsers
 
-None of the four converts the recording that it gives you, unless you ask `react-media-recorder` for a WAV. You get WebM from Chromium, Ogg from Firefox and MP4 from Safari, and your server has to [accept all three](../problems/recording-formats.md).
+None of the four converts the recording that it gives you, unless you ask `react-media-recorder` for a WAV. You get WebM from Chromium, Ogg from Firefox and MP4 from WebKit, and your server has to [accept all three](../problems/recording-formats.md).
 
-The Record plugin of wavesurfer.js 8.1.6 is different: it makes WebM in every browser that can. Players do not know [how long](../problems/no-duration.md) such a recording from Firefox or Safari is, and an ordinary player in Chrome [does not play](../problems/firefox-webm.md) the one from Firefox at all. `fixWebmDuration` cures both, whatever made the file:
+The Record plugin of wavesurfer.js 8.1.6 is different: it makes WebM in every browser that can. Players do not know [how long](../problems/no-duration.md) such a recording from Firefox or WebKit is, and an ordinary player in Chrome [does not play](../problems/firefox-webm.md) the one from Firefox at all. `fixWebmDuration` cures both, whatever made the file:
 
 ```ts
 import { fixWebmDuration } from 'recstead/webm';

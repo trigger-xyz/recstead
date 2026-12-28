@@ -18,11 +18,25 @@ export async function POST(request: Request) {
     return Response.json({ text })
   } catch (error) {
     // When the user cancels, that is no failure, and nobody reads this answer.
-    // Log only the message: the SDK's errors contain the whole recording.
     if (!request.signal.aborted)
-      console.error("Transcription failed", String(error))
+      console.error("Transcription failed", reasonOf(error))
     return refuse(502, "Transcription failed")
   }
+}
+
+/**
+ * For your log, such as "GatewayAuthenticationError 401". The message can repeat your key, and the rest of
+ * the error contains the whole recording.
+ */
+function reasonOf(error: unknown): string {
+  const { name, statusCode, lastError } = error as {
+    name?: string
+    statusCode?: number
+    lastError?: unknown
+  }
+  // The SDK tries again by itself. This is why it gave up.
+  if (lastError) return reasonOf(lastError)
+  return [name, statusCode].join(" ").trim()
 }
 
 /** The recording, or null if it is empty or too large. */

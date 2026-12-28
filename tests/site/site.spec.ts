@@ -7,6 +7,7 @@ import { codeBlocks } from '../../scripts/lib/docs.mjs';
 import { firefoxHome } from '../../scripts/lib/firefox.mjs';
 import { assertReleased, captureFor, decodedSeconds, lacksNativeRecorder, observeCapture, playback, usesGeneratedSource, webAudioStarts } from '../browser/capture.js';
 import { elements, inside } from '../helpers/webm.mjs';
+import { clickAgain, tabKey, tapTwice } from './application.js';
 
 // The site's own claims, tested where a reader meets them: the demo records, and what the
 // problem pages say about each engine is what that engine does now.
@@ -218,7 +219,7 @@ test('the home page recorder records, plays with its length, and leaving the pag
   await expect(button('Record again')).toBeFocused();
   await assertReleased(page);
   // The display now shows the whole recording, and no longer only its end.
-  if (listens) expect(await highest(0, 60)).toBeGreaterThan(10);
+  if (listens) await expect.poll(() => highest(0, 60)).toBeGreaterThan(10);
   const heard = await playback(page, 'Your recording');
   expect(heard.durationSeconds).toBeGreaterThan(0.5);
   expect(heard.ended).toBe(true);
@@ -230,6 +231,7 @@ test('the home page recorder records, plays with its length, and leaving the pag
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await button('Record again').click();
   await expect(recorder.getByRole('status')).toHaveText('Microphone on');
+  await expect.poll(() => highest(0, 80)).toBe(2);
   await captureFor(page, 700);
   expect(await highest(0, 80)).toBe(2);
   await page.getByRole('link', { name: 'Get started' }).click();
@@ -238,6 +240,54 @@ test('the home page recorder records, plays with its length, and leaving the pag
   // The document was not reloaded, so the site released the microphone, not the browser.
   expect(await page.evaluate(() => window.captureTest.requests)).toBe(2);
   expect(await page.evaluate(() => window.captureTest.urls.size)).toBe(0);
+});
+
+test('a double click, or Enter that is held down, presses the button of the demo once', async ({ page }) => {
+  await page.goto('demo');
+  const recorder = page.getByRole('region', { name: 'Recorder' });
+  const status = recorder.getByRole('status');
+  await expect(page.locator('.instrument')).not.toHaveAttribute('inert');
+  const hold = async () => {
+    for (let repeat = 0; repeat < 6; repeat++) { await page.keyboard.down('Enter'); await page.waitForTimeout(50); }
+    await page.keyboard.up('Enter');
+  };
+  await recorder.getByRole('button', { name: 'Record' }).click();
+  await clickAgain(page);
+  await expect(status).toHaveText('Microphone on');
+  await page.waitForTimeout(500);
+  await expect(status).toHaveText('Microphone on');
+  await recorder.getByRole('button', { name: 'Stop' }).focus();
+  await hold();
+  await expect(recorder.getByRole('button', { name: 'Record again' })).toBeFocused();
+  await expect(recorder.getByLabel('Your recording')).toBeVisible();
+  await hold();
+  await expect(status).toHaveText('Microphone on');
+  await recorder.getByRole('button', { name: 'Stop' }).click();
+  await clickAgain(page);
+  await expect(recorder.getByRole('button', { name: 'Record again' })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(status).toHaveText('Microphone off');
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true });
+  test('two quick taps press the button of the demo once', async ({ page }) => {
+    await page.goto('demo');
+    const recorder = page.getByRole('region', { name: 'Recorder' });
+    const status = recorder.getByRole('status');
+    const button = (name: string) => recorder.getByRole('button', { name, exact: true });
+    const discard = async () => { await button('Discard').click(); await expect(status).toHaveText('Microphone off'); };
+    await expect(page.locator('.instrument')).not.toHaveAttribute('inert');
+    for (const name of ['Record', 'Record again']) {
+      await tapTwice(page, button(name), button('Stop'), discard);
+      await captureFor(page, 700);
+      await expect(status).toHaveText('Microphone on');
+      await button('Stop').tap();
+      await expect(button('Record again')).toBeVisible();
+      await page.waitForTimeout(600);
+    }
+    await assertReleased(page);
+  });
 });
 
 test('the demo explains a refused microphone, and recovers', async ({ page }) => {
@@ -311,6 +361,127 @@ test('the recorder stands in the page before its script is there, and works from
   expect(await face.getByRole('button', { name: 'Record' }).boundingBox()).toEqual(place);
   await face.getByRole('button', { name: 'Record' }).click();
   await expect(face.getByRole('status')).toHaveText('Microphone on');
+});
+
+test('while only the script of the recorder is missing, the page says that it is still loading', async ({ page }) => {
+  let deliver = () => {};
+  const held = new Promise<void>(done => { deliver = done; });
+  await page.route(/\/mount\.[^/]+\.js$/, async route => { await held; await route.continue(); });
+  await page.goto('', { waitUntil: 'commit' });
+  const again = page.getByRole('link', { name: 'reload the page' });
+  await expect(page.locator('html')).toHaveClass(/ready/);
+  await expect(again).toBeHidden();
+  await expect(again).toBeInViewport({ timeout: 8_000 });
+  await expect(page.locator('.instrument')).toHaveAttribute('inert');
+  // The rest works meanwhile.
+  await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
+  await expect(page.getByText('Menu', { exact: true })).toBeHidden();
+  deliver();
+  await expect(page.locator('.instrument')).not.toHaveAttribute('inert');
+  await expect(again).toBeHidden();
+});
+
+test('the offer to reload loads the page again, although the rest of the site works', async ({ page }) => {
+  let asked = 0;
+  // The first request for the recorder is never answered.
+  await page.route(/\/mount\.[^/]+\.js$/, async route => { if (asked++ > 0) await route.continue(); });
+  await page.goto('', { waitUntil: 'commit' });
+  const again = page.getByRole('link', { name: 'reload the page' });
+  await expect(again).toBeInViewport({ timeout: 8_000 });
+  await expect(page.locator('html')).toHaveClass(/ready/);
+  await again.click();
+  await expect(page.locator('.instrument')).not.toHaveAttribute('inert');
+  await expect(again).toBeHidden();
+  await page.getByRole('button', { name: 'Record' }).click();
+  await expect(page.locator('.instrument').getByRole('status')).toHaveText('Microphone on');
+});
+
+test('when the scripts arrive, the keyboard goes from the plain menu to the real one', async ({ page, browserName }) => {
+  let deliver = () => {};
+  const held = new Promise<void>(done => { deliver = done; });
+  await page.route('**/*.js', async route => { await held; await route.continue(); });
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto('guide/start', { waitUntil: 'commit' });
+  const menu = page.locator('.plain-menu');
+  await expect(menu).toBeVisible({ timeout: 8_000 });
+  await page.locator('.VPNavBarTitle a').focus();
+  await page.keyboard.press(tabKey(browserName));
+  await page.keyboard.press('Enter');
+  await page.keyboard.press(tabKey(browserName));
+  await expect(menu.getByRole('link').first()).toBeFocused();
+  deliver();
+  await expect(page.locator('html')).toHaveClass(/ready/);
+  await expect(menu).toBeHidden();
+  await expect(page.locator('.VPNavBarHamburger')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.VPNavScreen')).toBeVisible();
+});
+
+test('if the scripts of the site do not arrive, a menu and a way to try again appear', async ({ page, browserName }) => {
+  await page.route('**/*.js', route => route.abort());
+  // A tablet has no room for the search next to all links of the menu, from the start.
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto('');
+  await expect(page.locator('.VPNavBarMenu').getByRole('link', { name: 'Demo' })).toBeVisible();
+  expect(await page.locator('.VPNavBarSearch').isVisible()).toBe(false);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('');
+  const again = page.getByRole('link', { name: 'reload the page' });
+  const menu = page.getByText('Menu', { exact: true });
+  await expect(page.locator('.instrument')).toBeVisible();
+  await expect(again).toBeHidden();
+  await expect(menu).toBeHidden();
+  await expect(again).toBeVisible({ timeout: 8_000 });
+  await expect(page.locator('.VPNavBarHamburger')).toBeHidden();
+  // The line leaves the last links of the page free.
+  for (const link of await page.locator('.site-footer').getByRole('link').all()) await link.click({ trial: true });
+  // The menu comes after the name of the site, and its links after that.
+  await page.locator('.VPNavBarTitle a').focus();
+  await page.keyboard.press(tabKey(browserName));
+  await expect(menu).toBeFocused();
+  await page.keyboard.press('Enter');
+  for (const item of await page.locator('.plain-menu').getByRole('link').all()) {
+    await page.keyboard.press(tabKey(browserName));
+    await expect(item).toBeFocused();
+  }
+  await menu.press('Enter');
+  await menu.click();
+  await page.locator('.plain-menu').getByRole('link', { name: 'Demo' }).click();
+  await expect(page.locator('main h1')).toContainText('Demo');
+  await expect(again).toBeInViewport({ timeout: 8_000 });
+  const place = await page.locator('.recorder-host').boundingBox();
+  // Nothing new lies on the links that a tablet shows.
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(menu).toBeHidden();
+  for (const link of await page.locator('.VPNavBarMenu').getByRole('link').all()) await link.click({ trial: true });
+  await page.setViewportSize({ width: 320, height: 720 });
+  // Chromium names each script that did not arrive.
+  expect(problems.filter(problem => !problem.startsWith('Failed to load resource'))).toEqual([]);
+  problems.length = 0;
+  await page.unroute('**/*.js');
+  await again.click();
+  await expect(page.locator('.instrument')).not.toHaveAttribute('inert');
+  await expect(page).toHaveURL(/\/demo\?reload$/);
+  await expect(again).toBeHidden();
+  // The message takes no room of its own.
+  expect(await page.locator('.recorder-host').boundingBox()).toEqual(place);
+  await expect(menu).toBeHidden();
+  await expect(page.locator('.VPNavBarHamburger')).toBeVisible();
+});
+
+test('on paper a page is its text and its code, in dark letters', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('guide/start');
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await page.emulateMedia({ colorScheme: 'dark', media: 'print' });
+  for (const part of ['.VPNavBarSearch', '.VPNavBarMenu', '.VPLocalNav', '.VPSidebar', '.VPDocFooter', '.site-footer', 'button.copy']) await expect(page.locator(part).first(), part).toBeHidden();
+  await expect(page.locator('main h1')).toBeVisible();
+  /** The brightest of the three colours, from 0 to 255. */
+  const brightness = (part: string) => page.locator(part).evaluateAll(elements => Math.max(...elements.flatMap(element => (/\d+, \d+, \d+/.exec(getComputedStyle(element).color)?.[0] ?? '255').split(', ').map(Number))));
+  expect(await brightness('main :is(h1, h2, p)')).toBeLessThan(100);
+  // The colours of code are for white paper: nothing in it is brighter than its green and its blue.
+  expect(await brightness('main pre code')).toBeLessThan(100);
+  expect(await page.locator('main pre .line span').evaluateAll(words => words.filter(word => { const parts = (/\d+, \d+, \d+/.exec(getComputedStyle(word).color)?.[0] ?? '').split(', ').map(Number); return parts.every(part => part > 150); }).length)).toBe(0);
 });
 
 test('every page fits a 320px phone', async ({ page }) => {
@@ -393,7 +564,6 @@ test('the duration page describes this engine, and its player fix works', async 
 
 test('Firefox starts a short recording late if its length is a little too long, as the page about fix-webm-duration says', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', 'WebKit does not play such a file at all, which is what the page is about.');
-  test.setTimeout(60_000);
   await page.goto('compare/fix-webm-duration');
   const [, claim = ''] = /then waits for (\d+) seconds/.exec(await page.locator('main').innerText()) ?? [];
   expect(Number(claim)).toBeGreaterThan(0);
@@ -416,7 +586,6 @@ test('Firefox starts a short recording late if its length is a little too long, 
 });
 
 test('the Firefox page describes what this engine does with recordings from Firefox', async ({ page, browserName }) => {
-  test.setTimeout(60_000);
   await page.goto('problems/firefox-webm');
   const message = codeBlocks(await readFile('site/problems/firefox-webm.md', 'utf8')).find(({ language }) => language === 'text')?.code ?? '';
   expect(message).not.toBe('');
@@ -456,7 +625,6 @@ test('the Firefox page describes what this engine does with recordings from Fire
 });
 
 test('the formats page says what this engine does with a recording from another one', async ({ page, browserName }) => {
-  test.setTimeout(60_000);
   await page.goto('problems/recording-formats');
   const files: Record<string, string> = { 'WebM from Chromium': 'chromium-sound.webm', 'Ogg from Firefox': 'firefox-sound.ogg', 'MP4 from WebKit': 'webkit-sound.m4a',
     'MP4 from Chrome': 'chrome-sound.m4a', 'WebM from Firefox': 'firefox-sound.webm' };
@@ -548,7 +716,6 @@ test('the file tool repairs and converts recordings, and says when it cannot', a
 });
 
 test('the formats page describes this engine', async ({ page, browser, browserName }) => {
-  test.setTimeout(60_000);
   await page.goto('problems/recording-formats');
   const engine = ENGINE[browserName] ?? '';
   await expect(page.getByText(`${engine} ${browser.version().split('.').slice(0, browserName === 'webkit' ? 2 : 1).join('.')}`).first()).toBeVisible();

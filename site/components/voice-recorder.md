@@ -96,6 +96,13 @@ A recording can end by itself just as somebody is about to click. So the buttons
 
 Screen readers are told when a recording starts, pauses and ends, when it is sent or discarded, and about each problem. They are not told that it plays, because they would talk over it.
 
+## In a dialog or a tab
+
+In a dialog that has been closed, nobody would see that the microphone is on. So the recording ends when no part of the recorder has been visible for a second, and one that plays stops. The microphone goes off as soon as the browser has delivered the last sound, and the recording is there when people come back.
+
+- **What counts as hidden:** a closed `<dialog>`, `display: none` and `visibility: hidden`. What only covers the recorder, moves it off the screen or makes it transparent does not count.
+- **What loses the recording:** a page that removes the component. The microphone goes off at once then. The dialogs and tabs of shadcn/ui usually remove what they hide. React's `<Activity>` has the same effect, and in development with strict mode so has a `<Suspense>` boundary that shows its fallback.
+
 ## Props
 
 | Prop | Meaning |

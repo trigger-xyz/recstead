@@ -8,7 +8,7 @@ description: A recording made with MediaRecorder shows no length, or 0.001 secon
 
 # MediaRecorder duration is Infinity, and how to fix it
 
-You record with `MediaRecorder`, play the result, and `audio.duration` is `Infinity`, or `0.001` if your code calls `requestData()`. The player shows no total time, and its seek bar does not work until the recording has played to the end. Video has the same problem.
+You record with `MediaRecorder`, play the result, and `audio.duration` is `Infinity`. If your code calls `start()` without a number and then `requestData()`, Chromium can also make it `0.001`. The player shows no total time, and its seek bar does not work until the recording has played to the end. Video has the same problem.
 
 The recording itself is fine. Two things are missing from the start of the file: its length, and the index that a player needs to jump to another place.
 
@@ -34,7 +34,7 @@ This adds both to the file, for sound and video. [How it works](#fix-4-write-the
 
 A WebM file states its length near the start. If you ask `MediaRecorder` for chunks, with `recorder.start(1000)` for example, the browser hands over the start of the file before it knows how long the recording will be. It cannot go back to fill the length in.
 
-`recorder.requestData()` has the same effect, and it is harder to recognise. After a `start()` without chunks, Chromium fills in one millisecond to keep the place, and wants to correct it at the end. `requestData()` hands that start over. Chrome and Firefox then take the recording for 0.001 seconds long, and nobody can jump beyond that. Chrome may show more after a moment, above all for a video, but still too little.
+`recorder.requestData()` has the same effect, and it is harder to recognise. After a `start()` without chunks, Chromium fills in one millisecond to keep the place, and wants to correct it at the end. A `requestData()` during the recording hands that start over. Chrome and Firefox then take the recording for 0.001 seconds long, and nobody can jump beyond that. Chrome may show more after a moment, above all for a video, but still too little.
 
 This is the length that Chrome 159 showed for recordings from Chromium 159, Firefox 159 and WebKit 27.2. The last column is a `start()` without chunks and a call of `requestData()`:
 
@@ -86,7 +86,7 @@ function findDuration(audio: HTMLAudioElement) {
 
 Call it before you set `audio.src`.
 
-This repairs one player, not the file. Anyone who downloads the recording, or plays it from your server, has the same problem. It also does not work in Firefox 159, which ignores the seek and learns the length of a WebM recording only after playing it once. And it does not help after `requestData()`: a player that believes in 0.001 seconds cannot be sent beyond them.
+This repairs one player, not the file. Anyone who downloads the recording, or plays it from your server, has the same problem. It also does not work in Firefox 159, which ignores the seek and learns the length of a WebM recording only after playing it once. And it does not help against 0.001 seconds: a player that believes in them cannot be sent beyond.
 
 ## Fix 3: record MP4
 
@@ -105,9 +105,9 @@ Chrome puts Opus sound into its MP4, not the usual AAC, so try the result wherev
 
 This fix also helps everyone who receives the file. `fixWebmDuration` takes the finished recording and returns it with its length and an index at the start:
 
-- It finds the length in the recording. You do not have to measure the time, and a pause cannot make it wrong. It also corrects the 0.001 seconds that `requestData()` leaves behind.
+- It finds the length in the recording. You do not have to measure the time, and a pause cannot make it wrong. It also corrects the 0.001 seconds that Chromium can leave there.
 - It takes what Chromium, Firefox and WebKit record as WebM, sound and video. That includes H.264 from Chrome, which is stored as Matroska, and sound that is not compressed. No frame is changed or encoded again.
-- A video without sound counts up to the start of its last picture. Browsers store no new one while nothing moves, so a recording that ends on a still picture gets too short a length. If yours can do that, measure the time without its pauses and pass it: `fixWebmDuration(recording, milliseconds)`. It counts if it is at least a second longer, and if the last picture comes after five seconds or more. In a shorter video, Firefox would [start 15 seconds late](../compare/fix-webm-duration.md#why-firefox-starts-late). Chrome and Firefox then show your time, although they still stop playing after the last picture that was stored. WebKit goes by the pictures alone.
+- A video without sound counts up to the start of its last picture. Browsers store no new one while nothing moves, so a recording that ends on a still picture gets too short a length. If yours can do that, measure the time without its pauses and pass it: `fixWebmDuration(recording, milliseconds)`. It counts if it is at least a second longer. If there are several pictures, the last one also has to come after five seconds or more: in a shorter video, Firefox would [start 15 seconds late](../compare/fix-webm-duration.md#why-firefox-starts-late). Chrome and Firefox then show your time, although they still stop playing after the last picture that was stored. WebKit goes by the pictures alone.
 - The length can be up to 60 milliseconds shorter than the sound. If a file says even a little more than Firefox can find out from its frames, a short recording starts late there, too.
 - It returns the same object when nothing is missing, or when it does not know the layout, so you can call it on every recording.
 - It reads the recording in pieces, so a video of several gigabytes needs little memory.
@@ -143,11 +143,11 @@ ffmpeg -i recording.webm -c copy fixed.webm
 
 ### Coming from another package
 
-If you use `fix-webm-duration`, [change the import, and use the promise](../compare/fix-webm-duration.md#fix-2-change-the-import) instead of a callback. The duration can stay in the call. It is worth the change, because [that package breaks playback in WebKit](../compare/fix-webm-duration.md), and does nothing above 2 GB or after `requestData()`.
+If you use `fix-webm-duration`, [change the import, and use the promise](../compare/fix-webm-duration.md#fix-2-change-the-import) instead of a callback. The duration can stay in the call. It is worth the change: 7 of our 9 recordings [no longer played in WebKit](../compare/fix-webm-duration.md) after that package, and above 2 GB it repaired nothing.
 
-We ran both packages below on [twelve recordings](https://github.com/trigger-xyz/recstead/tree/main/tests/fixtures/recordings) and played the results in Google Chrome 159 and WebKit 27.2, on December 24, 2026. Nine were made with `start(1000)`, three in each engine: sound, video with sound, and a canvas. The other three are from Chromium, with `requestData()` just before `stop()`.
+We ran both packages below on [twelve recordings](https://github.com/trigger-xyz/recstead/tree/main/tests/fixtures/recordings) and played the results in Google Chrome 159 and WebKit 27.2, on December 24, 2026. Nine were made with `start(1000)`, three in each engine: sound, video with sound, and a canvas. The other three are from Chromium, after `start()` without a number, with `requestData()` just before `stop()`.
 
-| Package | Right length in Chrome | After `requestData()` | Seeks and plays twice in Chrome | The same in WebKit |
+| Package | Right length in Chrome | The same after `start()` and `requestData()` | Seeks and plays twice in Chrome | The same in WebKit |
 | --- | --- | --- | --- | --- |
 | None | 0 of 9 | 0 of 3 | 7 of 9 | 9 of 9 |
 | `fix-webm-duration` 1.0.6 | 9 of 9, as long as you measured it well | 0 of 3 | 7 of 9 | 2 of 9 |
@@ -158,7 +158,7 @@ In Chrome, recordings with sound from Firefox [need the index](firefox-webm.md) 
 
 ## With Recstead
 
-If you record with Recstead, this is already done:
+If you record with Recstead, this is already done, unless [your limits](../guide/api.md#results-and-failures) for the size and for the time to finish leave no room for it.
 
 ```ts
 import { createRecorder } from 'recstead';
@@ -169,7 +169,7 @@ export const start = () => recorder.start();
 
 export async function finish() {
   const result = await recorder.stop();
-  return result?.blob; // Plays with its real length, also after an upload.
+  return result?.blob;
 }
 ```
 

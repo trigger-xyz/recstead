@@ -1,0 +1,37 @@
+fixWebmDuration makes recordings from every browser show their length, seek and play twice in this one
+a repaired recording starts at once when somebody presses play some time after it was loaded
+a recording whose data the application requested in between gains its length and an index
+a video without sound shows the length that the application measured, and one with sound its own
+a recording of a single packet, from Firefox, plays twice
+fixWebmDuration completes a recording of more than 2 GB, which Chrome cannot load as a whole
+toWav converts recordings from every browser, and the one made here, to the requested rate
+engine identity
+an engine without MediaRecorder reports an unsupported environment and never requests capture
+messages record native audio, preview, send complete bytes and reload accepted history
+the level meter hears a copy of the microphone, and an application that stops the copy keeps its recording
+sent message playback seeks forward and backward through the local HTTP endpoint
+a finished recording shows its real length, seeks near its end, plays to it and plays again
+WebM requested by the application shows its real length in every engine
+a form upload carries a file name and a type that match the recorded format
+a lost response retries the same bytes and identifier without another microphone request
+rejected uploads retry and stopping a pending request reports uncertain acceptance
+a pending send outlives its composer and a change of conversation
+clear timeout preserves local audio, restores controls and allows retry after server acceptance
+reloading after an unconfirmed clear reports current failures and clears a recovered error
+permission pending: close prevents late capture from creating a message
+permission pending: switch prevents late capture from creating a message
+permission pending: discard prevents late capture from creating a message
+denied microphone can be retried and closing an active composer releases capture
+partial native output cannot be sent as a completed message
+a microphone that goes before the browser confirms a command costs no sound, and nothing is confirmed
+a chosen microphone that is missing is an error, however the choice is written
+notes survive reload, navigate during recording, and delete all owned playback URLs
+long note titles keep the heading and New note inside desktop and narrow layouts
+failed save retains a downloadable draft; retry persists exactly one note
+notes reject partial output, discard late grants and release capture and URLs on pagehide
+notes recover from denied permission and unfinished drafts are not silently saved
+saving a retained draft reconnects after browser storage forcibly closes IndexedDB
+unavailable IndexedDB leaves recording and draft download usable
+repeated sessions return tracks, recorders and playback URLs to the baseline
+responsive layouts fit a narrow viewport
+the generated-tone encoder check passes final-only and multiple-chunk output

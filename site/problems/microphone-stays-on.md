@@ -94,7 +94,7 @@ export function Recorder() {
   const recording = recorder.status === 'recording';
   const toggle = () => (recording ? recorder.stop() : recorder.start());
   return (
-    <button onClick={() => void toggle().catch(() => {})}>
+    <button type="button" onClick={() => void toggle().catch(() => {})}>
       {recording ? 'Stop' : 'Record'}
     </button>
   );

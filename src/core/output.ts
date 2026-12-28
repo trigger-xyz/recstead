@@ -56,7 +56,7 @@ export function toFile(parts: BlobPart[], type: string, name = `recording.${exte
       if (file instanceof Blob && file.size === blob.size && (file as File).name === name) return file as File;
     } catch { /* The next one may work. */ }
   }
-  throw new Error('This page has replaced both File and FormData.');
+  throw new Error('There is no File here, and no FormData that makes one, or a script has replaced both.');
 }
 
 export function isWebm(value: string): boolean {

@@ -14,7 +14,7 @@ export * from './core/index.js';
 export { createRecorder } from './controller.js';
 export { getCapabilities } from './platform.js';
 export { isRecorderFailure } from './errors.js';
-export type { Capabilities, Recorder, RecorderErrorCode, RecorderEvent, RecorderFailure, RecorderOptions, RecorderSnapshot, RecorderSource, RecorderStatus, RecordingResult, RecordingWarning, SessionInfo, StopReason, WarningCode, } from './types.js';
+export type { Capabilities, CompleteRecording, PartialRecording, Recorder, RecorderErrorCode, RecorderEvent, RecorderFailure, RecorderOptions, RecorderSnapshot, RecorderSource, RecorderStatus, RecordingResult, RecordingWarning, SessionInfo, StopReason, WarningCode, } from './types.js';
 
 // core/types.d.ts
 export type RecorderStatus = 'idle' | 'acquiring' | 'initializing' | 'recording' | 'paused' | 'stopping' | 'finalizing' | 'ready' | 'failed' | 'disposed';
@@ -44,7 +44,8 @@ export interface SessionInfo {
     readonly requestedMimeType: string | null;
     readonly recorderMimeType: string;
 }
-export type StopReason = 'user' | 'duration-limit' | 'source-ended' | 'byte-limit' | 'recorder-stopped' | 'recorder-error' | 'finalization-timeout';
+/** Why a recording ended. Each reason belongs to one kind of result: a complete one or a partial one. */
+export type StopReason = CompleteRecording['reason'] | PartialRecording['reason'];
 export type WarningCode = 'track-muted' | 'track-unmuted' | 'track-disabled' | 'page-hidden' | 'mime-unknown' | 'mime-disagreement';
 export interface RecordingWarning {
     readonly code: WarningCode;
@@ -67,6 +68,16 @@ export interface RecordingResult {
     readonly wallMs: number;
     readonly warnings: readonly RecordingWarning[];
 }
+/** All of the audio. Only this comes from `stop()`, a `result` event and a snapshot that is `ready`. */
+export interface CompleteRecording extends RecordingResult {
+    readonly completion: 'complete';
+    readonly reason: 'user' | 'duration-limit' | 'recorder-stopped';
+}
+/** What was kept of a recording that failed. */
+export interface PartialRecording extends RecordingResult {
+    readonly completion: 'partial';
+    readonly reason: 'source-ended' | 'byte-limit' | 'recorder-error' | 'finalization-timeout';
+}
 export type RecorderErrorCode = 'UNSUPPORTED_ENVIRONMENT' | 'INSECURE_CONTEXT' | 'PERMISSION_DENIED' | 'DEVICE_NOT_FOUND' | 'DEVICE_UNAVAILABLE' | 'CONSTRAINTS_UNSATISFIED' | 'UNSUPPORTED_FORMAT' | 'INVALID_SOURCE' | 'SOURCE_ENDED' | 'RECORDING_FAILED' | 'INITIALIZATION_TIMEOUT' | 'FINALIZATION_TIMEOUT' | 'BUFFER_LIMIT' | 'EMPTY_OUTPUT' | 'MIME_MISMATCH' | 'BUSY' | 'INVALID_STATE' | 'INVALID_OPTIONS' | 'NOT_READY' | 'CANCELLED' | 'ACQUISITION_PENDING' | 'DISPOSED';
 export interface RecorderFailure extends Error {
     readonly name: 'RecorderFailure';
@@ -75,7 +86,7 @@ export interface RecorderFailure extends Error {
     readonly sessionId?: string;
     readonly nativeName?: string;
     readonly cause?: unknown;
-    readonly partial?: RecordingResult;
+    readonly partial?: PartialRecording;
 }
 /** Check the `status`, and TypeScript knows whether there is a result or an error. */
 export type RecorderSnapshot = {
@@ -89,13 +100,13 @@ export type RecorderSnapshot = {
     };
 } & ({
     readonly status: 'ready';
-    readonly result: RecordingResult;
+    readonly result: CompleteRecording;
     readonly error: null;
 }
 /** The result is what was kept of a recording that broke off, if there is anything. */
  | {
     readonly status: 'failed';
-    readonly result: RecordingResult | null;
+    readonly result: PartialRecording | null;
     readonly error: RecorderFailure;
 } | {
     readonly status: Exclude<RecorderStatus, 'ready' | 'failed'>;
@@ -107,7 +118,7 @@ export type RecorderEvent = {
     readonly snapshot: RecorderSnapshot;
 } | {
     readonly type: 'result';
-    readonly result: RecordingResult;
+    readonly result: CompleteRecording;
 } | {
     readonly type: 'error';
     readonly error: RecorderFailure;
@@ -117,7 +128,7 @@ export type RecorderEvent = {
 };
 export interface Recorder {
     start(options?: RecorderOptions): Promise<SessionInfo>;
-    stop(): Promise<RecordingResult | null>;
+    stop(): Promise<CompleteRecording | null>;
     pause(): Promise<void>;
     resume(): Promise<void>;
     cancel(): Promise<void>;
@@ -167,12 +178,24 @@ export declare function useRecordingTime(recorder: Pick<RecorderSnapshot, 'timin
 export declare function useRecordingUrl(result: RecordingResult | null): string | null;
 
 // webm.d.ts
-/** A `File`, where the platform declares one. The types of Node.js 18 do not. */
+/** A `File`. The types of Node.js 18 have it in `node:buffer` only, and what they have in common is the name. */
 type NamedFile = typeof globalThis extends {
     File: {
         prototype: infer Named;
     };
-} ? Named : never;
+} ? Named : Blob & {
+    readonly name: string;
+    readonly lastModified: number;
+};
+/** A `Blob` or `File` whose types are not those of the browser, such as one from `node:buffer` in a project that has both. */
+interface OtherBlob {
+    readonly size: number;
+    readonly type: string;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    text(): Promise<string>;
+    stream(): unknown;
+    slice(start?: number, end?: number, type?: string): OtherBlob;
+}
 /**
  * Adds what the browser leaves out of a WebM recording when it delivers it in chunks: the length and an
  * index. With them, a player shows the length, seeks at once and can play the recording again. The frames
@@ -185,10 +208,15 @@ type NamedFile = typeof globalThis extends {
  * more precisely.
  *
  * Resolves to the same object if nothing is missing, or if the file is not built the way browsers build one.
- * Rejects only if the recording cannot be read. Also works in Node.js.
+ * Rejects if the recording cannot be read, or if it has a file name and nothing here can make a `File`.
+ * Also works in Node.js.
  */
 export declare function fixWebmDuration(recording: NamedFile, milliseconds?: number): Promise<NamedFile>;
 /** The same for a recording without a file name. */
+export declare function fixWebmDuration(recording: Blob, milliseconds?: number): Promise<Blob>;
+/** The same for a `Blob` or `File` from `node:buffer`, in a project that also has the types of a browser. */
+export declare function fixWebmDuration<Recording extends OtherBlob>(recording: Recording, milliseconds?: number): Promise<ReturnType<Recording['slice']> & Pick<Recording, Extract<keyof Recording, 'name' | 'lastModified' | 'webkitRelativePath'>>>;
+/** Again without a file name. TypeScript goes by the last declaration where the function is passed on, as in `loading.then(fixWebmDuration)`. */
 export declare function fixWebmDuration(recording: Blob, milliseconds?: number): Promise<Blob>;
 export {};
 

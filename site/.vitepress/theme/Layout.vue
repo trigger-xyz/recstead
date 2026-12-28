@@ -2,7 +2,7 @@
 import DefaultTheme from 'vitepress/theme-without-fonts';
 import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { useData, withBase } from 'vitepress';
-import { improveSearch } from './search.js';
+import { keepFocus } from './search.js';
 
 const { page, theme } = useData();
 /** The part of the site that a page is in, for the line above its title. The list of a part needs none. */
@@ -11,7 +11,13 @@ const section = computed(() => {
   return file !== 'index.md' && theme.value.sidebar.find((group: { items: { link: string }[] }) => group.items[0].link.startsWith(`/${name}/`));
 });
 let leave: (() => void) | undefined;
-onMounted(() => { leave = improveSearch(); });
+onMounted(() => {
+  leave = keepFocus();
+  // From here on everything on the page works. The plain menu goes, and what has the focus in it would lose it.
+  const inMenu = document.activeElement?.closest('.plain-menu');
+  document.documentElement.classList.add('ready');
+  if (inMenu) document.querySelector<HTMLElement>('.VPNavBarHamburger')?.focus();
+});
 onBeforeUnmount(() => leave?.());
 </script>
 
@@ -38,5 +44,10 @@ onBeforeUnmount(() => leave?.());
       </details>
     </template>
     <template #doc-after><SiteFooter /></template>
+    <template #layout-bottom>
+      <!-- With another address the browser asks for the page again, and does not take the one that it has kept.
+        The target keeps the router of the site from treating it as a page that is here already. -->
+      <p class="late" role="note" data-nosnippet>This page is still loading. If a button does nothing, <a href="?reload" target="_self">reload the page</a>.</p>
+    </template>
   </DefaultTheme.Layout>
 </template>

@@ -11,6 +11,9 @@ import { join, resolve } from 'node:path';
 // With --site first, the container builds and tests the documentation site instead.
 const site = process.argv[2] === '--site';
 const playwrightArgs = process.argv.slice(site ? 3 : 2);
+// Every engine of the image has to run, or all that were chosen.
+const chosen = playwrightArgs.filter(argument => argument.startsWith('--project=')).map(argument => argument.slice('--project='.length));
+const engines = ['chromium', 'firefox', 'webkit'].filter(name => !chosen.length || chosen.includes(name));
 /** @type {{ version: string }} */
 const manifest = JSON.parse(await readFile('package.json', 'utf8'));
 /** @type {{ version: string }} */
@@ -38,7 +41,7 @@ try {
   // COPYFILE_DISABLE and --no-xattrs keep what macOS notes about its files out of the archive.
   const archive = spawn('tar', ['--no-xattrs', '-cf', '-', '-T', list], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, COPYFILE_DISABLE: '1' } });
   const container = spawn('docker', ['run', '--rm', '-i', '--init', '--ipc=host',
-    '-e', 'CI=1', '-e', 'RECSTEAD_REQUIRE_ENGINES=chromium,firefox,webkit',
+    '-e', 'CI=1', '-e', `RECSTEAD_REQUIRE_ENGINES=${engines.join(',')}`,
     '-v', 'recstead-npm-cache:/root/.npm', '-v', `${output}:/work/.artifacts`,
     image, 'bash', '-c', steps, 'recstead', ...playwrightArgs], { stdio: ['pipe', 'inherit', 'inherit'] });
   archive.stdout.pipe(container.stdin);

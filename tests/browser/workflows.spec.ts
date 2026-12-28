@@ -441,6 +441,69 @@ test('partial native output cannot be sent as a completed message', async ({ pag
   }
 });
 
+test('a microphone that goes before the browser confirms a command costs no sound, and nothing is confirmed', async ({ page }) => {
+  await page.goto('/vanilla/');
+  for (const [command, moment] of [['start', 'before'], ['start', 'after'], ['pause', 'after'], ['resume', 'after']] as const) {
+    await page.evaluate(async ({ entry, command }) => {
+      const { createRecorder }: typeof import('recstead') = await import(entry);
+      const recorder = createRecorder();
+      Object.assign(window, { losing: recorder });
+      if (command !== 'start') await recorder.start();
+    }, { entry: '/@id/recstead', command });
+    if (command !== 'start') await captureFor(page, 700);
+    const outcome = await page.evaluate(async ({ command, moment }) => {
+      const { losing } = window as unknown as { losing: import('recstead').Recorder };
+      const code = (error: import('recstead').RecorderFailure) => error.code;
+      const lose = () => { window.captureTest.tracks.at(-1)?.stop(); };
+      if (command === 'resume') await losing.pause();
+      const states: string[] = [];
+      losing.onEvent(event => {
+        if (event.type !== 'state') return;
+        states.push(event.snapshot.status);
+        // The recorder of the browser is asked to start right after this. It says later that it has.
+        if (event.snapshot.status !== 'initializing') return;
+        if (moment === 'before') lose(); else queueMicrotask(lose);
+      });
+      const asked = losing[command]().then(() => 'confirmed', code);
+      if (command !== 'start') lose();
+      const outcome = { answer: await asked, states, code: await losing.stop().then(() => 'complete', code), bytes: losing.getSnapshot().result?.bytes ?? 0 };
+      await losing.dispose();
+      return outcome;
+    }, { command, moment });
+    expect(outcome, `${moment} ${command}()`).toMatchObject({ answer: command === 'start' ? 'SOURCE_ENDED' : 'CANCELLED', code: 'SOURCE_ENDED' });
+    expect(outcome.states.filter(status => status === 'recording' || status === 'paused'), command).toEqual([]);
+    if (command !== 'start') expect(outcome.bytes, `the sound before ${command}()`).toBeGreaterThan(500);
+    await assertReleased(page);
+  }
+});
+
+test('a chosen microphone that is missing is an error, however the choice is written', async ({ page }) => {
+  await page.goto('/vanilla/');
+  const codes = await page.evaluate(async entry => {
+    const { createRecorder }: typeof import('recstead') = await import(entry);
+    const id = 'not-a-real-id';
+    const hidden = (name: string, value: unknown): object => Object.defineProperty({}, name, { value });
+    class Selection { get deviceId() { return { exact: id }; } }
+    class RecordOf { deviceId = { exact: id }; *[Symbol.iterator]() { yield* Object.entries(this); } }
+    const codes: Record<string, string> = {};
+    for (const [name, constraints] of Object.entries<object>({
+      plain: { deviceId: { exact: id } },
+      'a getter of a class': new Selection(),
+      'not enumerable': hidden('deviceId', { exact: id }),
+      'not enumerable, one level down': { deviceId: hidden('exact', id) },
+      'on a prototype without a prototype': Object.create(Object.assign(Object.create(null), { deviceId: { exact: id } })) as object,
+      'an object that is also a list': new RecordOf(),
+    })) {
+      const recorder = createRecorder({ source: { kind: 'microphone', constraints } });
+      codes[name] = await recorder.start().then(() => 'recorded with another microphone', (error: import('recstead').RecorderFailure) => error.code);
+      await recorder.dispose();
+    }
+    return codes;
+  }, '/@id/recstead');
+  expect(codes).toEqual(Object.fromEntries(Object.keys(codes).map(name => [name, 'CONSTRAINTS_UNSATISFIED'])));
+  expect(Object.keys(codes)).toHaveLength(6);
+});
+
 test('notes survive reload, navigate during recording, and delete all owned playback URLs', async ({ page }) => {
   await page.goto('/vanilla/'); await record(page, true);
   expect(await decodedSeconds(page, 'Note draft')).toBeGreaterThan(0.1);

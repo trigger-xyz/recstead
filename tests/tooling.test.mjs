@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readdir, readFile, realpath, symlink, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { EXISTING, TYPESCRIPT } from '../scripts/lib/consumers.mjs';
 import { changelogSection, codeBlocks, publicUnions, undefinedUnions, wrongVersions } from '../scripts/lib/docs.mjs';
 import { packedPackage } from '../scripts/lib/npm.mjs';
+import { incomplete, workflowTitles } from '../scripts/lib/workflows.mjs';
 
 const privacyScript = resolve('scripts/check-privacy.mjs');
 const releaseScript = resolve('scripts/prepare-release.mjs');
@@ -120,7 +121,9 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   const hash = createHash('sha256').update(bytes).digest('hex');
   const report = join(cwd, '.artifacts/release-candidate.json');
   const write = (/** @type {string} */ name, /** @type {unknown} */ value) => writeFile(join(cwd, name), JSON.stringify(value));
-  const run = () => spawnSync(process.execPath, [releaseScript], { cwd, encoding: 'utf8' });
+  /** What the environment adds. This test itself also runs on GitHub. @type {Record<string, string>} */
+  let settings = {};
+  const run = () => spawnSync(process.execPath, [releaseScript], { cwd, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', RECSTEAD_REQUIRE_EVIDENCE: '', ...settings } });
   const prepared = () => { const result = run(); assert.equal(result.status, 0, result.stderr); assert(existsSync(report)); };
   /** A refusal is a normal non-zero exit with its own diagnostic, and it leaves no report naming a publish command. */
   const refused = (/** @type {RegExp} */ diagnostic) => {
@@ -137,10 +140,14 @@ test('release preparation binds engine and consumer evidence to one tarball and 
     reactClientDirective: true, reactSharesCore: true, commonJsRequire: true, docsMatchPackage: true };
   const consumers = { version, tarballSha256: hash,
     typeChecks: [...TYPESCRIPT], existing: EXISTING.map(project => ({ ...project, recorded: true })),
-    next: { productionBuild: true, serverRendered: true, hydrationErrors: 0, recordedThroughHooks: true, routeChangeReleasedCapture: true, readmeExampleRecorded: true } };
-  const workflows = ['engine identity', 'messages record native audio', 'a finished recording shows its real length'];
+    components: { typesOfReact18: true, strictReactCompiler: true, renderedOnServer: true, examplesInOldTypeScript: true },
+    next: { productionBuild: true, serverRendered: true, hydrationErrors: 0, recordedThroughHooks: true, routeChangeReleasedCapture: true, readmeExampleRecorded: true, recipeTranscribed: true } };
+  const captured = ['messages record native audio', 'a finished recording shows its real length'];
+  const uncaptured = ['engine identity', 'responsive layouts fit a narrow viewport'];
+  const captureOnly = 'an engine without MediaRecorder reports an unsupported environment and never requests capture';
+  const workflows = [...uncaptured, ...captured];
   const engine = (/** @type {boolean} */ nativeRecorder) => ({ version: '1', nativeRecorder, mimeType: nativeRecorder ? 'audio/webm' : null,
-    resources: nativeRecorder ? { sessionsPerApp: 12 } : null, passed: nativeRecorder ? workflows : ['engine identity'], failed: [], skipped: [] });
+    resources: nativeRecorder ? { sessionsPerApp: 12 } : null, passed: nativeRecorder ? workflows : [...uncaptured, captureOnly], failed: [], skipped: nativeRecorder ? [captureOnly] : captured });
   const evidence = (/** @type {string} */ platform, /** @type {Record<string, unknown>} */ engines) => ({ version, tarballSha256: hash, exitCode: 0, publicImportsWithoutAliases: true, playwrightArguments: [], host: { platform }, engines });
   const host = evidence('darwin', { chromium: engine(true), chrome: engine(true), webkit: engine(true) });
   const container = evidence('linux', { chromium: engine(true), firefox: engine(true), webkit: engine(false) });
@@ -151,6 +158,9 @@ test('release preparation binds engine and consumer evidence to one tarball and 
     await write(name, value); refused(diagnostic); await write(name, records[name]);
   };
   await writeFile(join(cwd, '.artifacts', filename), bytes);
+  await mkdir(join(cwd, 'tests/browser'), { recursive: true });
+  const list = join(cwd, 'tests/browser/workflows.txt');
+  await writeFile(list, `${[...workflows, captureOnly].join('\r\n')}\r\n`);
   for (const [name, value] of Object.entries(records)) if (!name.includes('container')) await write(name, value);
   // The host alone has no Firefox result, so the release is not prepared.
   refused(/firefox has no passing native-recording result/);
@@ -170,16 +180,25 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   await refusedWith(linux, { ...container, exitCode: 1 }, /Browser workflow checks did not pass/);
   await refusedWith(linux, firefox({ failed: ['notes survive reload'] }), /firefox has failing workflows in .*: notes survive reload/);
   // An engine that only reported its identity, as a focused run would, has not recorded anything.
-  await refusedWith(linux, firefox({ passed: ['engine identity'], mimeType: null, resources: null }), /firefox passed without recording/);
+  await refusedWith(linux, firefox({ passed: ['engine identity'], mimeType: null, resources: null }), /firefox did not run every workflow: responsive layouts/);
+  await refusedWith(linux, firefox({ mimeType: null }), /firefox passed without recording/);
   await refusedWith(linux, firefox({ resources: null }), /firefox passed without recording/);
   await refusedWith(linux, firefox({ passed: 3 }), /firefox has a malformed result/);
   // Skips are limited to the documented ones, so a workflow cannot quietly stop running.
-  await refusedWith(linux, firefox({ skipped: ['a finished recording shows its real length'] }), /firefox skipped workflows it must run/);
-  // One that never started is in no list of its own engine. It is missed because the other engines ran it.
-  await refusedWith(linux, firefox({ passed: workflows.slice(0, 2) }), /firefox did not run every workflow in .*: a finished recording shows its real length/);
-  // Even when the only engine that ran it cannot record.
-  await refusedWith(linux, { ...container, engines: { ...container.engines, webkit: { ...engine(false), passed: ['engine identity', 'responsive layouts'] } } },
-    /chromium did not run every workflow in .*: responsive layouts/);
+  await refusedWith(linux, firefox({ skipped: ['a finished recording shows its real length', captureOnly] }), /firefox skipped workflows it must run/);
+  await refusedWith(linux, firefox({ passed: workflows.slice(0, 3) }), /firefox did not run every workflow: a finished recording shows its real length/);
+  // Only the WebKit that Playwright builds for other systems than macOS has no recorder. It has to say so, and to show the page.
+  await refusedWith(linux, firefox(engine(false)), /firefox reported no MediaRecorder on linux, where it has one/);
+  await refusedWith('.artifacts/workflow-candidate.json', { ...host, engines: { ...host.engines, webkit: engine(false) } }, /webkit reported no MediaRecorder on darwin/);
+  const silent = (/** @type {Record<string, unknown>} */ change) => ({ ...container, engines: { ...container.engines, webkit: { ...engine(false), ...change } } });
+  await refusedWith(linux, silent({ passed: uncaptured, skipped: [...captured, captureOnly] }), /webkit skipped workflows it must run: an engine without MediaRecorder/);
+  await refusedWith(linux, silent({ skipped: [] }), /webkit did not run every workflow: messages record native audio/);
+  // A workflow that is missing from every result is missed too, and so is one that nobody has put on the list.
+  await writeFile(list, [...workflows, captureOnly, 'a workflow that Playwright no longer finds'].join('\n'));
+  refused(/did not run every workflow: a workflow that Playwright no longer finds/);
+  await writeFile(list, workflows.join('\n'));
+  refused(/ran workflows that tests\/browser\/workflows\.txt does not list: an engine without MediaRecorder/);
+  await writeFile(list, [...workflows, captureOnly].join('\n'));
   await refusedWith(linux, firefox({ version: null }), /firefox has a malformed result/);
   await refusedWith(linux, { ...container, host: {} }, /did not record their platform/);
   // A run that selected tests is not evidence for the whole suite; choosing engines is fine, if the results agree with the choice.
@@ -190,6 +209,23 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   await write(hostRecord, { ...host, playwrightArguments: ['--project=chromium', '--project=chrome', '--project=webkit'] });
   prepared();
   await write(hostRecord, host);
+  // On GitHub each machine has to deliver the engines that it was asked for, those without a recorder too. One result from somewhere is not enough.
+  settings = { GITHUB_ACTIONS: 'true' };
+  refused(/RECSTEAD_REQUIRE_EVIDENCE has to say which engines/);
+  const jobs = await readFile('.github/workflows/ci.yml', 'utf8');
+  const [, demand = ''] = /RECSTEAD_REQUIRE_EVIDENCE: (.+)/.exec(jobs) ?? [];
+  const machines = [...jobs.matchAll(/os: (ubuntu|macos)-latest, engines: '([\w,]+)'/g)].map(([, os, names]) => `${os === 'macos' ? 'darwin' : 'linux'}=${names}`);
+  assert.deepEqual(demand.split(' ').sort(), machines.sort(), 'The evidence must be what the machines are asked for.');
+  settings = { GITHUB_ACTIONS: 'true', RECSTEAD_REQUIRE_EVIDENCE: demand };
+  refused(/There is no result for chrome on linux\./);
+  await write(linux, { ...container, engines: { ...container.engines, chrome: engine(true) } });
+  prepared();
+  await refusedWith(hostRecord, { ...host, engines: { webkit: engine(true) } }, /There is no result for chromium on darwin, chrome on darwin\./);
+  await write(linux, { ...container, engines: { chromium: engine(true), chrome: engine(true), firefox: engine(true) } });
+  refused(/There is no result for webkit on linux\./);
+  await write(linux, container);
+  settings = {};
+  prepared();
   // The package and consumer records must say what was checked, not only which tarball.
   const consumerRecord = '.artifacts/consumer-check.json';
   await refusedWith(consumerRecord, { ...consumers, existing: consumers.existing.slice(1) }, /Consumer fixtures did not record in every existing project/);
@@ -197,6 +233,7 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   await refusedWith(consumerRecord, { ...consumers, typeChecks: consumers.typeChecks.map(() => null) }, /did not record every TypeScript check/);
   await refusedWith(consumerRecord, { ...consumers, tarballSha256: 'stale' }, /Consumer fixtures checked a different tarball/);
   await refusedWith(consumerRecord, { version, tarballSha256: hash }, /did not record every TypeScript check/);
+  await refusedWith(consumerRecord, { ...consumers, components: undefined }, /project with the components did not record typesOfReact18/);
   await refusedWith(consumerRecord, { ...consumers, next: { ...consumers.next, productionBuild: false } }, /Next\.js consumer did not record productionBuild/);
   await refusedWith(consumerRecord, { ...consumers, next: { ...consumers.next, hydrationErrors: 1 } }, /recorded hydration errors/);
   await refusedWith('.artifacts/package-check.json', { ...packageCheck, reactSharesCore: undefined }, /package check did not record reactSharesCore/);
@@ -205,6 +242,30 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   prepared();
   await writeFile(join(cwd, '.artifacts', filename), 'Changed after validation');
   refused(/tarball changed after its consumer checks/);
+});
+
+test('the weekly run of a workflow does not cancel the run of a push', async () => {
+  let weekly = 0;
+  for (const name of await readdir('.github/workflows')) {
+    const workflow = await readFile(join('.github/workflows', name), 'utf8');
+    if (!/^ {2}schedule:$/m.test(workflow)) continue;
+    weekly += 1;
+    const group = /^concurrency:\n(?: {2}#.*\n)* {2}group: (.+)\n {2}cancel-in-progress: true$/m.exec(workflow)?.[1] ?? '';
+    assert(group.includes('${{ github.event_name }}') && group.includes('${{ github.ref }}'), `${name}: ${group}`);
+  }
+  assert(weekly > 0);
+});
+
+test('the list of browser workflows has the ones that some engines may skip, and each title once', async () => {
+  const titles = await workflowTitles();
+  assert.equal(new Set(titles).size, titles.length);
+  const recorded = { nativeRecorder: true, passed: titles, failed: [], skipped: [] };
+  assert.equal(incomplete('webkit', 'darwin', recorded, titles), null);
+  // Renaming one of these workflows has to change the reason for its skip as well.
+  const allowed = titles.filter(title => incomplete('firefox', 'linux', { ...recorded, passed: titles.filter(other => other !== title), skipped: [title] }, titles) === null);
+  assert.equal(allowed.length, 3, allowed.join('; '));
+  const required = titles.filter(title => incomplete('webkit', 'win32', { ...recorded, nativeRecorder: false, passed: titles.filter(other => other !== title), skipped: [title] }, titles) !== null);
+  assert.equal(required.length, 3, required.join('; '));
 });
 
 test('the packed package is read from both npm output formats', () => {
@@ -235,8 +296,11 @@ test('the docs check reads every public union and wants each value defined, and 
   // Naming a value in prose, or repeating the type, does not define it.
   assert.deepEqual(undefinedUnions(`It is \`idle\` or \`busy\`.\n${phase}\n${type}`, unions), ['Status has no definition for: idle, busy']);
   assert.deepEqual(undefinedUnions(`${table('`idle`', '`busy`')}\nThe \`phase: 'start' | 'end'\` field.\n\n${type}`, unions), ['Failure.phase has no definition for: start, end']);
+  // A union of what two types have needs a definition like any other.
+  const made = `${declarations}export interface Good {\n    readonly why: 'asked' | 'time';\n}\nexport interface Bad {\n    readonly why: 'gone';\n}\nexport type Why = Good['why'] | Bad['why'];\n`;
+  assert.deepEqual(publicUnions(made).slice(3), [{ name: 'Good', property: 'why', members: ['asked', 'time'] }, { name: 'Why', property: null, members: ['asked', 'time', 'gone'] }]);
   // A literal in a shape the check does not understand must not pass unnoticed.
-  assert.throws(() => publicUnions(`${declarations}export type Pair = ['left', 'right'];\n`), /was not recognized/);
+  for (const unknown of ["export type Pair = ['left', 'right'];", "export type Lost = Good['why'];"]) assert.throws(() => publicUnions(`${declarations}${unknown}\n`), /was not recognized/);
 });
 
 test('the docs check tells a stale version from a dependency and a future release', () => {
@@ -262,6 +326,17 @@ test('release notes are the first changelog section, which must be the current v
   assert.equal(changelogSection('# Changelog\n\n## 1.0.0\n\n- Only.\n', '1.0.0'), '- Only.');
   assert.throws(() => changelogSection(changelog, '1.0.0'), /first changelog section is 1\.1\.0, but package\.json has 1\.0\.0/);
   assert.throws(() => changelogSection('## 1.1.0\n\n## 1.0.0\n\n- Old.\n', '1.1.0'), /is empty/);
+  const linked = (/** @type {string} */ address) => `## 1.1.0\n\n- New, see [the page](${address}).\n\n## 1.0.0\n\n- [Old](docs/old.md).\n`;
+  assert.match(changelogSection(linked('https://example.com/docs'), '1.1.0'), /example\.com/);
+  assert.throws(() => changelogSection(linked('docs/api.md'), '1.1.0'), /links to docs\/api\.md\. The release notes need the whole address/);
+});
+
+test('the settings for Context7 keep to the limits of its schema', async () => {
+  // https://context7.com/schema/context7.json
+  /** @type {{ description: string; rules: string[] }} */
+  const { description, rules } = JSON.parse(await readFile('context7.json', 'utf8'));
+  assert(description.length <= 500);
+  assert.deepEqual(rules.filter(rule => rule.length > 255), []);
 });
 
 test('code blocks keep their language and line, and an unknown language or an open block is refused', () => {
@@ -276,6 +351,13 @@ test('the level meter in the integration guide is the one the browser workflows 
   const blocks = codeBlocks((await readFile('docs/integration.md', 'utf8')).replaceAll('\r\n', '\n'));
   const example = (await readFile('examples/react/level.tsx', 'utf8')).replaceAll('\r\n', '\n');
   assert(blocks.some(({ code }) => `${code}\n` === example), 'Copy examples/react/level.tsx into docs/integration.md.');
+});
+
+test('the first component is the same in the README, on the home page and on the page about testing', async () => {
+  const [first, ...others] = await Promise.all(['README.md', 'site/index.md', 'site/recipes/testing.md'].map(async page => codeBlocks((await readFile(page, 'utf8')).replaceAll('\r\n', '\n'))
+    .find(({ code }) => code.includes('export function VoiceRecorder()'))?.code.replace('// src/voice-recorder.tsx\n', '')));
+  assert(first);
+  for (const other of others) assert.equal(other, first);
 });
 
 test('a documentation block that does not compile fails at its own line of the document', async t => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { getCapabilities, type RecorderStatus } from 'recstead';
 import { useRecorder, useRecordingTime, useRecordingUrl } from 'recstead/react';
 import { canStart, canStop, errorMessage, formatBytes } from '../../examples/shared/recording.js';
@@ -27,6 +27,7 @@ export function RecorderDemo() {
   const [supported] = useState(() => { const found = getCapabilities(); return typeof window === 'undefined' || (found.mediaRecorder && found.microphone); });
   const { status, result } = recorder;
   const primary = useRef<HTMLButtonElement>(null);
+  const last = useRef({ touch: -Infinity, click: -Infinity });
   const running = canStop(status);
   const blocked = !running && (recorder.permissionPending || !canStart(status));
 
@@ -47,7 +48,15 @@ export function RecorderDemo() {
   if (!supported) return <p className="recorder-note">This browser, or this page’s address, does not allow microphone recording.</p>;
 
   const pausable = status === 'recording' || status === 'paused';
-  return <section className="recorder" aria-label="Recorder">
+  // While Enter is held down it presses a button again and again. The search can also hand over the focus with the key still down.
+  const pressOnce = (event: KeyboardEvent) => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); };
+  /** Whether this is the second half of a double click. In WebKit and Firefox, two quick taps are two single clicks. */
+  const again = ({ detail, timeStamp: now }: MouseEvent): boolean => {
+    const { touch, click } = last.current;
+    last.current.click = now;
+    return detail > 1 || (now - touch < 500 && now - click < 500);
+  };
+  return <section className="recorder" aria-label="Recorder" onKeyDownCapture={pressOnce}>
     <div className="machine">
       <div className="display">
         <div className="readout">
@@ -58,8 +67,9 @@ export function RecorderDemo() {
         <div className="ruler" aria-hidden="true" />
       </div>
       <div className="recorder-actions">
-        {/* One button that changes its name keeps keyboard focus where it is. */}
-        <button ref={primary} className="primary" aria-disabled={blocked} onClick={() => { if (!blocked) run(running ? recorder.stop : () => recorder.start()); }}>
+        {/* One button that changes its name keeps keyboard focus where it is. A double click on it counts as one. */}
+        <button ref={primary} className="primary" aria-disabled={blocked} onTouchEnd={({ timeStamp }) => { last.current.touch = timeStamp; }}
+          onClick={event => { if (!again(event) && !blocked) run(running ? recorder.stop : () => recorder.start()); }}>
           <span className={running ? 'stop' : 'circle'} aria-hidden="true" />
           {running ? 'Stop' : result ? 'Record again' : 'Record'}
         </button>

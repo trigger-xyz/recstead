@@ -66,7 +66,10 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
     let tone: AudioContext | undefined;
     let volume = 0.2;
     let loudness: AudioParam | undefined;
-    const toneAcquire = async (): Promise<MediaStream> => {
+    const toneAcquire = async (constraints?: MediaStreamConstraints): Promise<MediaStream> => {
+      // There is no device to choose here, so a certain one is missing, as in a browser.
+      const { deviceId } = typeof constraints?.audio === 'object' ? constraints.audio : {};
+      if (typeof deviceId === 'object' && 'exact' in deviceId) throw Object.assign(new Error('Simulated missing microphone'), { name: 'OverconstrainedError' });
       const context = new AudioContext();
       tone = context;
       const destination = context.createMediaStreamDestination();

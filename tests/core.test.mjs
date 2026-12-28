@@ -4,6 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { createRecorder, getCapabilities, isRecorderFailure } from '../dist/index.js';
 import { environment, flush, Stream, stream, Track } from './helpers/media.mjs';
 const rejects = (promise, code) => assert.rejects(promise, error => isRecorderFailure(error) && error.code === code);
+/** Capabilities with an ordinary object for the formats, which assert can compare. */
+const plain = capabilities => ({ ...capabilities, mimeSupport: { ...capabilities.mimeSupport } });
 
 async function complete(env, recorder, native, text = 'final') {
   const stopping = recorder.stop();
@@ -24,7 +26,10 @@ test('import and construction read no browser APIs and snapshots are stable and 
   const recorder = createRecorder();
   assert.ok(Object.isFrozen(recorder.getSnapshot()));
   assert.ok(Object.isFrozen(recorder.getSnapshot().timing));
-  assert.equal(getCapabilities().environment, 'server');
+  assert.deepEqual(recorder.getSnapshot(), { status: 'idle', sessionId: null, result: null, error: null, permissionPending: false,
+    trackMuted: false, timing: { activeMs: 0, activeSince: null, startedAt: null } });
+  assert.deepEqual(plain(getCapabilities(['audio/webm'])), { environment: 'server', secureContext: null, mediaRecorder: false,
+    microphone: false, mimeSupport: { 'audio/webm': null } });
 });
 
 test('capabilities, insecure context and unsupported formats never request media', async t => {
@@ -33,11 +38,20 @@ test('capabilities, insecure context and unsupported formats never request media
   const recorder = env.create();
   await rejects(recorder.start(), 'INSECURE_CONTEXT');
   globalThis.isSecureContext = true;
+  assert.deepEqual(plain(getCapabilities(['audio/webm'])), { environment: 'browser', secureContext: true, mediaRecorder: true,
+    microphone: true, mimeSupport: { 'audio/webm': true } });
   await rejects(recorder.start({ mime: { candidates: ['audio/mp3'], fallback: 'error' } }), 'UNSUPPORTED_FORMAT');
   assert.equal(env.requests.length, 0);
   delete globalThis.MediaRecorder.isTypeSupported;
   assert.equal(getCapabilities(['audio/webm']).mimeSupport['audio/webm'], null);
   await rejects(recorder.start({ mime: { candidates: ['audio/webm'], fallback: 'error' } }), 'UNSUPPORTED_FORMAT');
+  // A page without HTTPS does not even have the object that would give the microphone. That is not the browser's fault.
+  delete globalThis.navigator.mediaDevices;
+  assert.equal(getCapabilities().microphone, false);
+  await rejects(recorder.start(), 'UNSUPPORTED_ENVIRONMENT');
+  globalThis.isSecureContext = false;
+  assert.deepEqual([getCapabilities().microphone, getCapabilities().secureContext], [false, false]);
+  await rejects(recorder.start(), 'INSECURE_CONTEXT');
 });
 
 test('start resolves on its event and stop awaits all final bytes and terminal stop', async t => {
@@ -191,14 +205,45 @@ test('native acquisition errors map safely and failed stop returns the same fail
   }
 });
 
+test('every listener hears of a start that fails, and nothing is in the way of the next one', async t => {
+  const cause = new DOMException('sensitive source', 'NotAllowedError');
+  const refuse = () => { throw cause; };
+  for (const [name, [code, prepare, answer]] of Object.entries({
+    // What is missing is noticed before anybody is asked for the microphone.
+    'no MediaRecorder': ['UNSUPPORTED_ENVIRONMENT', () => { delete globalThis.MediaRecorder; }],
+    'no mediaDevices': ['UNSUPPORTED_ENVIRONMENT', () => { delete navigator.mediaDevices; }],
+    'a page that may not even look': ['UNSUPPORTED_ENVIRONMENT', () => { Object.defineProperty(navigator, 'mediaDevices', { get: refuse }); }],
+    'getUserMedia throws': ['PERMISSION_DENIED', () => { navigator.mediaDevices.getUserMedia = refuse; }],
+    'getUserMedia rejects': ['PERMISSION_DENIED', () => {}, request => { request.reject(cause); }],
+    'a stream that cannot be read': ['RECORDING_FAILED', () => {}, request => { request.resolve({ getTracks: refuse }); }],
+  })) await t.test(name, async t => {
+    const env = environment(t);
+    prepare();
+    const recorder = env.create();
+    const heard = [];
+    recorder.subscribe(() => { heard.push(recorder.getSnapshot().status); });
+    recorder.onEvent(event => { heard.push(event.type === 'state' ? `state ${event.snapshot.status}` : `${event.type} ${event.error.code}`); });
+    for (const attempt of [1, 2]) {
+      const starting = recorder.start();
+      assert.equal(env.requests.length, answer ? attempt : 0);
+      answer?.(env.requests.at(-1));
+      await rejects(starting, code);
+      assert.deepEqual(heard.slice(-3), ['failed', 'state failed', `error ${code}`]);
+      const { error, permissionPending } = recorder.getSnapshot();
+      assert.deepEqual([error.sessionId, permissionPending], [String(attempt), false]);
+    }
+  });
+});
+
 test('constructor and native start failures release owned tracks and listeners', async t => {
-  for (const point of ['constructorError', 'startError']) {
-    await t.test(point, async t => {
-      const env = environment(t, { [point]: new DOMException('cannot encode', 'NotSupportedError') });
+  for (const [point, name, code] of [['constructorError', 'NotSupportedError', 'UNSUPPORTED_FORMAT'], ['startError', 'NotSupportedError', 'UNSUPPORTED_FORMAT'],
+    ['constructorError', 'SecurityError', 'RECORDING_FAILED'], ['startError', 'UnknownError', 'RECORDING_FAILED']]) {
+    await t.test(`${point} ${name}`, async t => {
+      const env = environment(t, { [point]: new DOMException('cannot encode', name) });
       const recorder = env.create();
       const starting = recorder.start();
       await env.grant();
-      await rejects(starting, 'UNSUPPORTED_FORMAT');
+      await rejects(starting, code);
       assert.equal(env.constructions.length, 1, 'a failed recorder is not constructed again');
       assert.equal(env.tracks[0].stops, 1);
       assert.equal(env.tracks[0].listenerCount, 0);
@@ -218,9 +263,57 @@ test('initialization timeout releases resources without timing out pending permi
   env.advance(1000);
   await rejects(starting, 'INITIALIZATION_TIMEOUT');
   assert.equal(env.tracks[0].stops, 1);
+  assert.equal(env.natives[0].state, 'inactive', 'the recorder of the browser is stopped too');
   assert.equal(env.natives[0].listenerCount, 0);
   await env.event(env.natives[0], 'start');
   assert.equal(recorder.getSnapshot().status, 'failed');
+});
+
+test('a recorder that ends before it has started says why, and not that somebody cancelled', async t => {
+  for (const [readyState, code] of [['live', 'EMPTY_OUTPUT'], ['ended', 'SOURCE_ENDED']]) {
+    const env = environment(t);
+    const recorder = env.create();
+    const starting = recorder.start();
+    const input = await env.grant();
+    input.getTracks()[0].readyState = readyState;
+    env.natives[0].state = 'inactive';
+    await env.event(env.natives[0], 'stop');
+    await rejects(starting, code);
+  }
+});
+
+test('the limit for the start no longer counts after stop()', async t => {
+  const env = environment(t);
+  const recorder = env.create({ initializationTimeoutMs: 1000, finalizationTimeoutMs: 5000 });
+  const starting = recorder.start();
+  await env.grant();
+  env.advance(999);
+  const stopping = recorder.stop();
+  await rejects(starting, 'CANCELLED');
+  env.advance(4000);
+  assert.equal(recorder.getSnapshot().status, 'stopping');
+  await env.data(env.natives[0], 'a little');
+  await env.event(env.natives[0], 'stop');
+  assert.equal((await stopping).completion, 'complete');
+});
+
+test('a recorder that refuses a command is what the failure names', async t => {
+  const refusal = new DOMException('no encoder', 'UnknownError');
+  const env = environment(t, { stopError: refusal });
+  const recorder = env.create({ finalizationTimeoutMs: 1000 });
+  for (const command of ['stop', 'pause', 'resume']) {
+    const { native } = await env.begin(recorder);
+    await env.data(native, 'kept');
+    if (command === 'resume') { const pausing = recorder.pause(); await env.event(native, 'pause'); await pausing; }
+    if (command !== 'stop') native[command] = () => { throw refusal; };
+    const answer = recorder[command]();
+    if (command !== 'stop') await rejects(answer, 'CANCELLED');
+    // Not only when the browser has had its time to confirm it.
+    assert.equal(recorder.getSnapshot().status, 'stopping');
+    env.advance(1000);
+    await assert.rejects(recorder.stop(), error => error.code === 'RECORDING_FAILED' && error.cause === refusal && error.partial.bytes === 4, command);
+    if (command === 'stop') await rejects(answer, 'RECORDING_FAILED');
+  }
 });
 
 test('native error preserves trailing output as partial and keeps the first cause', async t => {
@@ -364,6 +457,50 @@ test('active duration ends automatically and waits for final output', async t =>
   const result = await recorder.stop();
   assert.equal(result.reason, 'duration-limit');
   assert.equal(result.activeMs, 250);
+  // A clock that shows this must not run on.
+  assert.deepEqual(recorder.getSnapshot().timing, { activeMs: 250, activeSince: null, startedAt: 0 });
+});
+
+test('the time limit counts what came before a pause, to the millisecond, and can be longer than any timer', async t => {
+  const env = environment(t);
+  const recorder = env.create({ maxActiveMs: 10_000 });
+  const { native } = await env.begin(recorder);
+  env.advance(6000);
+  const pausing = recorder.pause();
+  await env.event(native, 'pause'); await pausing;
+  env.advance(60_000);
+  const resuming = recorder.resume();
+  await env.event(native, 'resume'); await resuming;
+  env.advance(3999);
+  assert.equal(recorder.getSnapshot().status, 'recording');
+  env.advance(1);
+  assert.equal(recorder.getSnapshot().status, 'stopping');
+  assert.equal(recorder.getSnapshot().timing.activeMs, 10_000);
+  await recorder.cancel();
+  // Browsers take a longer time than this for none at all.
+  const LONGEST = 2 ** 31 - 1, month = 30 * 24 * 3_600_000;
+  await env.begin(recorder, { maxActiveMs: month });
+  const began = env.now();
+  assert.deepEqual([...env.timers.values()].map(({ at }) => at - began), [LONGEST]);
+  env.advance(month - 1);
+  assert.equal(recorder.getSnapshot().status, 'recording');
+  env.advance(1);
+  assert.equal(recorder.getSnapshot().status, 'stopping');
+});
+
+test('a pause waits for the event that belongs to it', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  const { native } = await env.begin(recorder);
+  let paused = false;
+  const pausing = recorder.pause().then(() => { paused = true; });
+  await env.event(native, 'resume');
+  assert.deepEqual([paused, recorder.getSnapshot().status], [false, 'recording']);
+  await env.event(native, 'pause'); await pausing;
+  assert.equal(recorder.getSnapshot().status, 'paused');
+  // Nobody asked for this one.
+  await env.event(native, 'resume');
+  assert.equal(recorder.getSnapshot().status, 'paused');
 });
 
 test('a repeated native start event cannot restart the clock, extend the limit or leave a pause', async t => {
@@ -434,6 +571,51 @@ test('mute/unmute/disabled/hidden warnings are bounded and source end preserves 
   assert.equal(new Set(result.warnings.map(warning => warning.code)).size, 4);
 });
 
+test('a warning comes once, with the time in the recording, and only if there is a reason', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  const heard = [];
+  recorder.onEvent(event => { if (event.type === 'warning') heard.push([event.warning.code, event.warning.atActiveMs]); });
+  // Long before, so that the time of the page and that of the recording differ.
+  env.advance(5000);
+  const track = Object.assign(new Track(), { muted: true });
+  const starting = recorder.start();
+  await env.grant(0, stream(track));
+  assert.equal(recorder.getSnapshot().trackMuted, true);
+  const [native] = env.natives;
+  await env.event(native, 'start'); await starting;
+  env.advance(100);
+  await env.event(track, 'unmute');
+  const pausing = recorder.pause();
+  await env.event(native, 'pause'); await pausing;
+  env.advance(50_000);
+  for (const state of ['hidden', 'visible']) { env.document.visibilityState = state; await env.event(env.document, 'visibilitychange'); }
+  await env.event(track, 'mute');
+  const expected = [['track-muted', 0], ['track-unmuted', 100], ['page-hidden', 100], ['track-muted', 100]];
+  assert.deepEqual(heard, expected);
+  // The result has the last one of each kind.
+  const { warnings } = await complete(env, recorder, native);
+  assert.deepEqual(warnings.map(({ code, atActiveMs }) => [code, atActiveMs]).sort(), expected.slice(1).sort());
+  const next = await env.begin(recorder);
+  assert.equal(recorder.getSnapshot().trackMuted, false);
+  assert.deepEqual((await complete(env, recorder, next.native)).warnings, []);
+  assert.equal(heard.length, 4);
+  // A page in the background can start one too.
+  env.document.visibilityState = 'hidden';
+  await env.begin(recorder);
+  assert.deepEqual(heard.slice(4), [['page-hidden', 0]]);
+});
+
+test('a recording needs no document', async t => {
+  const env = environment(t);
+  // The test environment puts back what was there before.
+  delete globalThis.document;
+  const recorder = env.create();
+  const { native } = await env.begin(recorder);
+  const { completion, warnings } = await complete(env, recorder, native);
+  assert.deepEqual([completion, [...warnings]], ['complete', []]);
+});
+
 test('MIME negotiation uses reported supported candidates without constructor retries', async t => {
   const env = environment(t);
   const recorder = env.create({ mime: { candidates: ['audio/mp3', 'audio/webm'], fallback: 'error' } });
@@ -454,12 +636,27 @@ test('MIME evidence prefers chunks, falls back to recorder, and reports unknown 
   ]) await t.test(`${expectedSource} ${expectedType}`, async t => {
     const env = environment(t, { recorderMime: reported });
     const recorder = env.create();
-    const { native } = await env.begin(recorder);
+    const { native, info } = await env.begin(recorder);
+    assert.equal(info.recorderMimeType, reported);
+    const heard = [];
+    recorder.onEvent(event => { if (event.type === 'warning') heard.push(event.warning.code); });
     const stopping = recorder.stop();
     await env.data(native, 'data', chunk); await env.event(native, 'stop');
     const result = await stopping;
     assert.equal(result.mimeType, expectedType); assert.equal(result.mimeSource, expectedSource);
-    if (warning) assert.ok(result.warnings.some(item => item.code === warning));
+    assert.deepEqual(result.warnings.map(({ code }) => code), warning ? [warning] : []);
+    assert.deepEqual(heard, warning ? [warning] : []);
+  });
+  await t.test('a recorder that knows its format only with the first sound', async t => {
+    const env = environment(t, { recorderMime: '' });
+    const recorder = env.create();
+    const { native, info } = await env.begin(recorder);
+    assert.equal(info.recorderMimeType, '');
+    native.mimeType = 'audio/mp4';
+    await env.data(native, 'data', '');
+    native.mimeType = '';
+    const result = await complete(env, recorder, native);
+    assert.deepEqual([result.recorderMimeType, result.mimeType, result.mimeSource], ['audio/mp4', 'audio/mp4', 'recorder']);
   });
 });
 
@@ -543,8 +740,18 @@ test('MIME parameter order and unknown codec details are compatible but explicit
   await env.data(native, 'later', 'audio/webm;codecs=opus');
   await env.event(native, 'stop');
   await rejects(recorder.stop(), 'MIME_MISMATCH');
-  assert.equal(await recorder.getSnapshot().result.blob.text(), 'abc');
-  assert.equal(recorder.getSnapshot().result.receivedBytes, 11);
+  const { result } = recorder.getSnapshot();
+  assert.equal(await result.blob.text(), 'abc');
+  assert.equal(result.receivedBytes, 11);
+  // The first type that names the codecs says the most.
+  assert.deepEqual([result.mimeType, result.mimeSource], ['audio/webm; codecs="opus,other"; foo=bar', 'chunk']);
+  for (const [first, second, fits] of [['codecs=opus', 'codecs="opus"', true], ['codecs=opus', 'codecs="opus,vorbis"', false], ['codecs="opus,vorbis"', 'codecs=opus', false]]) {
+    const next = await env.begin(recorder);
+    await env.data(next.native, 'a', `audio/webm;${first}`);
+    await env.data(next.native, 'b', `audio/webm;${second}`);
+    assert.equal(recorder.getSnapshot().status, fits ? 'recording' : 'stopping', `${first} and then ${second}`);
+    await recorder.cancel();
+  }
 });
 
 test('session option copies cannot be reconfigured by caller mutation', async t => {
@@ -563,6 +770,192 @@ test('session option copies cannot be reconfigured by caller mutation', async t 
   await rejects(recorder.stop(), 'BUFFER_LIMIT');
 });
 
+test('an option that is undefined keeps the one given before, and constraints arrive as they are', async t => {
+  const env = environment(t);
+  const constraints = { deviceId: ['desk', 'headset'], echoCancellation: false, sampleRate: { ideal: 16_000 } };
+  const recorder = env.create({ maxBytes: 3, source: { kind: 'microphone', constraints } });
+  const { native } = await env.begin(recorder, { maxBytes: undefined, source: undefined });
+  assert.deepEqual(env.requests[0].constraints, { audio: constraints, video: false });
+  await env.data(native, 'four');
+  assert.equal(recorder.getSnapshot().status, 'stopping');
+});
+
+test('constraints reach the browser whole, wherever their values are, and as they were at the start', async t => {
+  const hidden = (name, value) => Object.defineProperty({}, name, { value });
+  class Selection { get deviceId() { return { exact: 'desk' }; } }
+  class Exactly { get exact() { return 'desk'; } }
+  class Changeable { deviceId = { exact: ['desk'] }; }
+  /** As the records of some libraries, such as Immutable.js: with members, and a list of them. */
+  class RecordOf { constructor(members) { Object.assign(this, members); } *[Symbol.iterator]() { yield* Object.entries(this); } }
+  // The browser finds a value in each of these. If one of them gets lost, another microphone records.
+  for (const [name, constraints] of Object.entries({
+    'a getter of a class': new Selection(),
+    'a getter of a class, one level down': { deviceId: new Exactly() },
+    'a property that is not enumerable': hidden('deviceId', { exact: 'desk' }),
+    'one that is not enumerable, one level down': { deviceId: hidden('exact', 'desk') },
+    'a prototype without a prototype': Object.create(Object.assign(Object.create(null), { deviceId: { exact: 'desk' } })),
+    'an object without a prototype': Object.assign(Object.create(null), { deviceId: { exact: 'desk' } }),
+    'an object that is also a list': new RecordOf({ deviceId: { exact: 'desk' } }),
+  })) await t.test(name, async t => {
+    const env = environment(t);
+    void rejects(env.create({ source: { kind: 'microphone', constraints } }).start(), 'DISPOSED').catch(() => {});
+    assert.deepEqual(env.requests[0].constraints, { audio: { deviceId: { exact: 'desk' } }, video: false });
+  });
+  await t.test('lists of any kind, sets of constraints, and what only this browser knows', async t => {
+    const env = environment(t);
+    navigator.mediaDevices.getSupportedConstraints = () => ({ deviceId: true, voiceIsolation: true });
+    class Voice { get voiceIsolation() { return { ideal: true }; } }
+    const parent = { name: 'settings' };
+    parent.self = parent;
+    const id = { toString: () => 'desk' };
+    const constraints = { advanced: new Set([new Selection(), { sampleRate: 16_000 }]), deviceId: { exact: new Set(['desk', 'headset']) }, groupId: { exact: id }, parent };
+    void env.create({ source: { kind: 'microphone', constraints } }).start().catch(() => {});
+    assert.deepEqual(env.requests[0].constraints.audio, { advanced: [{ deviceId: { exact: 'desk' } }, { sampleRate: 16_000 }],
+      deviceId: { exact: ['desk', 'headset'] }, groupId: { exact: id }, parent });
+    void env.create({ source: { kind: 'microphone', constraints: new Voice() } }).start().catch(() => {});
+    assert.deepEqual(env.requests[1].constraints.audio, { voiceIsolation: { ideal: true } });
+  });
+  await t.test('an object that is also a list, where only the browser knows which of the two counts', async t => {
+    const env = environment(t);
+    const constraints = { advanced: [new RecordOf({ deviceId: 'desk' })], sampleRate: new RecordOf({ ideal: 16_000 }), deviceId: new Set(['desk']) };
+    void env.create({ source: { kind: 'microphone', constraints } }).start().catch(() => {});
+    const { advanced, sampleRate, deviceId } = env.requests[0].constraints.audio;
+    assert.deepEqual([advanced, deviceId], [[{ deviceId: 'desk' }], ['desk']]);
+    assert.deepEqual([[...sampleRate], sampleRate.ideal], [[['ideal', 16_000]], 16_000]);
+  });
+  await t.test('a change that comes before a page passes the request on', async t => {
+    const env = environment(t);
+    const constraints = new Changeable();
+    void env.create({ source: { kind: 'microphone', constraints } }).start().catch(() => {});
+    constraints.deviceId.exact[0] = 'other';
+    constraints.deviceId = undefined;
+    assert.deepEqual(env.requests[0].constraints.audio, { deviceId: { exact: ['desk'] } });
+  });
+});
+
+test('options can come from a class, and each is read once', async t => {
+  const env = environment(t);
+  const reads = [];
+  class Settings {
+    get maxBytes() { reads.push('maxBytes'); return 3; }
+    get source() { reads.push('source'); return { kind: 'microphone', constraints: { echoCancellation: false } }; }
+    get mime() { reads.push('mime'); return { get candidates() { reads.push('candidates'); return ['audio/webm']; }, fallback: 'error' }; }
+  }
+  const recorder = env.create(new Settings());
+  const { native } = await env.begin(recorder);
+  assert.deepEqual(reads.sort(), ['candidates', 'maxBytes', 'mime', 'source']);
+  assert.deepEqual([env.requests[0].constraints.audio, native.options], [{ echoCancellation: false }, { mimeType: 'audio/webm' }]);
+  await env.data(native, 'four');
+  assert.equal(recorder.getSnapshot().status, 'stopping');
+});
+
+test('an option that starts or disposes the recorder while it is read leaves no promise and no request behind', async t => {
+  const env = environment(t);
+  const first = env.create();
+  await rejects(first.start({ get maxBytes() { void first.dispose(); return 2048; } }), 'DISPOSED');
+  assert.deepEqual([first.getSnapshot().status, env.requests.length], ['disposed', 0]);
+  const second = env.create();
+  let inner;
+  await rejects(second.start({ get maxBytes() { inner = second.start(); return 2048; } }), 'BUSY');
+  assert.equal(env.requests.length, 1);
+  await env.grant();
+  await env.event(env.natives[0], 'start');
+  assert.equal((await inner).sessionId, second.getSnapshot().sessionId);
+});
+
+test('a start that is shared or refused reads no options, which could end the recording that is running', async t => {
+  const env = environment(t);
+  let armed = false;
+  const reading = { get maxBytes() { if (armed) void recorder.cancel(); return 100; } };
+  const recorder = env.create(reading);
+  const { native, info } = await env.begin(recorder);
+  await env.data(native, 'my recording');
+  armed = true;
+  assert.equal(await recorder.start(), info);
+  await rejects(recorder.start(reading), 'BUSY');
+  assert.equal(recorder.getSnapshot().status, 'recording');
+  const result = await complete(env, recorder, native, '');
+  assert.deepEqual([await result.blob.text(), env.requests.length], ['my recording', 1]);
+  // Also while an older request is still unanswered, and after the end.
+  armed = false;
+  void rejects(recorder.start(), 'CANCELLED');
+  await recorder.cancel();
+  armed = true;
+  await rejects(recorder.start(reading), 'ACQUISITION_PENDING');
+  await recorder.dispose();
+  await rejects(recorder.start({ get maxBytes() { throw new Error('read'); } }), 'DISPOSED');
+});
+
+test('whatever an option throws is the cause of a refused start, and decides nothing itself', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  let reads = 0;
+  // Looks like a failure of this package, and disposes the recorder if somebody looks twice.
+  const thrown = { code: 'INVALID_OPTIONS', phase: 'command', message: 'thrown', get name() { if (++reads === 2) void recorder.dispose(); return 'RecorderFailure'; } };
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  for (const cause of [new Error('from a getter'), thrown, null, undefined, 'text', proxy]) {
+    await assert.rejects(recorder.start({ get maxBytes() { throw cause; } }), error => isRecorderFailure(error) && error !== cause &&
+      error.code === 'INVALID_OPTIONS' && 'cause' in error && error.cause === cause);
+  }
+  assert.deepEqual([env.requests.length, recorder.getSnapshot().status], [0, 'idle']);
+});
+
+test('a page that has replaced isTypeSupported() or getUserMedia() can end the recorder in there', async t => {
+  const mime = { candidates: ['audio/webm'], fallback: 'error' };
+  await t.test('isTypeSupported() disposes it', async t => {
+    const env = environment(t);
+    const recorder = env.create({ mime });
+    env.NativeRecorder.isTypeSupported = () => { void recorder.dispose(); return true; };
+    await rejects(recorder.start(), 'CANCELLED');
+    const { status, permissionPending } = recorder.getSnapshot();
+    assert.deepEqual([env.requests.length, status, permissionPending], [0, 'disposed', false]);
+  });
+  await t.test('isTypeSupported() starts it anew', async t => {
+    const env = environment(t);
+    const recorder = env.create({ mime });
+    const { isTypeSupported } = env.NativeRecorder;
+    let inner;
+    env.NativeRecorder.isTypeSupported = type => {
+      env.NativeRecorder.isTypeSupported = isTypeSupported;
+      void recorder.cancel();
+      inner = recorder.start();
+      return isTypeSupported(type);
+    };
+    await rejects(recorder.start(), 'CANCELLED');
+    assert.equal(env.requests.length, 1);
+    await env.grant();
+    await env.event(env.natives[0], 'start');
+    assert.equal((await inner).sessionId, recorder.getSnapshot().sessionId);
+  });
+  await t.test('looking up getUserMedia() disposes it, whichever look that is', async t => {
+    for (let last = 1; last <= 3; last++) {
+      const env = environment(t);
+      const recorder = env.create();
+      const { mediaDevices } = navigator;
+      const { getUserMedia } = mediaDevices;
+      let looks = 0;
+      Object.defineProperty(mediaDevices, 'getUserMedia', { get() { if (++looks === last) void recorder.dispose(); return getUserMedia; } });
+      const starting = recorder.start();
+      const { status, permissionPending } = recorder.getSnapshot();
+      if (looks < last) { void starting.catch(() => {}); assert.equal(env.requests.length, 1); continue; }
+      await rejects(starting, 'CANCELLED');
+      assert.deepEqual([env.requests.length, status, permissionPending], [0, 'disposed', false], `look ${last}`);
+    }
+  });
+  for (const [how, end] of Object.entries({ throws: () => { throw new Error('refused'); }, 'returns nothing': () => {} })) await t.test(`getUserMedia() cancels it and ${how}`, async t => {
+    const env = environment(t);
+    const recorder = env.create();
+    const states = [];
+    recorder.onEvent(event => { states.push([event.snapshot.status, event.snapshot.permissionPending]); });
+    navigator.mediaDevices.getUserMedia = () => { void recorder.cancel(); return end(); };
+    await rejects(recorder.start(), 'CANCELLED');
+    await flush();
+    assert.deepEqual(states, [['idle', true], ['idle', false]]);
+    assert.equal(recorder.getSnapshot().permissionPending, false);
+  });
+});
+
 test('invalid options and command misuse do not poison a healthy session', async t => {
   const env = environment(t);
   const recorder = env.create();
@@ -570,13 +963,17 @@ test('invalid options and command misuse do not poison a healthy session', async
     { maxBytes: Infinity }, { maxBytes: 0 }, { maxBytes: null }, { maxActiveMs: NaN },
     { initializationTimeoutMs: null }, { initializationTimeoutMs: 999 },
     { finalizationTimeoutMs: 120001 }, { source: { kind: 'stream' } },
-    { mime: { candidates: [''], fallback: 'browser' } }, { audioBitsPerSecond: -1 },
+    { mime: { candidates: [''], fallback: 'browser' } }, { audioBitsPerSecond: -1 }, { mime: null }, { mime: { candidates: 'audio/webm', fallback: 'error' } },
+    { mime: { candidates: ['audio/webm'] } }, ...[null, [], 'desk', 5].map(constraints => ({ source: { kind: 'microphone', constraints } })),
   ]) await rejects(recorder.start(options), 'INVALID_OPTIONS');
+  await assert.rejects(recorder.start({ maxBytes: 0 }), error => !('cause' in error));
+  const cause = new Error('from a getter');
+  await assert.rejects(recorder.start({ get maxBytes() { throw cause; } }), error => error.code === 'INVALID_OPTIONS' && error.cause === cause);
   assert.equal(env.requests.length, 0);
-  for (const command of ['pause', 'resume']) await rejects(recorder[command](), 'INVALID_STATE');
+  for (const command of ['pause', 'resume']) await assert.rejects(recorder[command](), error => error.code === 'INVALID_STATE' && !('sessionId' in error));
   assert.equal(await recorder.stop(), null);
-  const { native } = await env.begin(recorder);
-  await rejects(recorder.reset(), 'BUSY'); await rejects(recorder.start({}), 'BUSY');
+  const { native, info } = await env.begin(recorder);
+  for (const command of [recorder.reset(), recorder.start({})]) await assert.rejects(command, error => error.code === 'BUSY' && error.sessionId === info.sessionId);
   assert.equal(recorder.getSnapshot().error, null);
   assert.equal((await complete(env, recorder, native)).completion, 'complete');
 });
@@ -585,6 +982,9 @@ test('cancel preempts stop synchronously, clears resources and keeps caller-held
   const env = environment(t);
   const recorder = env.create();
   let { native } = await env.begin(recorder);
+  await recorder.cancel();
+  assert.equal(native.state, 'inactive', 'the recorder of the browser is stopped too');
+  ({ native } = await env.begin(recorder));
   const result = await complete(env, recorder, native, 'owned by caller');
   ({ native } = await env.begin(recorder));
   assert.equal(recorder.getSnapshot().result, null);
@@ -625,6 +1025,26 @@ test('observer exceptions and rejected async callbacks cannot alter settlement o
   const asynchronous = await run();
   assert.equal(env.reports.length, asynchronous.all);
   assert.ok(asynchronous.all > asynchronous.states);
+  // Without reportError() the console gets the same message, and a console that fails changes nothing either.
+  delete globalThis.reportError;
+  const logged = t.mock.method(console, 'error', () => { throw new Error('no console'); });
+  const { all } = await run();
+  assert.equal(env.reports.length, 0);
+  assert.deepEqual(logged.mock.calls.map(call => call.arguments.map(String)), Array(all).fill(['Error: Recstead observer callback failed']));
+});
+
+test('a listener that is removed hears nothing more, not even of the event on its way', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  const heard = [], remove = [];
+  recorder.subscribe(() => { heard.push('change'); remove[0](); });
+  remove.push(recorder.subscribe(() => { heard.push('removed'); }));
+  recorder.onEvent(() => { heard.push('event'); remove[1](); });
+  remove.push(recorder.onEvent(() => { heard.push('removed'); }));
+  void rejects(recorder.start(), 'CANCELLED');
+  assert.deepEqual(heard, ['change', 'event']);
+  await recorder.cancel();
+  assert.deepEqual(heard, ['change', 'event', 'change', 'event']);
 });
 
 test('terminal subscribers may restart without old result events republishing old state', async t => {
@@ -725,6 +1145,17 @@ test('warning observer stop preempts the control which discovered a disabled tra
   assert.equal(env.timers.size, 0);
 });
 
+test('a listener that cancels when stop() finds the microphone disabled gives that stop() an answer too', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  const { input } = await env.begin(recorder);
+  recorder.onEvent(event => { if (event.type === 'warning' && event.warning.code === 'track-disabled') void recorder.cancel(); });
+  input.getTracks()[0].enabled = false;
+  await rejects(recorder.stop(), 'CANCELLED');
+  assert.equal(recorder.getSnapshot().status, 'idle');
+  assert.equal(env.timers.size, 0);
+});
+
 test('unsolicited native stop makes reentrant start during finalizing reject BUSY', async t => {
   const env = environment(t);
   const recorder = env.create();
@@ -739,30 +1170,165 @@ test('unsolicited native stop makes reentrant start during finalizing reject BUS
   assert.deepEqual([completion, reason], ['complete', 'recorder-stopped']);
 });
 
+test('a stop that nobody asked for is not called the user\'s, also if the state of the recorder follows later', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  const { native } = await env.begin(recorder);
+  await env.data(native, 'audio');
+  assert.equal(native.state, 'recording');
+  await env.event(native, 'stop');
+  const { completion, reason } = await recorder.stop();
+  assert.deepEqual([completion, reason], ['complete', 'recorder-stopped']);
+});
+
+test('nothing is confirmed that the microphone or the recorder did not live to see', async t => {
+  for (const command of ['pause', 'resume']) for (const [name, end] of Object.entries({
+    'another script has stopped the track': (native, track) => { track.readyState = 'ended'; },
+    'the browser has stopped the recorder': native => { native.state = 'inactive'; },
+  })) await t.test(`${command}(), and ${name}`, async t => {
+    const env = environment(t);
+    const recorder = env.create();
+    const { native, input } = await env.begin(recorder);
+    await env.data(native, 'audio');
+    if (command === 'resume') { const paused = recorder.pause(); await env.event(native, 'pause'); await paused; }
+    const states = [];
+    recorder.onEvent(event => { if (event.type === 'state') states.push(event.snapshot.status); });
+    const asked = rejects(recorder[command](), 'CANCELLED');
+    end(native, input.getTracks()[0]);
+    const lost = native.state !== 'inactive';
+    await env.event(native, command);
+    await asked;
+    assert.deepEqual([states, native.commands.at(-1)[0]], [['stopping'], lost ? 'stop' : command]);
+    await env.data(native, ', last');
+    await env.event(native, 'stop');
+    const result = lost ? await recorder.stop().catch(error => error.partial) : await recorder.stop();
+    assert.deepEqual([result.reason, await result.blob.text()], [lost ? 'source-ended' : 'recorder-stopped', 'audio, last']);
+  });
+  await t.test('the start', async t => {
+    const env = environment(t);
+    const recorder = env.create();
+    const states = [];
+    recorder.onEvent(event => { if (event.type === 'state') states.push(event.snapshot.status); });
+    const starting = rejects(recorder.start(), 'SOURCE_ENDED');
+    const input = await env.grant();
+    input.getTracks()[0].readyState = 'ended';
+    await env.event(env.natives[0], 'start');
+    await starting;
+    assert.deepEqual(env.natives[0].commands.map(([name]) => name), ['start', 'stop']);
+    await env.data(env.natives[0], 'a little');
+    await env.event(env.natives[0], 'stop');
+    await rejects(recorder.stop(), 'SOURCE_ENDED');
+    assert.equal(await recorder.getSnapshot().result.blob.text(), 'a little');
+    assert.deepEqual(states, ['acquiring', 'initializing', 'stopping', 'finalizing', 'failed']);
+  });
+  await t.test('the news that recording is about to start', async t => {
+    const env = environment(t);
+    const recorder = env.create();
+    const input = stream();
+    recorder.onEvent(event => { if (event.type === 'state' && event.snapshot.status === 'initializing') input.getTracks()[0].stop(); });
+    const starting = rejects(recorder.start(), 'SOURCE_ENDED');
+    await env.grant(undefined, input);
+    await starting;
+    assert.deepEqual([env.constructions.length, recorder.getSnapshot().status], [0, 'failed']);
+  });
+  await t.test('a start that the browser never announces', async t => {
+    const env = environment(t);
+    const recorder = env.create({ initializationTimeoutMs: 1000 });
+    const starting = rejects(recorder.start(), 'SOURCE_ENDED');
+    const input = await env.grant();
+    input.getTracks()[0].readyState = 'ended';
+    env.advance(1000);
+    await starting;
+  });
+});
+
 // Before the browser's last event arrives, the application or the time limit may want to end the recording too.
 const NOTICED_BY = {
   'the last event': () => {},
   'stop()': recorder => { void recorder.stop().catch(() => {}); },
   'pause()': recorder => { void rejects(recorder.pause(), 'CANCELLED'); },
+  'resume() with nothing to resume': recorder => { void rejects(recorder.resume(), 'CANCELLED'); },
   'the time limit': (_, env) => env.advance(1000),
 };
 
 test('a track that another script has stopped ends the recording like a lost microphone, whatever notices it first', async t => {
-  for (const [name, notice] of Object.entries(NOTICED_BY)) await t.test(name, async t => {
+  // The browser stops the recorder up to half a second later.
+  for (const state of ['inactive', 'recording']) for (const [name, notice] of Object.entries(NOTICED_BY)) await t.test(`${name}, with the recorder ${state}`, async t => {
     const env = environment(t);
     const recorder = env.create({ maxActiveMs: 1000 });
     const { native, input } = await env.begin(recorder);
     await env.data(native, 'audio');
     // The copy for a level meter goes on for a moment.
     assert(recorder.getAnalysisStream());
-    // This raises no event on the track. The browser then stops the recorder.
+    // This raises no event on the track.
     input.getTracks()[0].readyState = 'ended';
-    native.state = 'inactive';
+    native.state = state;
     notice(recorder, env);
+    // Whoever notices it asks a recorder that still runs for the rest at once. WebKit forgets it otherwise.
+    assert.equal(native.commands.some(([command]) => command === 'stop'), state === 'recording' && name !== 'the last event');
+    await env.data(native, ', last');
+    native.state = 'inactive';
     await env.event(native, 'stop');
     await rejects(recorder.stop(), 'SOURCE_ENDED');
     const { status, result, error } = recorder.getSnapshot();
-    assert.deepEqual([status, result.reason, result.completion, await result.blob.text(), error.partial === result], ['failed', 'source-ended', 'partial', 'audio', true]);
+    assert.deepEqual([status, result.reason, result.completion, await result.blob.text(), error.partial === result], ['failed', 'source-ended', 'partial', 'audio, last', true]);
+    assert.equal(native.commands.some(([command]) => command === 'pause' || command === 'resume'), false);
+  });
+});
+
+test('what goes wrong after another script has stopped the track does not hide that', async t => {
+  for (const [name, fail] of Object.entries({
+    'a last chunk that is too large': (env, native) => env.data(native, 'x'.repeat(100)),
+    'a last chunk in another format': (env, native) => env.data(native, 'other', 'audio/ogg'),
+    'an error of the recorder': (env, native) => env.event(native, 'error', { error: new Error('encoder') }),
+    'a pause that is never confirmed': async env => env.advance(10_000),
+  })) await t.test(name, async t => {
+    const env = environment(t);
+    const recorder = env.create({ maxBytes: 50 });
+    const { native, input } = await env.begin(recorder);
+    await env.data(native, 'audio');
+    if (name.startsWith('a pause')) void rejects(recorder.pause(), 'CANCELLED');
+    input.getTracks()[0].readyState = 'ended';
+    await fail(env, native);
+    native.state = 'inactive';
+    await env.event(native, 'stop');
+    await rejects(recorder.stop(), 'SOURCE_ENDED');
+    const { reason, blob } = recorder.getSnapshot().result;
+    assert.deepEqual([reason, await blob.text()], ['source-ended', 'audio']);
+  });
+});
+
+test('a command ends a recording that has lost its track, also before the browser has confirmed the last command', async t => {
+  for (const command of ['pause', 'resume']) await t.test(command, async t => {
+    const env = environment(t);
+    const recorder = env.create();
+    const { native, input } = await env.begin(recorder);
+    await env.data(native, 'audio');
+    const first = rejects(recorder.pause(), 'CANCELLED');
+    input.getTracks()[0].readyState = 'ended';
+    const second = rejects(recorder[command](), 'CANCELLED');
+    assert.deepEqual(native.commands.map(([name]) => name), ['start', 'pause', 'stop']);
+    await Promise.all([first, second]);
+    await env.event(native, 'stop');
+    await rejects(recorder.stop(), 'SOURCE_ENDED');
+  });
+});
+
+test('a microphone that goes after stop() or the time limit takes nothing from the recording', async t => {
+  for (const [reason, end] of Object.entries({ user: NOTICED_BY['stop()'], 'duration-limit': NOTICED_BY['the time limit'] })) await t.test(reason, async t => {
+    const env = environment(t);
+    const recorder = env.create({ maxActiveMs: 1000 });
+    const { native, input } = await env.begin(recorder);
+    await env.data(native, 'first,');
+    end(recorder, env);
+    const [track] = input.getTracks();
+    track.readyState = 'ended';
+    await env.event(track, 'ended');
+    await env.data(native, 'last');
+    native.state = 'inactive';
+    await env.event(native, 'stop');
+    const result = await recorder.stop();
+    assert.deepEqual([result.reason, result.completion, await result.blob.text()], [reason, 'complete', 'first,last']);
   });
 });
 
@@ -1083,6 +1649,26 @@ test('unexpected acquisition error names cannot resolve to inherited object prop
   }
 });
 
+test('a failure can be logged as it is, without what only the browser knew', async t => {
+  const env = environment(t);
+  const recorder = env.create();
+  for (const [cause, nativeName] of [[new DOMException('desk microphone', 'NotReadableError'), 'NotReadableError'], [{ name: 5 }], ['a text']]) {
+    const starting = recorder.start();
+    env.requests.at(-1).reject(cause);
+    await rejects(starting, nativeName ? 'DEVICE_UNAVAILABLE' : 'RECORDING_FAILED');
+    const { error } = recorder.getSnapshot();
+    assert.equal(error.cause, cause);
+    assert.deepEqual({ ...error }, { name: 'RecorderFailure', code: error.code, phase: 'acquire', sessionId: error.sessionId, ...(nativeName && { nativeName }) });
+  }
+  await recorder.reset();
+  await assert.rejects(recorder.pause(), error => !('cause' in error) && Object.keys(error).join() === 'name,code,phase');
+  const { native } = await env.begin(recorder);
+  await env.data(native, 'kept');
+  await env.event(native, 'error');
+  await env.event(native, 'stop');
+  await assert.rejects(recorder.stop(), error => Object.keys(error).join() === 'name,code,phase,sessionId,partial');
+});
+
 test('the failure guard accepts a complete failure from any copy of the package and nothing less', () => {
   // Structural: a second bundled copy has its own classes, and a failure may have crossed a frame.
   const complete = { name: 'RecorderFailure', message: 'x', code: 'BUSY', phase: 'command' };
@@ -1092,5 +1678,10 @@ test('the failure guard accepts a complete failure from any copy of the package 
     { code: 'toString' }, { code: undefined }, { message: undefined }, { name: 'Error' }]) {
     assert.equal(isRecorderFailure({ ...complete, ...change }), false, JSON.stringify(change));
   }
-  for (const value of [null, undefined, 'RecorderFailure', new Error('x')]) assert.equal(isRecorderFailure(value), false);
+  // What it says about the audio has to be true as well.
+  for (const [partial, fits] of [[undefined, true], [{ completion: 'partial' }, true], [{ completion: 'complete' }, false], [null, false], [{}, false], ['partial', false]]) {
+    assert.equal(isRecorderFailure({ ...complete, partial }), fits, JSON.stringify(partial));
+  }
+  const unreadable = Object.defineProperty({}, 'name', { get() { throw new Error('another origin'); } });
+  for (const value of [null, undefined, 'RecorderFailure', new Error('x'), unreadable]) assert.equal(isRecorderFailure(value), false);
 });

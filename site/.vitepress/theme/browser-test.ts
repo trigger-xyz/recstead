@@ -18,15 +18,16 @@ export interface BrowserTest {
 
 /**
  * How long something took, in seconds. On a busy computer the sound's own clock falls behind the one on the wall,
- * and a recording is only as long as its sound.
+ * and a recording is only as long as its sound. There a page also hears late that a recording has begun, so the
+ * recording can have more than was measured.
  */
-type Span = [wall: number, sound: number];
+type Span = [wall: number, sound: number, late: number];
 
 const TYPES = { WebM: 'audio/webm;codecs=opus', Ogg: 'audio/ogg;codecs=opus', MP4: 'audio/mp4' };
 const wait = (ms: number) => new Promise<void>(done => { setTimeout(done, ms); });
-const total = (spans: Span[], clock: 0 | 1) => spans.reduce((sum, span) => sum + span[clock], 0);
+const total = (spans: Span[], part: 0 | 1 | 2) => spans.reduce((sum, span) => sum + span[part], 0);
 const near = (one: number, other: number) => Math.abs(one - other) < 0.5;
-const fits = (length: number, spans: Span[]) => near(length, total(spans, 0)) || near(length, total(spans, 1));
+const fits = (length: number, spans: Span[]) => ([0, 1] as const).some(clock => length > total(spans, clock) - 0.5 && length < total(spans, clock) + total(spans, 2) + 0.5);
 const inSeconds = (length: number) => (Number.isFinite(length) ? `${length.toFixed(1)} s` : 'unknown');
 const inWords = (error: unknown) => (error instanceof Error ? `${error.name}: ${error.message}` : String(error));
 
@@ -81,6 +82,8 @@ export async function testBrowser({ sound, context, signal, say }: BrowserTest):
   const look = () => { hidden ||= document.hidden; };
   document.addEventListener('visibilitychange', look);
 
+  /** The moment from which a recording can have sound. */
+  let since = 0;
   const { getUserMedia } = MediaDevices.prototype;
   /** The microphone, or the tone in its place. A permission that comes after the end of the test opens nothing. */
   const open = async (constraints?: MediaStreamConstraints): Promise<MediaStream> => {
@@ -92,12 +95,13 @@ export async function testBrowser({ sound, context, signal, say }: BrowserTest):
     } else stream = await getUserMedia.call(navigator.mediaDevices, constraints);
     tracks.push(...stream.getTracks());
     if (over) { for (const track of tracks) track.stop(); throw new Error('The test is over.'); }
+    since = performance.now();
     return stream;
   };
   /** Goes on for some of the sound's own time, and tells how long that was. */
   const during = async (ms: number, meanwhile?: () => void): Promise<Span> => {
     const [wall, heard] = [performance.now(), context.currentTime];
-    const span = (): Span => [(performance.now() - wall) / 1_000, context.currentTime - heard];
+    const span = (): Span => [(performance.now() - wall) / 1_000, context.currentTime - heard, (wall - since) / 1_000];
     // Four times as long, if that clock stands still.
     while (span()[1] < ms / 1_000 && span()[0] < ms / 250 && !over) { meanwhile?.(); await wait(20); }
     return span();
@@ -179,6 +183,7 @@ export async function testBrowser({ sound, context, signal, say }: BrowserTest):
       }));
       await recorder.pause();
       await during(800);
+      since = performance.now();
       await recorder.resume();
       spans.push(await during(1_200));
       const result = await recorder.stop();

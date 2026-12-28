@@ -14,6 +14,9 @@ Recstead is maintained by one person. There is no guaranteed response time.
 
 ## Scope
 
-In scope: the published `recstead` package, for example a microphone left open after a session ends, a recording delivered to the wrong session, or a retained recording that outlives `cancel()`, `reset()` or `dispose()`.
+In scope:
+
+- The published `recstead` package, for example a microphone left open after a session ends, a recording delivered to the wrong session, or a retained recording that outlives `cancel()`, `reset()` or `dispose()`.
+- What people copy from this repository into their own: the components, the transcription routes and the voice notes app in `templates/`, for example a request that gets past its password.
 
 Out of scope: the example applications and their local server, which are demonstrations and not hardened services, and what the browser itself does with microphone permission.

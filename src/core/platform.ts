@@ -20,6 +20,11 @@ export function getCapabilities(mimeTypes: readonly string[] = []): Capabilities
   });
 }
 
+/** The constraints that this browser knows by name. */
+export function constraintNames(): string[] {
+  try { return Object.keys(navigator.mediaDevices.getSupportedConstraints()); } catch { return []; }
+}
+
 export function reportObserverError(): void {
   const error = new Error('Recstead observer callback failed');
   try {

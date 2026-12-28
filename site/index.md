@@ -2,7 +2,6 @@
 layout: home
 markdownStyles: false
 title: Microphone recording for React and TypeScript
-titleTemplate: Recstead
 ---
 
 <main class="landing">
@@ -32,6 +31,8 @@ For React, Next.js and plain TypeScript. You get a file you can play back, and t
 
 Start and stop with one button. Play the recording back as soon as the file is ready. Recstead releases the microphone when you stop or leave the page.
 
+The page needs HTTPS or `localhost`, and a recording should start with a click.
+
 The TypeScript core has no dependencies. The hooks work with React 18 and 19.
 
 [Read the guide →](./guide/start.md)
@@ -49,23 +50,47 @@ import { useRecorder, useRecordingUrl } from 'recstead/react';
 export function VoiceRecorder() {
   const recorder = useRecorder();
   const url = useRecordingUrl(recorder.result);
-  const recording = recorder.status === 'recording';
+  const { status } = recorder;
+  const recording = status === 'recording';
+  // The browser asks for the microphone, or turns it on.
+  const waiting = status === 'acquiring' || status === 'initializing';
+  // It may still be asking after a cancel. Nothing starts before the answer.
+  const asking = recorder.permissionPending && !waiting;
+  const busy = asking || status === 'stopping' || status === 'finalizing';
+  const problem = asking
+    ? "Answer the browser's microphone request first."
+    : recorder.error?.message;
 
-  async function toggle() {
+  async function press() {
+    if (busy) return;
     try {
-      await (recording ? recorder.stop() : recorder.start());
+      if (recording) await recorder.stop();
+      else if (waiting) await recorder.cancel();
+      else await recorder.start();
     } catch {
-      // The message is in recorder.error.
+      // A failure is in recorder.error. A cancelled start ends here too.
     }
   }
 
-  return <>
-    <button onClick={toggle}>
-      {recording ? 'Stop' : 'Record'}
-    </button>
-    {recorder.error && <p role="alert">{recorder.error.message}</p>}
-    {url && <audio controls src={url} />}
-  </>;
+  return (
+    <div>
+      <button
+        type="button"
+        aria-disabled={busy}
+        // A double click, or Enter held down, would end what has just begun.
+        onClick={event => {
+          if (event.detail < 2) void press();
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && event.repeat) event.preventDefault();
+        }}
+      >
+        {recording ? 'Stop' : waiting ? 'Cancel' : 'Record'}
+      </button>
+      {problem && <p role="alert">{problem}</p>}
+      {url && <audio controls src={url} />}
+    </div>
+  );
 }
 ```
 
@@ -74,14 +99,15 @@ import { createRecorder, isRecorderFailure } from 'recstead';
 
 const recorder = createRecorder();
 
+/** Returns what to tell the user if it cannot start. */
 export async function record() {
   try {
     await recorder.start();
+    return '';
   } catch (error) {
-    if (isRecorderFailure(error)) {
-      return error.message;
-    }
-    throw error;
+    if (!isRecorderFailure(error)) throw error;
+    // Discarded while the browser was still asking: nothing went wrong.
+    return error.code === 'CANCELLED' ? '' : error.message;
   }
 }
 
@@ -147,7 +173,7 @@ Browsers differ in what they record, and leave some things out. Here’s what Re
 
 ### [The player shows no length](./problems/no-duration.md)
 
-Browsers leave the duration and index out of WebM recorded in chunks. Recstead adds both so players can seek.
+Browsers leave the duration and index out of WebM recorded in chunks. Recstead adds both, within your limits for size and time, so players can seek.
 
 ### [Firefox WebM won’t play in Chrome](./problems/firefox-webm.md)
 

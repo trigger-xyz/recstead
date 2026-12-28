@@ -126,6 +126,13 @@ Nothing is uploaded before they press the check mark, and nothing is ever submit
 
 One button leads through every step, so keyboard focus stays where it is. A double click counts as one. Each new state and each problem is announced to screen readers. Escape cancels the recording while the focus is on one of its buttons, where a click leaves it, and a dialog around the text field stays open. Pressed in the text field, the key does not concern the recording. For people who prefer less motion the waveform turns into a level meter that does not scroll.
 
+## In a dialog or a tab
+
+In a dialog that has been closed, nobody would see that the microphone is on. So the recording ends when no part of the component has been visible for a second. The microphone goes off as soon as the browser has delivered the last sound, and the recording is there when people come back.
+
+- **What counts as hidden:** a closed `<dialog>`, `display: none` and `visibility: hidden`. What only covers the component, moves it off the screen or makes it transparent does not count.
+- **What loses the recording:** a page that removes the component. The microphone goes off at once then. The dialogs and tabs of shadcn/ui usually remove what they hide. React's `<Activity>` has the same effect, and in development with strict mode so has a `<Suspense>` boundary that shows its fallback.
+
 ## Props
 
 | Prop | Meaning |
@@ -186,7 +193,7 @@ export default function Recorder() {
 
   return (
     <div className="flex items-center gap-3">
-      <button onClick={() => void toggle().catch(() => {})}>
+      <button type="button" onClick={() => void toggle().catch(() => {})}>
         {recording ? 'Stop' : 'Record'}
       </button>
       <LiveWaveform recorder={recorder} className="h-8 w-60 text-red-600" />

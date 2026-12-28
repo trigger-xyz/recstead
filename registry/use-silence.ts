@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useRef } from "react"
+import { useEffect, useInsertionEffect, useRef } from "react"
 import type { RecorderView } from "recstead/react"
 
 /**
@@ -14,8 +14,9 @@ export function useSilence(
 ) {
   const { getAnalysisStream } = recorder
   const recording = recorder.status === "recording"
+  // React 18 warns on the server about a layout effect here, and not about this one.
   const latest = useRef(onSilence)
-  useLayoutEffect(() => {
+  useInsertionEffect(() => {
     latest.current = onSilence
   })
   useEffect(() => {
@@ -85,7 +86,7 @@ export function watchSilence(
         onSilence()
       }
     }, 100)
-    // Safari starts this suspended, and refuses if the watch ends first.
+    // WebKit starts this suspended, and refuses if the watch ends first.
     audio.resume().catch(() => {})
   } catch {
     // Without this, people still have the button.

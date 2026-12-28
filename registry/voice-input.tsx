@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useInsertionEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -53,6 +54,25 @@ async function transcribeOnServer(
   return text
 }
 
+/** Whether any part of an element has a place on the page and is visible there. */
+const isInSight = (element: Element | null) =>
+  // React takes the ref away from what it hides while it waits for data.
+  element !== null && Array.from(element.querySelectorAll("*")).some(isVisible)
+
+const isVisible = (
+  part: Element & { checkVisibility?(options: object): boolean }
+) =>
+  part.checkVisibility?.({ checkVisibilityCSS: true }) ??
+  // For Safari before 17.4. Test tools such as jsdom give nothing a place, not even the page.
+  (document.documentElement.getClientRects().length === 0 ||
+    (part.getClientRects().length > 0 &&
+      getComputedStyle(part).visibility === "visible"))
+
+/** The recording, which ends now if it still runs. */
+async function finish(recorder: RecorderView) {
+  return recorder.result ?? (await recorder.stop())
+}
+
 /** A microphone button for a text field: record, then confirm or cancel, and get the text. */
 export function VoiceInput({
   onTranscript,
@@ -71,9 +91,11 @@ export function VoiceInput({
   const request = useRef<AbortController | null>(null)
   const group = useRef<HTMLDivElement>(null)
   const mainButton = useRef<HTMLButtonElement>(null)
+  const last = useRef({ touch: -Infinity, click: -Infinity })
   // People go on typing while the text is on its way, so it goes to the function of that moment.
+  // React 18 warns on the server about a layout effect here, and not about this one.
   const deliver = useRef(onTranscript)
-  useLayoutEffect(() => {
+  useInsertionEffect(() => {
     deliver.current = onTranscript
   })
   // Leaving the page ends the request, and so does hiding it with <Activity>, which keeps the state.
@@ -88,9 +110,10 @@ export function VoiceInput({
     []
   )
 
-  const { status, error } = recorder
+  const { status, error, stop } = recorder
   const starting = status === "acquiring" || status === "initializing"
   const recording = status === "recording" || status === "paused"
+  const listening = starting || recording
   // Kept until its text has arrived, so a failed request can be repeated. A recording that broke
   // off, because the microphone was unplugged for example, leaves what it has here too.
   const kept = recorder.result !== null && !sending
@@ -98,6 +121,20 @@ export function VoiceInput({
     starting || sending || status === "stopping" || status === "finalizing"
   const active = busy || recording || kept
   const unavailable = disabled && !active
+
+  // A closed dialog can keep what is in it, and so can a hidden tab of the page. Nobody would see there that
+  // the microphone is on, so the recording ends after a second and waits for them to come back. No event tells
+  // of that, so this looks. The second is for React, which can hide a page for a moment while it waits for data.
+  // It does so again and again on some pages, and this has to see the moments in between.
+  useEffect(() => {
+    if (!listening) return
+    let unseen = 0
+    const timer = setInterval(() => {
+      unseen = isInSight(group.current) ? 0 : unseen + 1
+      if (unseen === 10) void stop().catch(() => {})
+    }, 100)
+    return () => clearInterval(timer)
+  }, [listening, stop])
 
   function start() {
     setProblem("")
@@ -118,7 +155,7 @@ export function VoiceInput({
     setProblem("")
     let text: string | null = null
     try {
-      const result = recorder.result ?? (await recorder.stop())
+      const result = await finish(recorder)
       if (result) text = (await transcribe(result, controller.signal)).trim()
     } catch (cause) {
       if (!controller.signal.aborted && !isRecorderFailure(cause)) {
@@ -189,6 +226,10 @@ export function VoiceInput({
         message ? "flex-auto flex-wrap justify-end" : active && "flex-1",
         className
       )}
+      // While Enter is held down it presses the button again and again, and each step has another meaning.
+      onKeyDownCapture={(event) => {
+        if (event.key === "Enter" && event.repeat) event.preventDefault()
+      }}
     >
       {active && <CancelButton mainButton={mainButton} onPress={cancel} />}
       {message ? (
@@ -224,9 +265,17 @@ export function VoiceInput({
         // Not "disabled", which would drop the focus and is not a prop in every variant of shadcn.
         aria-disabled={busy || unavailable}
         className={cn(unavailable && "opacity-50")}
+        onTouchEnd={(event) => {
+          last.current.touch = event.timeStamp
+        }}
         onClick={(event) => {
           // A double click counts as one. Its second half must not end the recording that the first has started.
-          if (event.detail > 1) return
+          // In WebKit and Firefox, two quick taps are two single clicks.
+          const { touch, click } = last.current
+          const now = event.timeStamp
+          last.current.click = now
+          if (event.detail > 1 || (now - touch < 500 && now - click < 500))
+            return
           // WebKit gives a clicked button no focus, and Escape would then not reach this.
           event.currentTarget.focus()
           if (recording || kept) void send()

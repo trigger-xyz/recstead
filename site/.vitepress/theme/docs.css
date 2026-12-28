@@ -47,7 +47,7 @@
 }
 .VPSidebar .VPSidebarItem.level-1.is-active > .item .text { font-weight: 590; }
 .VPSidebar .group + .group { padding-top: 20px; }
-@media (max-width: 959px) {
+@media (width < 60rem) {
   /* Closed, it lies beside the screen, where the Tab key must not find it. */
   .VPSidebar:not(.open) { visibility: hidden; transition: opacity .5s, transform .25s ease, visibility 0s .25s; }
 }
@@ -151,10 +151,10 @@
   --vp-local-search-highlight-bg: var(--vp-c-brand-soft);
   --vp-local-search-highlight-text: var(--vp-c-brand-1);
 }
-@media (min-width: 768px) {
-  .VPLocalSearchBox[aria-expanded] .shell { max-width: 720px; padding: 20px; border-radius: 16px; }
+@media (min-width: 48rem) {
+  .VPLocalSearchBox[role] .shell { max-width: 720px; padding: 20px; border-radius: 16px; }
 }
-@media (max-width: 639px) {
+@media (width < 40rem) {
   .VPContent .VPDoc { padding-inline: 5.5vw; padding-bottom: 20px; }
   .VPDoc .vp-doc h1 + p { font-size: 17px; }
   .vp-doc div[class*='language-'] pre code { font-size: 13px; padding-inline: 14px; }
@@ -173,4 +173,8 @@
 .VPLocalSearchBox .results .result { border-radius: 8px; line-height: 1.4; }
 .VPLocalSearchBox .result:not(.selected) { border-color: transparent; }
 .VPLocalSearchBox .result.selected { background-color: var(--vp-c-bg-elv); }
+/* A contrast theme gives every border the colour of links, also a transparent one. Its own colours stay as they are. */
+@media (forced-colors: active) {
+  .VPLocalSearchBox .result:not(.selected) { border-color: Canvas; }
+}
 .VPLocalSearchBox .result .title-icon, .VPLocalSearchBox .result .excerpt { opacity: 1; }

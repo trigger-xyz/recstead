@@ -4,7 +4,7 @@ export interface Note {
   createdAt: number
   /** The format of the audio, such as "audio/webm". Each browser records its own. */
   type: string
-  /** Bytes and not a Blob, which Safari cannot keep in a private window. */
+  /** Bytes and not a Blob, because WebKit stored no Blob in a private window when we tried it. */
   audio: ArrayBuffer
   /** What was said, or null as long as that is not known. */
   text: string | null
@@ -46,22 +46,38 @@ export async function loadNotes(): Promise<Note[]> {
   return notes.sort((a, b) => b.createdAt - a.createdAt)
 }
 
+/** A note as it is now, because another tab can have changed it. Null if somebody has deleted it. */
+export async function loadNote(id: string): Promise<Note | null> {
+  let note: Note | null = null
+  await withStore("readonly", (store) => {
+    const request: IDBRequest<Note | undefined> = store.get(id)
+    request.onsuccess = () => (note = request.result ?? null)
+  })
+  return note
+}
+
 export async function saveNote(note: Note): Promise<void> {
   await withStore("readwrite", (store) => store.put(note))
 }
 
-/** Adds the text to a note. False if somebody has deleted it in the meantime, perhaps in another tab. */
-export async function saveText(id: string, text: string): Promise<boolean> {
-  let found = false
+/**
+ * Adds the text to a note, and resolves with what the note says then. Words that it has already stay: another
+ * tab was faster. Spaces alone are no words. Null if somebody has deleted the note in the meantime.
+ */
+export async function saveText(
+  id: string,
+  text: string
+): Promise<string | null> {
+  let kept: string | null = null
   await withStore("readwrite", (store) => {
     const request: IDBRequest<Note | undefined> = store.get(id)
     request.onsuccess = () => {
       if (!request.result) return
-      found = true
-      store.put({ ...request.result, text })
+      kept = request.result.text?.trim() || text.trim()
+      store.put({ ...request.result, text: kept })
     }
   })
-  return found
+  return kept
 }
 
 export async function deleteNote(id: string): Promise<void> {

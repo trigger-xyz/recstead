@@ -14,6 +14,8 @@ type Transcribe = (
 /** The route accepts no more. Three minutes fit even in WebKit, which ignores the bitrate below. */
 const MAX_BYTES = 4 * 1024 * 1024
 const MAX_SECONDS = 180
+/** assistant-ui has no button to give up waiting for the text, so this does. */
+const MAX_WAIT_SECONDS = 120
 
 /** The codes of WebSpeechDictationAdapter, so a message that you show for them stays right. */
 const CODES: Partial<Record<RecorderErrorCode, string>> = {
@@ -29,7 +31,13 @@ const CODES: Partial<Record<RecorderErrorCode, string>> = {
  * /api/transcribe, which answers { text }.
  */
 export function createDictationAdapter(
-  transcribe: Transcribe = transcribeOnServer
+  transcribe: Transcribe = transcribeOnServer,
+  {
+    deadline = true,
+  }: {
+    /** False for a function that gives up by itself, like transcribeInBrowser, whose first use can take minutes. */
+    deadline?: boolean
+  } = {}
 ): DictationAdapter & {
   /**
    * Ends a recording when the user opens another thread. The text still goes to the thread where
@@ -37,39 +45,45 @@ export function createDictationAdapter(
    */
   follow: (threads: ThreadListRuntime) => () => void
 } {
-  let session: DictationAdapter.Session | undefined
+  /** The last one may still record, the others wait for their text. */
+  const all = new Set<DictationAdapter.Session>()
   let threads: ThreadListRuntime | undefined
-  let thread: string | undefined
   const stop = () => {
-    void session?.stop()
+    for (const session of all) void session.stop()
   }
   return {
     listen() {
       // Nobody speaks into two chat boxes at once.
       stop()
-      const here = threads?.getState().mainThreadId
-      thread = here
-      session = listen(async (recording, signal) => {
-        // To delete a thread, assistant-ui first opens another one. So wait and see.
-        if (threads?.getState().mainThreadId !== here)
-          await new Promise((done) => setTimeout(done, 500))
-        return signal.aborted ? "" : transcribe(recording, signal)
+      const list = threads
+      // Until the text is there, also while React hides the page: the list knows its news only while somebody follows it.
+      const unfollow = list?.subscribe(() => {
+        const { mainThreadId, threadItems } = list.getState()
+        if (!thread || mainThreadId === thread) return
+        if (threadItems[thread]) void session.stop()
+        // The user has deleted the thread, so nobody gets to hear this.
+        else session.cancel()
       })
+      const thread = list?.getState().mainThreadId
+      const session: DictationAdapter.Session = listen(
+        async (recording, signal) => {
+          // To delete a thread, assistant-ui first opens another one. So wait and see.
+          if (list?.getState().mainThreadId !== thread)
+            await new Promise((done) => setTimeout(done, 500))
+          return signal.aborted ? "" : transcribe(recording, signal)
+        },
+        deadline ? MAX_WAIT_SECONDS * 1000 : undefined,
+        () => {
+          all.delete(session)
+          unfollow?.()
+        }
+      )
+      all.add(session)
       return session
     },
     follow(list) {
       threads = list
-      const unsubscribe = list.subscribe(() => {
-        const { mainThreadId, threadItems } = list.getState()
-        if (!thread || thread === mainThreadId) return
-        if (threadItems[thread]) stop()
-        // The user has deleted the thread, so nobody gets to hear this.
-        else session?.cancel()
-      })
-      return () => {
-        unsubscribe()
-        stop()
-      }
+      return stop
     },
   }
 }
@@ -89,13 +103,26 @@ async function transcribeOnServer(
   return text
 }
 
-function listen(transcribe: Transcribe): DictationAdapter.Session {
+function listen(
+  transcribe: Transcribe,
+  maxWaitMs: number | undefined,
+  onEnd: () => void
+): DictationAdapter.Session {
   const recorder = createRecorder({
     maxActiveMs: MAX_SECONDS * 1000,
     maxBytes: MAX_BYTES,
     audioBitsPerSecond: 32_000,
   })
   const request = new AbortController()
+  const { signal } = request
+  // Not every function that transcribes looks at the signal. After a cancellation or the deadline nobody waits for it.
+  let giveUp!: (reason: unknown) => void
+  const gaveUp = new Promise<never>((_, reject) => {
+    giveUp = reject
+  })
+  gaveUp.catch(() => {})
+  signal.addEventListener("abort", () => giveUp(signal.reason))
+  let timer: ReturnType<typeof setTimeout> | undefined
   const over = () => session.status.type === "ended"
   const cancel = () => end({ type: "ended", reason: "cancelled" })
   const started = listeners<void>()
@@ -119,8 +146,11 @@ function listen(transcribe: Transcribe): DictationAdapter.Session {
   function end(status: DictationAdapter.Status) {
     if (over()) return
     session.status = status
+    clearTimeout(timer)
+    // With the dictation ends the request, if one is still under way.
     request.abort()
     void recorder.dispose()
+    onEnd()
   }
 
   async function finish() {
@@ -131,8 +161,15 @@ function listen(transcribe: Transcribe): DictationAdapter.Session {
       return cause.partial
     })
     try {
+      if (recording && maxWaitMs && !over())
+        timer = setTimeout(
+          () => giveUp(new Error("No answer in time")),
+          maxWaitMs
+        )
       if (recording)
-        transcript = (await transcribe(recording, request.signal)).trim()
+        transcript = (
+          await Promise.race([transcribe(recording, signal), gaveUp])
+        ).trim()
       if (recording && !transcript)
         error ??= { code: "no-speech", message: "No speech was heard." }
     } catch (cause) {

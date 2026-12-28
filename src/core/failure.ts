@@ -1,4 +1,4 @@
-import type { RecorderErrorCode, RecorderFailure, RecordingResult } from './types.js';
+import type { PartialRecording, RecorderErrorCode, RecorderFailure } from './types.js';
 
 // Separate from the message table, so the React entry can build the one failure it raises
 // without bundling the rest of the core.
@@ -8,7 +8,7 @@ export function createFailure(
   message: string,
   code: RecorderErrorCode,
   phase: RecorderFailure['phase'] = 'command',
-  details: { sessionId?: string; cause?: unknown; partial?: RecordingResult } = {},
+  details: { sessionId?: string; cause?: unknown; partial?: PartialRecording } = {},
 ): RecorderFailure {
   const error = new Error(message) as RecorderFailure;
   Object.defineProperties(error, {

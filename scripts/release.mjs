@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { runNpm } from './lib/npm.mjs';
-import { canMoveTags, promote, publish, readCandidate, readTags, releaseOnGitHub, verify } from './lib/release.mjs';
+import { canMoveTags, promote, publish, readCandidate, readPackage, releaseOnGitHub, verify } from './lib/release.mjs';
 
 // Usage: npm run release -- publish|verify|promote|github
 // The steps of .github/workflows/release.yml, in that order. They need the candidate written by
@@ -21,8 +21,10 @@ if (step === 'publish' || step === 'promote') {
 if (step === 'publish') {
   console.log(`${label}: ${await publish(registry, candidate)}.`);
 } else if (step === 'verify') {
-  await verify(registry, candidate);
-  console.log(`${label}: the registry serves the checked tarball, with verified provenance.`);
+  const { GITHUB_SHA: commit } = process.env;
+  assert(commit, 'This step needs GITHUB_SHA.');
+  await verify(registry, candidate, commit);
+  console.log(`${label}: the registry serves the checked tarball, with verified provenance from ${commit}.`);
 } else if (step === 'promote') {
   const moved = await promote(registry, candidate);
   console.log(`${label}: ${moved.length ? `${moved.join(' and ')} moved` : 'the tags were already in place'}.`);
@@ -31,7 +33,7 @@ if (step === 'publish') {
   assert(repository && commit, 'This step needs GITHUB_REPOSITORY and GITHUB_SHA.');
   const changelog = (await readFile('CHANGELOG.md', 'utf8')).replaceAll('\r\n', '\n');
   const gh = async (/** @type {string[]} */ args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
-  const { latest } = await readTags(registry, candidate);
+  const { tags: { latest } } = await readPackage(registry, candidate);
   console.log(`${label}: GitHub release ${await releaseOnGitHub(gh, candidate, { repository, commit, changelog, latest: latest === candidate.version })}.`);
 } else {
   throw new Error(`Unknown step "${step ?? ''}". Use publish, verify, promote or github.`);

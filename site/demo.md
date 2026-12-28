@@ -25,11 +25,11 @@ export function Recorder() {
   return <>
     <p role="status">{recorder.status}</p>
     <p>{seconds} s</p>
-    <button onClick={() => run(recorder.start())}>Record</button>
-    <button onClick={() => run(recorder.pause())}>Pause</button>
-    <button onClick={() => run(recorder.resume())}>Resume</button>
-    <button onClick={() => run(recorder.stop())}>Stop</button>
-    <button onClick={() => run(recorder.cancel())}>Discard</button>
+    <button type="button" onClick={() => run(recorder.start())}>Record</button>
+    <button type="button" onClick={() => run(recorder.pause())}>Pause</button>
+    <button type="button" onClick={() => run(recorder.resume())}>Resume</button>
+    <button type="button" onClick={() => run(recorder.stop())}>Stop</button>
+    <button type="button" onClick={() => run(recorder.cancel())}>Discard</button>
     {recorder.error && <p role="alert">{recorder.error.message}</p>}
     {url && <audio controls src={url} />}
   </>;

@@ -54,6 +54,12 @@ export default defineConfig({
 });
 ```
 
+On macOS 27 Firefox can stop at once, with "Could not find profile folder". A home folder of its own helps:
+
+```sh
+CFFIXED_USER_HOME="$(mktemp -d)" npx playwright test
+```
+
 Playwright's WebKit has no such microphone. There, a tone takes its place. The same file keeps every track that your page gets or copies, so a test can ask whether the microphone is still on:
 
 ```ts
@@ -345,7 +351,7 @@ If your code reads `MediaRecorder` while it loads, `beforeEach` comes too late. 
 
 ## With Recstead
 
-Recstead's hooks need nothing else in either kind of test. This is the component for the tests above:
+Recstead's hooks and its [finished components](../components/voice-input.md) need nothing else in either kind of test. This is the component for the tests above:
 
 ```tsx
 // src/voice-recorder.tsx
@@ -356,20 +362,44 @@ import { useRecorder, useRecordingUrl } from 'recstead/react';
 export function VoiceRecorder() {
   const recorder = useRecorder();
   const url = useRecordingUrl(recorder.result);
-  const recording = recorder.status === 'recording';
+  const { status } = recorder;
+  const recording = status === 'recording';
+  // The browser asks for the microphone, or turns it on.
+  const waiting = status === 'acquiring' || status === 'initializing';
+  // It may still be asking after a cancel. Nothing starts before the answer.
+  const asking = recorder.permissionPending && !waiting;
+  const busy = asking || status === 'stopping' || status === 'finalizing';
+  const problem = asking
+    ? "Answer the browser's microphone request first."
+    : recorder.error?.message;
 
-  async function toggle() {
+  async function press() {
+    if (busy) return;
     try {
-      await (recording ? recorder.stop() : recorder.start());
+      if (recording) await recorder.stop();
+      else if (waiting) await recorder.cancel();
+      else await recorder.start();
     } catch {
-      // A recording that failed is described by recorder.error, below.
+      // A failure is in recorder.error. A cancelled start ends here too.
     }
   }
 
   return (
     <div>
-      <button onClick={toggle}>{recording ? 'Stop' : 'Record'}</button>
-      {recorder.error && <p role="alert">{recorder.error.message}</p>}
+      <button
+        type="button"
+        aria-disabled={busy}
+        // A double click, or Enter held down, would end what has just begun.
+        onClick={event => {
+          if (event.detail < 2) void press();
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && event.repeat) event.preventDefault();
+        }}
+      >
+        {recording ? 'Stop' : waiting ? 'Cancel' : 'Record'}
+      </button>
+      {problem && <p role="alert">{problem}</p>}
       {url && <audio controls src={url} />}
     </div>
   );

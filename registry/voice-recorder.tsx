@@ -6,8 +6,10 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type MouseEvent,
   type ReactNode,
   type RefObject,
+  type TouchEvent,
 } from "react"
 import {
   isRecorderFailure,
@@ -46,6 +48,25 @@ export interface VoiceRecorderProps {
   className?: string
 }
 
+/** Whether any part of an element has a place on the page and is visible there. */
+const isInSight = (element: Element | null) =>
+  // React takes the ref away from what it hides while it waits for data.
+  element !== null && Array.from(element.querySelectorAll("*")).some(isVisible)
+
+const isVisible = (
+  part: Element & { checkVisibility?(options: object): boolean }
+) =>
+  part.checkVisibility?.({ checkVisibilityCSS: true }) ??
+  // For Safari before 17.4. Test tools such as jsdom give nothing a place, not even the page.
+  (document.documentElement.getClientRects().length === 0 ||
+    (part.getClientRects().length > 0 &&
+      getComputedStyle(part).visibility === "visible"))
+
+/** The recording, which ends now if it still runs. */
+async function finish(recorder: RecorderView) {
+  return recorder.result ?? (await recorder.stop())
+}
+
 /** Record, pause, listen, and then save or discard. Saving a recording that still runs ends it. */
 export function VoiceRecorder({
   onSave,
@@ -64,6 +85,7 @@ export function VoiceRecorder({
   const [problem, setProblem] = useState("")
   const [outcome, setOutcome] = useState("")
   const request = useRef<AbortController | null>(null)
+  const group = useRef<HTMLDivElement>(null)
   const mainButton = useRef<HTMLButtonElement>(null)
   const player = useRef<HTMLAudioElement>(null)
   // Leaving the page ends the request, and so does hiding it with <Activity>, which keeps the state.
@@ -78,13 +100,33 @@ export function VoiceRecorder({
     []
   )
 
-  const { status, result, error } = recorder
+  const { status, result, error, stop } = recorder
   const starting = status === "acquiring" || status === "initializing"
   const finishing = status === "stopping" || status === "finalizing"
   const paused = status === "paused"
   const recording = status === "recording" || paused
   const active = starting || recording || finishing || result !== null
   const unavailable = starting || finishing || (disabled && !active)
+  const inUse = starting || recording || playing
+
+  // A closed dialog can keep what is in it, and so can a hidden tab of the page. Nobody would see there that
+  // the microphone is on, or what is playing, so both end after a second, and the recording stays. No event tells
+  // of that, so this looks. The second is for React, which can hide a page for a moment while it waits for data.
+  // It does so again and again on some pages, and this has to see the moments in between.
+  useEffect(() => {
+    if (!inUse) return
+    let unseen = 0
+    let audio = player.current
+    const timer = setInterval(() => {
+      // While React waits for data, this ref is empty too, and the sound goes on.
+      audio = player.current ?? audio
+      unseen = isInSight(group.current) ? 0 : unseen + 1
+      if (unseen !== 10) return
+      void stop().catch(() => {})
+      audio?.pause()
+    }, 100)
+    return () => clearInterval(timer)
+  }, [inUse, stop])
 
   function start() {
     setProblem("")
@@ -113,6 +155,7 @@ export function VoiceRecorder({
     else if (player.current) play(player.current)
     else if (!unavailable) start()
   }
+  const mainPress = useSinglePress(press)
 
   async function save() {
     // Two clicks can arrive before this has been drawn again.
@@ -124,7 +167,7 @@ export function VoiceRecorder({
     let saved = false
     try {
       // There is none if it has been discarded in the meantime.
-      const recording = recorder.result ?? (await recorder.stop())
+      const recording = await finish(recorder)
       if (recording) {
         await onSave(recording, controller.signal)
         saved = true
@@ -178,9 +221,14 @@ export function VoiceRecorder({
 
   return (
     <div
+      ref={group}
       role="group"
       aria-label="Voice recorder"
       className={cn("flex min-w-0 flex-col gap-1", className)}
+      // While Enter is held down it presses the button again and again, and each step has another meaning.
+      onKeyDownCapture={(event) => {
+        if (event.key === "Enter" && event.repeat) event.preventDefault()
+      }}
     >
       {/*
         A recording can end by itself, just as somebody is about to click. So each button keeps its
@@ -203,9 +251,7 @@ export function VoiceRecorder({
             // Not "disabled", which would drop the focus and is not a prop in every variant of shadcn.
             aria-disabled={unavailable}
             className={cn(disabled && !active && "opacity-50")}
-            onClick={(event) => {
-              if (event.detail < 2) press()
-            }}
+            {...mainPress}
           >
             <Icon />
             {!active && label}
@@ -313,19 +359,35 @@ function SideButton({
   onPress: () => void
 }) {
   const button = useHandover<HTMLButtonElement>(mainButton)
+  const press = useSinglePress(onPress)
   return (
     <Button
       ref={button}
       type="button"
       aria-disabled={disabled}
       className={cn(disabled && "opacity-50", className)}
-      onClick={(event) => {
-        // A double click counts as one: the second half may meet a button that has just changed.
-        if (event.detail < 2) onPress()
-      }}
+      {...press}
       {...props}
     />
   )
+}
+
+/** For a button that has just changed when the second half of a double click arrives. That counts as one press. */
+function useSinglePress(onPress: () => void) {
+  const last = useRef({ touch: -Infinity, click: -Infinity })
+  return {
+    onTouchEnd(event: TouchEvent) {
+      last.current.touch = event.timeStamp
+    },
+    onClick(event: MouseEvent) {
+      // In WebKit and Firefox, two quick taps are two single clicks.
+      const { touch, click } = last.current
+      const now = event.timeStamp
+      last.current.click = now
+      if (event.detail > 1 || (now - touch < 500 && now - click < 500)) return
+      onPress()
+    },
+  }
 }
 
 /** Returns a ref for something that comes and goes. If it goes with the keyboard's focus, the main button gets that. */
@@ -352,7 +414,8 @@ function Playback({
   onPlaying,
   onProblem,
 }: {
-  player: RefObject<HTMLAudioElement | null>
+  // Not a RefObject, which means something else in the types of React 18.
+  player: { current: HTMLAudioElement | null }
   mainButton: RefObject<HTMLButtonElement | null>
   url: string | null
   /** Used until the player knows the length, and when it cannot find it. */

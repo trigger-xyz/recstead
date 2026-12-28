@@ -1,6 +1,6 @@
 import type { Frame, Locator, Page } from '@playwright/test';
 import { assertLateGrantReleased, assertReleased, captureFor, lacksNativeRecorder, nativeDigest, webAudioStarts } from '../browser/capture.js';
-import { clickAgain, deliverNothing, deliverTooMuch, expect, expectRecording, received, show, test } from './application.js';
+import { clickAgain, deliverNothing, deliverTooMuch, edges, expect, expectRecording, intoDialog, layOut, received, show, tapTwice, test, waitForData } from './application.js';
 
 /** The parts of the component and of the chat box around it. */
 function parts(page: Page | Frame | Locator) {
@@ -199,6 +199,151 @@ test.describe('voice input', () => {
     (await received(app, 1)).answer(200, { text: 'Once' });
     await expect(field).toHaveValue('Once');
     expect(app.calls).toHaveLength(1);
+  });
+
+  test.describe('on a touch screen', () => {
+    test.use({ hasTouch: true });
+    test('a double tap counts as one, and a single tap still inserts the text', async ({ page, app }) => {
+      await page.goto(app.preview('voice-input'));
+      const { group, button, status, field } = parts(page);
+      const undo = async () => { await button('Cancel voice input').click(); app.calls.length = 0; };
+      await tapTwice(page, button('Start voice input'), button('Insert as text'), undo);
+      await captureFor(page, 700);
+      await expect(status).toHaveText('Recording');
+      expect(app.calls).toHaveLength(0);
+      await button('Insert as text').tap();
+      (await received(app, 1)).answer(200, { text: 'Tapped' });
+      await expect(field).toHaveValue('Tapped');
+      await expect(group.getByRole('button')).toHaveCount(1);
+    });
+  });
+
+  test('a key that is held down counts as one press', async ({ page, app }) => {
+    await page.goto(app.preview('voice-input'));
+    const { button, status } = parts(page);
+    await button('Start voice input').focus();
+    await page.keyboard.down('Enter');
+    await expect(status).toHaveText('Recording');
+    await captureFor(page, 300);
+    // The browser repeats the key, and the same button now means something else.
+    for (let repeats = 0; repeats < 3; repeats++) await page.keyboard.down('Enter');
+    await page.waitForTimeout(200);
+    await page.keyboard.up('Enter');
+    await expect(status).toHaveText('Recording');
+    expect(app.calls).toHaveLength(0);
+    // Cancelling hands the focus to the button that starts the next recording.
+    await button('Cancel voice input').focus();
+    await page.keyboard.down('Enter');
+    await expect(button('Start voice input')).toBeFocused();
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await assertReleased(page);
+    expect(await page.evaluate(() => window.captureTest.requests)).toBe(1);
+    await page.keyboard.press('Enter');
+    await expect(status).toHaveText('Recording');
+  });
+
+  test('a closed dialog ends the recording after a second, and has it when it opens again', async ({ page, app }) => {
+    await page.goto(app.preview('voice-input'));
+    const open = await intoDialog(page);
+    const { button, status, alert, field } = parts(page);
+    // While the browser still asks for the microphone. An answer that comes later turns nothing on.
+    await page.evaluate(() => { window.captureTest.mode = 'defer'; });
+    await button('Start voice input').click();
+    await expect(status).toHaveText('Waiting for the microphone');
+    await open(false);
+    await page.waitForTimeout(1_700);
+    await page.evaluate(() => window.captureTest.grant());
+    await assertLateGrantReleased(page);
+    await open(true);
+    await page.evaluate(() => { window.captureTest.mode = 'normal'; });
+
+    await speak(page);
+    // For a moment something else can hide it, such as React while it waits for data.
+    await open(false);
+    await page.waitForTimeout(400);
+    await open(true);
+    await page.waitForTimeout(1_200);
+    await expect(status).toHaveText('Recording');
+    expect(await page.evaluate(() => window.captureTest.tracks.at(-1)?.readyState)).toBe('live');
+
+    await open(false);
+    await assertReleased(page);
+    await open(true);
+    await expect(status).toHaveText('Recording finished');
+    await expect(alert).toHaveCount(0);
+    expect(app.calls).toHaveLength(0);
+    await button('Insert as text').click();
+    const call = await received(app, 1);
+    expectRecording(call, await nativeDigest(page));
+    call.answer(200, { text: 'Kept.' });
+    await expect(field).toHaveValue('Kept.');
+
+    // What is on its way to the server is not held back.
+    await speak(page);
+    await button('Insert as text').click();
+    const late = await received(app, 2);
+    await open(false);
+    await page.waitForTimeout(1_200);
+    late.answer(200, { text: 'Written while it was closed.' });
+    await expect.poll(() => page.locator('textarea').evaluate(element => (element as HTMLTextAreaElement).value)).toBe('Kept. Written while it was closed.');
+  });
+
+  test('a browser that does not know checkVisibility() ends it too, and not while it can be seen', async ({ page, app }) => {
+    await page.addInitScript(() => { Reflect.deleteProperty(Element.prototype, 'checkVisibility'); });
+    await page.goto(app.preview('voice-input'));
+    const open = await intoDialog(page);
+    const { button, status } = parts(page);
+    for (const hide of [(hidden: boolean) => open(!hidden), (hidden: boolean) => layOut(page, hidden ? 'main { visibility: hidden; }' : '')]) {
+      await speak(page);
+      await page.waitForTimeout(1_800);
+      await expect(status).toHaveText('Recording');
+      await hide(true);
+      await assertReleased(page);
+      await hide(false);
+      await expect(status).toHaveText('Recording finished');
+      await button('Cancel voice input').click();
+    }
+  });
+
+  test('what is only laid out in another way goes on, and what is made invisible ends', async ({ page, app }) => {
+    await page.goto(app.preview('voice-input'));
+    const { button, status } = parts(page);
+    const track = () => page.evaluate(() => window.captureTest.tracks.at(-1)?.readyState);
+    // The buttons are in the row of the page itself, and the group has no box. First from the start, then in the middle.
+    const inTheRow = '[role=group] { display: contents !important; }';
+    await layOut(page, inTheRow);
+    await speak(page);
+    for (const css of ['', inTheRow]) {
+      await page.waitForTimeout(1_800);
+      await expect(status).toHaveText('Recording');
+      expect(await track()).toBe('live');
+      await layOut(page, css);
+    }
+    // A panel can keep its place while nobody sees it.
+    await layOut(page, 'main { visibility: hidden; }');
+    await page.waitForTimeout(700);
+    expect(await track()).toBe('live');
+    await assertReleased(page);
+    await layOut(page, '');
+    await expect(status).toHaveText('Recording finished');
+    await button('Cancel voice input').click();
+
+    // React hides a page that waits for data. That can be short, also several times in a row, or long.
+    await speak(page);
+    for (let times = 0; times < 6; times++) {
+      await waitForData(page, true);
+      await page.waitForTimeout(400);
+      await waitForData(page, false);
+      await page.waitForTimeout(120);
+    }
+    await page.waitForTimeout(1_200);
+    await expect(status).toHaveText('Recording');
+    await waitForData(page, true);
+    await assertReleased(page);
+    await waitForData(page, false);
+    await expect(status).toHaveText('Recording finished');
+    await expect(button('Insert as text')).toBeVisible();
   });
 
   test('a page that was left and is shown again starts afresh', async ({ page, app }) => {
@@ -424,7 +569,7 @@ test.describe('voice input', () => {
   const place = async (control: Locator) => {
     const box = await control.boundingBox();
     if (!box) throw new Error('Not on the page');
-    return { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height };
+    return edges(box);
   };
 
   test('every step fits a narrow chat box, in light and dark, and never submits the form around it', async ({ page, app }) => {
@@ -445,7 +590,7 @@ test.describe('voice input', () => {
         const shown = await time.evaluateAll(times => times.filter(time => { const { left, top, height } = time.getBoundingClientRect(); return document.elementFromPoint(left + 6, top + height / 2) === time; }).length);
         const all = [...buttons, ...messages, ...shown ? times : []];
         for (const { left, right } of all) expect(left >= box.left && right <= box.right, `${where}: inside the chat box`).toBe(true);
-        for (const { left, right, top, bottom } of buttons) expect(Math.min(right - left, bottom - top), `${where}: large enough for a finger`).toBeGreaterThanOrEqual(32);
+        for (const { width, height } of buttons) expect(Math.min(width, height), `${where}: large enough for a finger`).toBeGreaterThanOrEqual(32);
         for (const [index, one] of all.entries()) for (const other of all.slice(index + 1)) {
           expect(one.right <= other.left || other.right <= one.left || one.bottom <= other.top || other.bottom <= one.top, `${where}: nothing covers anything`).toBe(true);
         }
@@ -456,6 +601,7 @@ test.describe('voice input', () => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto(app.preview('voice-input'));
       await expect(page.locator('html')).toHaveClass(scheme === 'dark' ? /dark/ : /^$/);
+      await expect(button('Start voice input')).toBeVisible();
       await fits('ready');
       await speak(page);
       await fits('recording');

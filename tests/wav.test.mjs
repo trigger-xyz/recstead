@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { transform } from 'esbuild';
 import { toSamples, toWav } from '../dist/wav.js';
+import { codeBlocks } from '../scripts/lib/docs.mjs';
 
 /** Answer every decoding with these channels, and remember how the library asked. @param {number[][] | Error} channels */
 function decoder(t, channels) {
@@ -42,6 +45,12 @@ test('several channels are mixed into one, and samples stay within their limits'
   assert.deepEqual([...await toSamples(new Blob(['encoded']), 8_000)], [1, 0.5, -1]);
 });
 
+test('a sample that is no number becomes silence, because it would spoil every sum it is part of', async t => {
+  // Every browser hands on what a file with floating-point samples says.
+  decoder(t, [[0.5, Number.NaN, -0.5]]);
+  assert.deepEqual([...await toSamples(new Blob(['encoded']), 8_000)], [0.5, 0, -0.5]);
+});
+
 test('the WAV file is named after the recording', async t => {
   decoder(t, [[0]]);
   for (const [name, expected] of [['recording.webm', 'recording.wav'], ['Voice note 1.2.m4a', 'Voice note 1.2.wav'], ['memo', 'memo.wav']]) {
@@ -63,4 +72,16 @@ test('a recording that the browser cannot decode rejects with its reason', async
   // WebKit answers with no samples instead.
   decoder(t, [[]]);
   for (const convert of [toWav, toSamples]) await assert.rejects(convert(new Blob(['nothing']), 16_000), { name: 'EncodingError', constructor: DOMException });
+});
+
+test('the function that the page about WAV offers in place of the library refuses a recording without sound too', async t => {
+  const own = codeBlocks((await readFile('site/recipes/wav.md', 'utf8')).replaceAll('\r\n', '\n')).find(({ code }) => code.startsWith('async function toWav'));
+  assert(own, 'The page has no toWav function.');
+  const { code } = await transform(own.code, { loader: 'ts' });
+  /** @type {(recording: Blob, sampleRate: number) => Promise<Blob>} */
+  const convert = new Function(`${code}; return toWav;`)();
+  decoder(t, [[]]);
+  await assert.rejects(convert(new Blob(['nothing']), 16_000), { message: 'The recording holds no sound.' });
+  decoder(t, [[0.5, -0.5]]);
+  assert.equal((await convert(new Blob(['encoded']), 16_000)).size, 44 + 4);
 });

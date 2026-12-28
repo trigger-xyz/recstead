@@ -1,6 +1,6 @@
 # Integration guide
 
-This guide covers the decisions an application makes around Recstead: who owns the recording, what to do with the Blob, and how to recover from failure. Every pattern here is taken from the two [example applications](https://github.com/trigger-xyz/recstead/tree/main/examples), which run in the [automated browser checks](testing.md).
+This guide covers the decisions an application makes around Recstead: who owns the recording, what to do with the Blob, and how to recover from failure. Many patterns here come from the two [example applications](https://github.com/trigger-xyz/recstead/tree/main/examples), which run in the [automated browser checks](testing.md).
 
 ## Decide who owns the recorder
 
@@ -93,7 +93,7 @@ export function LevelMeter({ recorder }: { recorder: RecorderView }) {
 
 Three details here were found by running it in each engine:
 
-- **Call `resume()`.** The meter starts in an effect, not in a click, and WebKit starts such an audio context suspended. Without the call the meter never moves in Safari.
+- **Call `resume()`.** The meter starts in an effect, not in a click, and WebKit starts such an audio context suspended. Without the call the meter never moves there.
 - **Catch its rejection.** Closing the context before it has started rejects the pending `resume()`.
 - **Never let the meter throw.** An error inside an effect unmounts the component, and with it the recording.
 
@@ -101,9 +101,53 @@ Do not connect the analyser to `context.destination`: that plays the microphone 
 
 The same stream tells you when somebody has stopped talking. A [recipe on the site](https://trigger-xyz.github.io/recstead/recipes/stop-on-silence) ends the recording then.
 
+## Let people choose a microphone
+
+Without a choice, the browser records from the microphone that the system uses, and that is right for most people. Start with it, and offer the others afterwards: browsers name no microphone before the user has allowed one.
+
+```ts
+import { createRecorder } from 'recstead';
+
+const recorder = createRecorder();
+
+/** Expects a <select> with one <option value=""> for the microphone of the system. */
+export async function listMicrophones(select: HTMLSelectElement) {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const others = devices.filter(({ kind, label, deviceId }) =>
+    kind === 'audioinput' && label && deviceId !== 'default');
+  const chosen = select.selectedOptions[0];
+  select.length = 1;
+  for (const { label, deviceId } of others) select.add(new Option(label, deviceId));
+  if (!chosen?.value) return;
+  // One that has been unplugged stays chosen, and start() refuses it. Another one would record without a word.
+  if (!others.some(({ deviceId }) => deviceId === chosen.value)) {
+    if (!chosen.disabled) chosen.text += ' (not connected)';
+    chosen.disabled = true;
+    select.add(chosen);
+  }
+  select.value = chosen.value;
+}
+
+export async function recordFrom(select: HTMLSelectElement) {
+  const deviceId = select.value;
+  await recorder.start(deviceId
+    ? { source: { kind: 'microphone', constraints: { deviceId: { exact: deviceId } } } }
+    : {});
+  // It records already, so a list that fails is no reason to report a failure.
+  listMicrophones(select).catch(() => {});
+}
+```
+
+- **List them again when something is plugged in or out.** The browser reports that as `devicechange` on `navigator.mediaDevices`.
+- **The chosen microphone can be gone.** `start()` then rejects with `CONSTRAINTS_UNSATISFIED`, or with `DEVICE_NOT_FOUND` if no other is left. Say so, list the microphones again and let the user choose. The list keeps the old choice, so nothing records from another microphone without a word.
+- **`source` takes the place of the one in `createRecorder()`**, with all its constraints. Repeat those that you need, such as `echoCancellation`.
+- **An identifier is valid for your site only**, until the user clears the site's data. If you store it, expect that it is unknown one day.
+
+The `start()` of the React hooks takes the same options.
+
 ## Take the result once
 
-`stop()` resolves after the browser has delivered the final audio data. Its result is complete, or `stop()` rejects.
+`stop()` resolves after the browser has delivered the final audio data. It never gives you half of a recording: it rejects then, and [the failure has the part](#refuse-partial-output) that was kept.
 
 ```ts
 const result = await recorder.stop();
@@ -235,7 +279,7 @@ Check `isRecorderFailure(error)` and branch on `error.code`.
 | `SOURCE_ENDED`, `RECORDING_FAILED`, `FINALIZATION_TIMEOUT` | Capture stopped early | Discard the partial output or offer it for download |
 | `BUFFER_LIMIT` | The recording reached `maxBytes` | Tell the user the limit and keep nothing as complete |
 | `EMPTY_OUTPUT` | The browser produced no audio | Let the user record again |
-| `CONSTRAINTS_UNSATISFIED` | The microphone cannot meet the requested constraints | Retry with looser constraints |
+| `CONSTRAINTS_UNSATISFIED` | The microphone cannot meet the requested constraints, or the chosen one is gone | Retry with looser constraints, or let the user choose another one |
 | `INITIALIZATION_TIMEOUT` | The browser did not start the recorder in time | Let the user record again |
 | `ACQUISITION_PENDING` | A discarded permission request is still open | Ask the user to answer the browser prompt |
 

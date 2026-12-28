@@ -265,11 +265,12 @@ test('each press has a recording of its own, and whoever stops listening hears n
 /** The threads of a chat, as far as the adapter looks at them. The real ones are in scripts/check-registry.mjs. */
 function chat(...ids) {
   const listeners = new Set();
-  let state = { mainThreadId: ids[0], threadItems: Object.fromEntries(ids.map(id => [id, { id }])) };
+  let state = { mainThreadId: ids[0], threadItems: Object.fromEntries(ids.map(id => [id, { id }])) }, known = state;
   const change = next => { state = { ...state, ...next }; for (const listener of listeners) listener(); };
   return {
     listeners,
-    getState: () => state,
+    /** While React hides the page, the real list too knows nothing new unless somebody follows it. */
+    getState: () => { if (listeners.size > 0) known = state; return known; },
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     open: mainThreadId => change({ mainThreadId }),
     /** assistant-ui first opens another thread, and removes this one a moment later. */
@@ -310,14 +311,14 @@ test('a recording ends when the user opens another thread, and its text goes whe
   await settle();
   assert.deepEqual([third.session.status.reason, third.seen, answers.length], ['cancelled', [], 2]);
 
-  // Leaving the page ends it too, and nobody listens to the threads any more.
+  // Leaving the page ends it too, and nobody listens to the threads any more when its text is there.
   const last = press(t, media, adapter), native4 = await last.begin();
   leave();
-  assert.deepEqual([native4.state, threads.listeners.size], ['inactive', 0]);
+  assert.deepEqual([native4.state, threads.listeners.size], ['inactive', 1]);
   await last.deliver(native4);
   answers[2].resolve('For the last.');
   await settle();
-  assert.deepEqual(last.seen.at(-1), ['end', 'For the last.', 'stopped']);
+  assert.deepEqual([last.seen.at(-1), threads.listeners.size], [['end', 'For the last.', 'stopped'], 0]);
   // A page that comes back, as React does with one that it has kept, goes on as before.
   adapter.follow(threads);
   const back = press(t, media, adapter), native5 = await back.begin();
@@ -351,6 +352,109 @@ test('what was said in a thread that the user deletes goes to no speech service'
   await threads.remove('b');
   await settle();
   assert.deepEqual([signals[0].aborted, sent.session.status.reason, sent.seen], [true, 'cancelled', [['start', 'running']]]);
+});
+
+test('deleting a thread also cancels its recording when the user has begun to speak in another one', async t => {
+  quiet(t);
+  const media = environment(t), sent = [], threads = chat('a', 'b', 'c');
+  const adapter = createDictationAdapter(async ({ blob }) => { sent.push(await blob.text()); return 'Hello.'; });
+  adapter.follow(threads);
+  const deleted = press(t, media, adapter), native = await deleted.begin();
+  threads.open('b');
+  await deleted.deliver(native, 'in a');
+  const kept = press(t, media, adapter), other = await kept.begin();
+  await threads.remove('a');
+  media.advance(500);
+  await settle();
+  assert.deepEqual([deleted.session.status.reason, sent, other.state], ['cancelled', [], 'recording']);
+  // The next one is still followed, and its text arrives.
+  threads.open('c');
+  assert.equal(other.state, 'inactive');
+  await kept.deliver(other, 'in b');
+  media.advance(500);
+  await settle();
+  assert.deepEqual([sent, kept.seen.at(-1)], [['in b'], ['end', 'Hello.', 'stopped']]);
+});
+
+test('deleting a thread counts also after the page was left, such as when React has hidden it', async t => {
+  quiet(t);
+  const media = environment(t), signals = [], threads = chat('a', 'b', 'c');
+  const adapter = createDictationAdapter((_, signal) => { signals.push(signal); return new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); }); });
+  const leave = adapter.follow(threads);
+  const first = press(t, media, adapter), native = await first.begin();
+  threads.open('b');
+  await first.deliver(native);
+  leave();
+  await threads.remove('a');
+  media.advance(500);
+  await settle();
+  assert.deepEqual([first.session.status.reason, signals.length, threads.listeners.size], ['cancelled', 0, 0]);
+
+  // Sent already, the request ends with the thread.
+  const leaveAgain = adapter.follow(threads);
+  threads.subscribe(() => {})();
+  const second = press(t, media, adapter), other = await second.begin();
+  leaveAgain();
+  await second.deliver(other);
+  assert.equal(signals.length, 1);
+  threads.open('c');
+  assert.equal(signals[0].aborted, false);
+  await threads.remove('b');
+  await settle();
+  assert.deepEqual([signals[0].aborted, second.session.status.reason, second.seen, threads.listeners.size], [true, 'cancelled', [['start', 'running']], 0]);
+  // The list of another chat knows nothing of this one's threads, which are not deleted for that.
+  adapter.follow(threads);
+  const third = press(t, media, adapter), last = await third.begin();
+  adapter.follow(chat('x'));
+  assert.deepEqual([last.state, third.session.status.type], ['recording', 'running']);
+});
+
+test('a text that never comes is given up after two minutes, whoever writes it', async t => {
+  const messages = quiet(t);
+  const media = environment(t), { fetch } = globalThis, signals = [];
+  t.after(() => { globalThis.fetch = fetch; });
+  const never = signal => { signals.push(signal); return new Promise(() => {}); };
+  // Half of an answer is none.
+  const half = async () => new Response(new ReadableStream({ start: controller => controller.enqueue(new TextEncoder().encode('{"text":')) }));
+  const adapters = [
+    () => { globalThis.fetch = (_, { signal }) => never(signal); return createDictationAdapter(); },
+    () => { globalThis.fetch = (_, { signal }) => { signals.push(signal); return half(); }; return createDictationAdapter(); },
+    () => createDictationAdapter((_, signal) => never(signal)),
+  ];
+  for (const create of adapters) {
+    const { session, seen, begin, deliver } = press(t, media, create()), native = await begin();
+    const stopped = session.stop();
+    await deliver(native);
+    media.advance(119_999);
+    await settle();
+    assert.deepEqual([session.status.type, signals.at(-1).aborted], ['running', false]);
+    media.advance(1);
+    await stopped;
+    assert.deepEqual([session.status.error, signals.at(-1).aborted, seen], [{ code: 'network', message: 'Error: No answer in time' }, true, [['start', 'running']]]);
+    assert.match(messages.pop(), /No answer in time/);
+  }
+  assert.equal(media.timers.size, 0);
+
+  // A function can look after itself, such as one that has to load its model first.
+  const answer = pending(), patient = press(t, media, createDictationAdapter(() => answer.promise, { deadline: false })), native = await patient.begin();
+  await patient.deliver(native);
+  media.advance(30 * 60_000);
+  await settle();
+  assert.equal(patient.session.status.type, 'running');
+  answer.resolve('At last.');
+  await settle();
+  assert.deepEqual([patient.seen.at(-1), media.timers.size], [['end', 'At last.', 'stopped'], 0]);
+});
+
+test('a cancelled dictation does not wait for a function that ignores its signal', async t => {
+  quiet(t);
+  const media = environment(t);
+  const { session, seen, begin, deliver } = press(t, media, createDictationAdapter(() => new Promise(() => {}))), native = await begin();
+  const stopped = session.stop();
+  await deliver(native);
+  session.cancel();
+  await stopped;
+  assert.deepEqual([session.status.reason, seen], ['cancelled', [['start', 'running']]]);
 });
 
 test('an adapter knows only its own chat', async t => {

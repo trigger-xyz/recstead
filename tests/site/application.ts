@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { observeCapture, usesGeneratedSource } from '../browser/capture.js';
 
 // The components from registry/, in the page that the site shows as their preview. With ?server they do what they do
@@ -92,6 +92,15 @@ export async function deliverTooMuch(page: Page): Promise<void> {
   });
 }
 
+/**
+ * The edges and the size of a box, in hundredths of a CSS pixel. Firefox places things in sixtieths of a pixel,
+ * so a height of 32 can come out as 31.999996.
+ */
+export function edges({ x, y, width, height }: { x: number; y: number; width: number; height: number }) {
+  const round = (value: number) => Math.round(value * 100) / 100;
+  return { left: round(x), right: round(x + width), top: round(y), bottom: round(y + height), width: round(width), height: round(height) };
+}
+
 /** The key that moves the focus. WebKit on macOS skips buttons with Tab alone, unless the user has changed that in the system. */
 export function tabKey(browserName: string): string {
   return browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
@@ -103,10 +112,66 @@ export async function clickAgain(page: Page): Promise<void> {
   await page.mouse.up({ clickCount: 2 });
 }
 
+/**
+ * Two quick taps at the same place, the second once `changed` shows what the first has done. On a slow machine they can come
+ * out as two separate ones. That is not what this is about, so it then takes everything back with `undo` and tries again.
+ */
+export async function tapTwice(page: Page, target: Locator, changed: Locator, undo: () => Promise<void>): Promise<void> {
+  await page.evaluate(() => {
+    if ('taps' in window) return;
+    const taps: number[] = Object.assign(window, { taps: [] }).taps;
+    document.addEventListener('touchend', event => { taps.push(event.timeStamp); }, true);
+  });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const box = await target.boundingBox();
+    if (!box) throw new Error('Nothing to tap');
+    const tap = () => page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await tap();
+    // This looks at every frame, and expect() in intervals that grow.
+    await changed.waitFor();
+    await tap();
+    const [first = 0, second = Infinity] = await page.evaluate(() => (window as unknown as { taps: number[] }).taps.slice(-2));
+    if (second - first < 450) return;
+    await undo();
+    // So that the next one does not belong to this one.
+    await page.waitForTimeout(600);
+  }
+  throw new Error('This machine is too slow for two quick taps');
+}
+
 /** Leave the page that holds the components, or return to it. Next.js keeps it in the meantime. */
 export async function show(page: Page, visible: boolean): Promise<void> {
   await page.evaluate(hash => { location.hash = hash; }, visible ? '' : 'hidden');
   await expect(page.getByRole('main')).toHaveCount(visible ? 1 : 0);
+}
+
+/** Something beside the component waits for data, or has it. React hides the component in the meantime. */
+export async function waitForData(page: Page, waiting: boolean): Promise<void> {
+  await page.evaluate(hash => { location.hash = hash; }, waiting ? 'waiting' : '');
+  await expect(page.getByText('Loading…')).toHaveCount(waiting ? 1 : 0);
+}
+
+/** Put the component into a dialog. Returns what closes it and opens it again, with everything still in it. */
+export async function intoDialog(page: Page): Promise<(open: boolean) => Promise<void>> {
+  await page.evaluate(() => {
+    const dialog = document.createElement('dialog');
+    document.body.append(dialog);
+    dialog.append(document.getElementById('root') ?? '');
+    dialog.showModal();
+  });
+  return open => page.locator('dialog').evaluate((element, open) => {
+    if (open) (element as HTMLDialogElement).showModal();
+    else (element as HTMLDialogElement).close();
+  }, open);
+}
+
+/** Give the component another place in the layout of its page, or "" for its own again. */
+export async function layOut(page: Page, css: string): Promise<void> {
+  await page.evaluate(css => {
+    const id = 'layout';
+    const sheet = document.getElementById(id) ?? document.head.appendChild(Object.assign(document.createElement('style'), { id }));
+    sheet.textContent = css;
+  }, css);
 }
 
 /** From now on the browser records nothing at all. */

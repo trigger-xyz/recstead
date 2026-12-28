@@ -167,7 +167,7 @@ test('a recording of a single packet, from Firefox, plays twice', async ({ page 
   }, ['/@id/recstead/webm', packet] as const);
 });
 
-test('fixWebmDuration completes a recording of more than 2 GB, which no browser reads as a whole', async ({ page, browserName }) => {
+test('fixWebmDuration completes a recording of more than 2 GB, which Chrome cannot load as a whole', async ({ page, browserName }) => {
   const long = await page.evaluateHandle(longRecording, { start: await readFile('tests/fixtures/recordings/chromium-canvas.webm', 'base64'), megabytes: 2100 });
   const completed = await long.evaluate(async ({ recording, milliseconds }, [entry, plays]) => {
     const { fixWebmDuration }: typeof import('recstead/webm') = await import(entry);

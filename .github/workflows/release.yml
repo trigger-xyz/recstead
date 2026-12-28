@@ -1,7 +1,7 @@
-# Publishes the version in package.json from main. Started by hand:
-#   gh workflow run release.yml -f version=<version>
-# A run that fails can be started again. Each step does only what is still missing, and stops if
-# something that is already public differs from the tarball that was checked.
+# Publishes the version in package.json from main. Started by hand, as CONTRIBUTING.md describes:
+#   gh workflow run release.yml --ref main -f version=<version> -f commit=<the full name of the commit to publish>
+# If a run fails, run its failed jobs again. Each step does only what is still missing, and stops if
+# something that is already public differs from the tarball that was checked, or was built from another commit.
 #
 # npm trusts this file by its name, so renaming it breaks publishing.
 name: Release
@@ -13,6 +13,10 @@ on:
         description: The version to publish. It must be the one in package.json.
         required: true
         type: string
+      commit:
+        description: The full name of the commit to publish. If main has moved on, nothing is published.
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -20,19 +24,21 @@ concurrency:
   cancel-in-progress: false
 jobs:
   start:
-    name: Confirm the version
+    name: Confirm the version and the commit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Require the version in package.json, on main
+      - name: Require the version in package.json and the chosen commit, on main
         run: |
           manifest="$(node -p 'require("./package.json").version')"
           if [ "$GITHUB_REF" != refs/heads/main ]; then echo "::error::Start this from main, not $GITHUB_REF."; exit 1; fi
+          if [ "$COMMIT" != "$GITHUB_SHA" ]; then echo "::error::main is at $GITHUB_SHA, not at $COMMIT."; exit 1; fi
           if [ "$VERSION" != "$manifest" ]; then echo "::error::package.json has $manifest, not $VERSION."; exit 1; fi
         env:
           VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
   checks:
     name: Checks
     needs: start

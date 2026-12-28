@@ -1,4 +1,4 @@
-import { Activity } from 'react';
+import { Activity, Suspense, use } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { RecordingResult } from 'recstead';
 import { Composer } from './composer.js';
@@ -38,17 +38,28 @@ if (!element) throw new Error('No place for the preview');
 const root = createRoot(element);
 // For the tests. With ?server the components use a server, as in an application. With &two there are two of them, and
 // &label is the text on the recorder's Send button. With #disabled they are disabled, and with #hidden they are on a page
-// that was left and is kept for a return, as in Next.js. A change of the address changes both at any time.
+// that was left and is kept for a return, as in Next.js. With #waiting something beside them waits for data, and React
+// hides them until it is there. A change of the address changes this at any time.
 const query = new URLSearchParams(location.search);
 const server = query.has('server');
+let data: Promise<void> | null = null;
+let arrive = (): void => {};
+function Data({ from }: { from: Promise<void> | null }) {
+  if (from) use(from);
+  return null;
+}
 const render = (): void => {
   const disabled = location.hash === '#disabled';
+  if (location.hash === '#waiting') data ??= new Promise(done => { arrive = done; });
+  else { arrive(); data = null; }
   const example = query.get('component') === 'voice-recorder'
     ? <Messages deliver={server ? post : (_message, signal) => pretend(signal)} label={query.get('label') ?? 'Send'} disabled={disabled} />
     : query.get('component') === 'use-silence' ? <HandsFree />
     : query.get('component') === 'transcribe-in-browser' ? <InBrowser disabled={disabled} />
     : <Composer {...(server ? {} : { transcribe: describeRecording })} disabled={disabled} />;
-  root.render(<Activity mode={location.hash === '#hidden' ? 'hidden' : 'visible'}>{example}{query.has('two') && example}</Activity>);
+  root.render(<Activity mode={location.hash === '#hidden' ? 'hidden' : 'visible'}>
+    <Suspense fallback={<p>Loading…</p>}>{example}{query.has('two') && example}<Data from={data} /></Suspense>
+  </Activity>);
 };
 render();
 addEventListener('hashchange', render);

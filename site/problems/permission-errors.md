@@ -70,7 +70,10 @@ A page from another origin gets the microphone only if the page around it agrees
 
 ### The operating system forbids it
 
-macOS and Windows have a switch for each program, in the privacy settings under "Microphone". If the browser is off there, no site can record, whatever the user answers.
+If the microphone is off in the system's settings, no site can record, whatever the user answers. Both have it under "Privacy & security", "Microphone":
+
+- **macOS** has a switch for each program. The one of the browser has to be on.
+- **Windows** has one for all programs that do not come from its store, such as Chrome and Firefox. In Windows 11 it is called "Let desktop apps access your microphone". It has none for [a single one of them](https://support.microsoft.com/en-us/windows/privacy/windows-camera-microphone-and-privacy).
 
 ## Look before you ask
 

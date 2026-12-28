@@ -32,13 +32,15 @@ const recorder = createRecorder({
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `source` | `{ kind: 'microphone' }` | Audio constraints for the microphone request. External streams are not accepted |
+| `source` | `{ kind: 'microphone' }` | Audio constraints for the microphone request, for example [which microphone](integration.md#let-people-choose-a-microphone). External streams are not accepted |
 | `mime` | Browser choice | `{ candidates: readonly string[], fallback: 'browser' \| 'error' }` |
 | `audioBitsPerSecond` | Browser choice | Requested bitrate, not a guaranteed output rate |
 | `maxBytes` | `16 * 1024 * 1024` | Maximum retained Blob payload |
 | `maxActiveMs` | `300_000` | Recording-time limit excluding observed pauses |
 | `initializationTimeoutMs` | `10_000` | Deadline after acquisition for native initialization and pause/resume transitions |
 | `finalizationTimeoutMs` | `10_000` | Deadline after stop or failure for native completion and for preparing the output |
+
+When `maxActiveMs` is reached, Recstead ends the recording. The file can last a few hundredths of a second longer, so leave some room below a limit that your server enforces.
 
 Limits must be positive safe integers. `audioBitsPerSecond` must also be no greater than 4,294,967,295, the native unsigned-long maximum. Timeouts must be between 1,000 and 120,000 milliseconds. These deadlines need the browser event loop to run; they are not guarantees during suspension.
 
@@ -175,7 +177,11 @@ A successful result includes:
 | `recorder-error` | The native recorder reported an error, did not confirm a pause or resume in time, or delivered conflicting formats | `partial` |
 | `finalization-timeout` | The native recorder did not finish within `finalizationTimeoutMs` | `partial` |
 
-What ended the recording first is the reason. If the microphone has gone, or the browser has stopped the recorder, just before your call of `stop()` or the time limit, the result says so.
+What ended the recording first is the reason. If the microphone has gone, or the browser has stopped the recorder, just before the time limit or your call of `stop()`, `pause()` or `resume()`, the result says so. A microphone that goes after `stop()` is no failure. An error of the recorder, a last chunk that exceeds `maxBytes`, and a recorder that does not finish in time still are.
+
+TypeScript has a type for each `completion`. A recording from `stop()`, from a `result` event or in a `ready` snapshot is a `CompleteRecording`. `stop()` can also resolve with `null`, if there is none. If a recording fails after some sound was kept, the `failed` snapshot and `error.partial` hold a `PartialRecording`. Without any sound they hold nothing. Both types are a `RecordingResult`. If a function that sends recordings away takes a `CompleteRecording`, no code can hand it half of one by mistake.
+
+The types share no reason: `reason` is `user`, `duration-limit` or `recorder-stopped` in a `CompleteRecording`, and `source-ended`, `byte-limit`, `recorder-error` or `finalization-timeout` in a `PartialRecording`.
 
 | Warning | Observed |
 | --- | --- |
@@ -298,15 +304,15 @@ export async function finish(chunks: Blob[]) {
 
 - It finds the length in the recording, so you do not have to measure it. The exception is a video without sound that can end on a still picture. Browsers store no new picture while nothing moves, so the recording does not say how long the last one was there. Pass how many milliseconds you recorded. The number counts only without sound, and only if it is at least a second longer than what the recording shows. It does not count if there are several pictures and the last one comes within the first five seconds, because Firefox would then [start 15 seconds late](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration#why-firefox-starts-late).
 - It takes sound and video, as Chromium, Firefox and WebKit record them. That includes H.264 from Chrome, whose recordings are Matroska, WebM's parent format, and sound that is not compressed. No frame is changed or re-encoded.
-- It also corrects the length of one millisecond that Chromium leaves in a file [after `requestData()`](https://trigger-xyz.github.io/recstead/problems/no-duration#why-it-happens).
+- It also corrects the length of one millisecond that Chromium can leave in a file [after `requestData()`](https://trigger-xyz.github.io/recstead/problems/no-duration#why-it-happens).
 - The length can be up to 60 milliseconds shorter than the sound. If it says even a little more than Firefox can find out from the frames, a short recording starts 15 seconds late there.
-- It reads the recording in pieces of 256 KB, so the size does not matter. Above 2 GB, browsers cannot read a recording as a whole. The index covers the first two days.
+- It reads the recording in pieces of 256 KB, so the size does not matter: Chrome cannot load a recording above 2 GB as a whole. The index covers the first two days.
 - It also repairs recordings that the packages `fix-webm-duration` and `@fix-webm-duration/fix` [have made unplayable in WebKit](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration). A recording that has been given its length, and no index, gets the index.
-- A `File` comes back as a `File` with the same name, a `Blob` as a `Blob`.
+- A `File` comes back as a `File` with the same name, a `Blob` as a `Blob`. One of another implementation, such as the package `node-fetch` has, is loaded as a whole first and comes back as one of the browser or of Node.js.
 - You get the same object back if nothing is missing, and for any file that is not built the way these browsers build one: another format, for example, or the output of most other software.
 - A recording that breaks off, such as `error.partial.blob`, keeps its sound and picture and gets the length of its complete part. A file that had an index before it was cut comes back as it is.
 - It rejects only if the recording cannot be read. With `.catch(() => recording)` behind the call, your code goes on with the recording as it was.
-- It also works in Node.js, for files you have already stored. There, `openAsBlob()` from `node:fs` opens a file without loading all of it.
+- It also works in Node.js, for files you have already stored. There, `openAsBlob()` from `node:fs` opens a file without loading all of it. Node.js 18 has no global `File`, so to return one the function needs the `FormData` that comes with the built-in `fetch`.
 
 ## Convert to WAV or samples
 

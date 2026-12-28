@@ -30,6 +30,8 @@ npm run check:consumers
 
 `test:browser` installs the candidate tarball in a temporary consumer and runs the application workflows in every engine that launches on your machine. An engine that cannot launch is reported as unavailable, not as passing. `npm run test:browser:container` runs the three Linux engines in Playwright's container image and needs Docker. `check:consumers` compiles a type-only project with the oldest and newest supported TypeScript and exercises a Next.js production build. That build includes the README's React example and the site's transcription recipe, as written.
 
+`tests/browser/workflows.txt` lists the title of every browser workflow. Add a new or renamed one there too. A complete run fails if a workflow on the list did not run, or if one ran that is not on it, so none can disappear unnoticed.
+
 Browser reports and generated-audio traces stay under ignored `.artifacts/`. Do not collect traces from personal recordings.
 
 `npm run check:all` combines the repository, browser and consumer checks. `npm run release:prepare` also requires a passing native-recording result for Chromium, Firefox and WebKit, and for Google Chrome, each for the exact tarball in `.artifacts/`.
@@ -58,7 +60,7 @@ Changes affecting native capture, codecs or cleanup also need the [browser check
 
 `registry/` holds the components that people install with shadcn, and `registry.json` lists them. shadcn reads both from the `main` branch, so a change there reaches new installations as soon as it is pushed.
 
-The files become part of someone else's project. Keep them short, in shadcn's code style, and free of other dependencies than `recstead` and shadcn's own parts. Only `transcribe-in-browser` needs another package, for its speech model. The preview gets that package from a CDN, in the version that `registry.json` names. The adapter for assistant-ui only uses its types. They may use only what the published version of the package has.
+The files become part of someone else's project. Keep them short, in shadcn's code style, and free of other dependencies than `recstead` and shadcn's own parts. Two need another package: `transcribe-in-browser` for its speech model, and `transcribe-route-ai-sdk` the AI SDK. The preview gets the first one from a CDN, in the version that `registry.json` names. The adapter for assistant-ui only uses its types. They may use only what the published version of the package has.
 
 ```sh
 npm run build
@@ -70,27 +72,28 @@ This opens voice input in a page that updates while you edit, and the recorder w
 
 ## Documentation site
 
-The [site](https://trigger-xyz.github.io/recstead/) is built from `site/` with VitePress. Its guides include the files in `docs/`, so edit them there. `npm run site` serves it while you write.
+The [site](https://trigger-xyz.github.io/recstead/) is built from `site/` with VitePress. Its guides include the files in `docs/`, so edit them there. This serves it while you write:
 
 ```sh
-npm run check:site
+npm --prefix site ci
+npm run site
 ```
 
-This builds the site, checks every internal link and tests it in each engine. The problem pages hold tables of what each engine does; the test reads the tables from the page and measures the engine. After a Playwright update, correct a page that no longer matches. `npm run compare` measures the other recorder packages for the comparison page, and `npm run compare:webm` those that repair WebM. Both need npm's registry, so run them by hand when one of the packages has a new version. Add `-- --project=chromium` to test one engine, or run `npm run test:browser:container -- --site` for the Linux engines.
+`npm run check:site` builds the site, checks every internal link and tests it in each engine. The problem pages hold tables of what each engine does; the test reads the tables from the page and measures the engine. After a Playwright update, correct a page that no longer matches. `npm run compare` measures the other recorder packages for the comparison page, and `npm run compare:webm` those that repair WebM. Both need npm's registry, so run them by hand when one of the packages has a new version. They take Google Chrome, or the engine that you name: `npm run compare -- firefox`. To test the site in one engine only, add `-- --project=chromium` to its check, or run `npm run test:browser:container -- --site` for the Linux engines.
 
 Every push to `main` publishes the site after these checks pass.
 
 ## Release
 
-A maintainer starts the [release workflow](https://github.com/trigger-xyz/recstead/blob/main/.github/workflows/release.yml) from `main` with the version in `package.json`:
+A maintainer starts the [release workflow](https://github.com/trigger-xyz/recstead/blob/main/.github/workflows/release.yml) from `main` with the version in `package.json` and the commit to publish:
 
 ```sh
-gh workflow run release.yml -f version="$(node -p 'require("./package.json").version')"
+gh workflow run release.yml --ref main -f commit="$(git rev-parse HEAD)" -f version="$(node -p 'require("./package.json").version')"
 ```
 
-It runs every check, publishes the checked tarball to npm as `next` with provenance, checks the published package, moves `latest`, and creates the tag and the GitHub release with the notes from the changelog. A prerelease moves `latest` only while no stable version exists. There is no npm token: npm trusts the workflow file by its name.
+If `main` is at another commit by then, the workflow stops before it does anything. Otherwise it runs every check, publishes the checked tarball to npm as `next` with provenance, checks the published package, moves `latest`, and creates the tag and the GitHub release with the notes from the changelog. A prerelease moves `latest` only while no stable version exists. There is no npm token: npm trusts the workflow file by its name.
 
-A run that fails can be started again. Each step does only what is missing, and stops if the version, the tag or the file that is already public differs from the checked one. The steps are in `scripts/lib/release.mjs`.
+If a run fails, run its failed jobs again, with `gh run rerun <number> --failed`. Each step does only what is missing, and stops if the version, the tag or the file that is already public differs from the checked one, or was built from another commit. The steps are in `scripts/lib/release.mjs`.
 
 After a release, the first change of the next cycle bumps `package.json` and starts that version's changelog section.
 

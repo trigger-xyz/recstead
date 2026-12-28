@@ -62,7 +62,8 @@ function memoryOf(profile) {
 /** @typedef {{ repairs: ((recording: Blob, milliseconds: number) => Promise<Blob>)[]; first?: Blob }} Packages */
 /**
  * Runs in the page. How an ordinary player fares with each recording: it shows the length, jumps near the end, and plays to
- * the end twice. Another one starts from the beginning, a second after it was loaded. @param {[index: number, names: string[]]} task
+ * the end twice. Another one starts from the beginning, a second after it was loaded. `breaks` says that one of them gave up
+ * with an error. @param {[index: number, names: string[]]} task
  */
 async function play([index, names]) {
   const { repairs } = /** @type {Packages} */ (/** @type {unknown} */ (window));
@@ -91,7 +92,7 @@ async function play([index, names]) {
       while (other.currentTime < 0.05 && performance.now() - pressed < 5000) await new Promise(done => { setTimeout(done, 20); });
       return { starts: other.currentTime >= 0.05 };
     };
-    return Object.assign({ name }, ...await Promise.all([jumps(), begins()]));
+    return Object.assign({ name }, ...await Promise.all([jumps(), begins()]), { breaks: Boolean(player.error ?? other.error) });
   }));
 }
 /** Runs in the page. Repairs a long recording, and reads what the start of the result says. @param {{ recording: Blob; milliseconds: number }} long @param {number} index */
@@ -170,11 +171,11 @@ try {
       console.log(`\n${names.length} recordings of 4.3 s ${what}: ${names.join(', ')}`);
       const seen = await Promise.all(visits.map(({ page }, index) => page.evaluate(play, /** @type {[number, string[]]} */ ([index, names]))));
       for (const [index, results] of seen.entries()) {
-        const count = (/** @type {'length' | 'plays' | 'starts'} */ what) => {
+        const count = (/** @type {'length' | 'plays' | 'starts' | 'breaks'} */ what) => {
           const failed = results.filter(result => !result[what]).map(({ name }) => name.replace('.webm', ''));
           return `${names.length - failed.length} of ${names.length}${failed.length && failed.length < names.length ? ` (not ${failed.join(', ')})` : ''}`;
         };
-        console.log(`  ${(PACKAGES[index]?.name ?? '').padEnd(30)} right length ${count('length')}; seeks and plays twice ${count('plays')}; starts at once ${count('starts')}`);
+        console.log(`  ${(PACKAGES[index]?.name ?? '').padEnd(30)} right length ${count('length')}; seeks and plays twice ${count('plays')}; starts at once ${count('starts')}; ends with an error ${count('breaks')}`);
       }
     }
   }

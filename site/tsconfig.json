@@ -19,5 +19,5 @@
       "@/lib/*": ["./preview/shadcn/*", "../registry/*"]
     }
   },
-  "include": ["demo/**/*.tsx", "preview/**/*", "../registry/*", "../tests/fixtures/docs/packages.d.ts", ".vitepress/config.mts", ".vitepress/theme/*.ts"]
+  "include": ["demo/**/*.tsx", "preview/**/*", "../registry/*", "../tests/fixtures/docs/packages.d.ts", ".vitepress/*.mts", ".vitepress/theme/*.ts"]
 }

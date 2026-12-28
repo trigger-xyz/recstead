@@ -1,7 +1,7 @@
 // Type-only consumer: compiled against the installed package by each TypeScript version.
 import {
   createRecorder, getCapabilities, isRecorderFailure,
-  type Capabilities, type Recorder, type RecorderErrorCode, type RecorderEvent, type RecorderFailure,
+  type Capabilities, type CompleteRecording, type PartialRecording, type Recorder, type RecorderErrorCode, type RecorderEvent, type RecorderFailure,
   type RecorderOptions, type RecorderSnapshot, type RecorderSource, type RecorderStatus, type RecordingResult,
   type RecordingWarning, type SessionInfo, type StopReason, type WarningCode,
 } from 'recstead';
@@ -68,6 +68,33 @@ export function outcome(snapshot: RecorderSnapshot, view: RecorderView): [Blob, 
   return null;
 }
 
+// Every way to a finished recording gives a complete one, so a function that sends it can insist on that.
+export async function onlyComplete(send: (recording: CompleteRecording) => void, keep: (recording: PartialRecording) => void): Promise<void> {
+  const either: ((recording: RecordingResult) => void)[] = [];
+  recorder.onEvent(event => {
+    if (event.type === 'result') send(event.result);
+    if (event.type === 'error' && event.error.partial) keep(event.error.partial);
+  });
+  const snapshot = recorder.getSnapshot();
+  if (snapshot.status === 'ready') send(snapshot.result);
+  if (snapshot.status === 'failed' && snapshot.result) {
+    keep(snapshot.result);
+    // @ts-expect-error A part must not pass for the whole.
+    send(snapshot.result);
+  }
+  // The reason says the same: each belongs to one of the two.
+  if (snapshot.result?.reason === 'user') send(snapshot.result);
+  if (snapshot.result?.reason === 'source-ended') keep(snapshot.result);
+  const result = await recorder.stop();
+  if (result) {
+    send(result);
+    for (const take of either) take(result);
+    // @ts-expect-error All of the audio cannot come from a microphone that has gone.
+    const contradiction: CompleteRecording = { ...result, reason: 'source-ended' };
+    void contradiction;
+  }
+}
+
 export function useEverything(shared: Recorder): (string | null)[] {
   const callbacks: RecorderCallbacks = { onEvent: event => { void describe(event); } };
   const owned: RecorderView = useRecorder(options, callbacks);
@@ -89,6 +116,9 @@ exactly<Same<RecorderErrorCode, 'UNSUPPORTED_ENVIRONMENT' | 'INSECURE_CONTEXT' |
   'FINALIZATION_TIMEOUT' | 'BUFFER_LIMIT' | 'EMPTY_OUTPUT' | 'MIME_MISMATCH' | 'BUSY' | 'INVALID_STATE' | 'INVALID_OPTIONS' | 'NOT_READY' | 'CANCELLED' |
   'ACQUISITION_PENDING' | 'DISPOSED'>>();
 exactly<Same<StopReason, 'user' | 'duration-limit' | 'source-ended' | 'byte-limit' | 'recorder-stopped' | 'recorder-error' | 'finalization-timeout'>>();
+exactly<Same<RecordingResult['reason'], StopReason>>();
+exactly<Same<CompleteRecording['reason'], 'user' | 'duration-limit' | 'recorder-stopped'>>();
+exactly<Same<PartialRecording['reason'], 'source-ended' | 'byte-limit' | 'recorder-error' | 'finalization-timeout'>>();
 exactly<Same<WarningCode, 'track-muted' | 'track-unmuted' | 'track-disabled' | 'page-hidden' | 'mime-unknown' | 'mime-disagreement'>>();
 exactly<Same<RecordingResult['completion'], 'complete' | 'partial'>>();
 exactly<Same<RecordingResult['mimeSource'], 'chunk' | 'recorder' | 'unknown'>>();
@@ -124,9 +154,13 @@ export async function convert(file: File, blob: Blob, worker: Worker): Promise<[
   void samples;
   return [await fixWebmDuration(file), await fixWebmDuration(blob, 5_000), await toWav(blob, 16_000)];
 }
+// Passed on without being called, where TypeScript goes by the last of several declarations.
+const repaired = (loading: Promise<Blob>): Promise<Blob> => loading.then(fixWebmDuration);
+const repair: (...parameters: Parameters<typeof fixWebmDuration>) => ReturnType<typeof fixWebmDuration> = fixWebmDuration;
+const content = async (recording: Blob): Promise<string> => (await repair(recording, 5_000)).text();
 
 // The explicit core entry has the same functions, callable with their optional arguments omitted.
 const fromCore: [Recorder, Capabilities, boolean] = [createFromCore(), capabilitiesFromCore(), isFailureFromCore(null)];
 const bitrate: RecorderOptions = { audioBitsPerSecond: 64_000 };
 
-void [same, supported, defaulted, unconstrained, silent, fromCore, bitrate];
+void [same, supported, defaulted, unconstrained, silent, fromCore, bitrate, repaired, content];

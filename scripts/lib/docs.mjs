@@ -32,7 +32,10 @@ const words = span => span.match(/[\w-]+/g) ?? [];
  */
 export function publicUnions(declarations) {
   // What Exclude<> takes away from a union is defined where that union is.
-  const source = declarations.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').replace(/\bExclude<(\w+),[^>]*>/g, '$1');
+  const written = declarations.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').replace(/\bExclude<(\w+),[^>]*>/g, '$1');
+  // A union can be made of the values that a property has in other types, as in Complete['reason'] | Partial['reason'].
+  const source = written.replace(/\b(\w+)\['(\w+)'\]/g, (reference, /** @type {string} */ type, /** @type {string} */ property) =>
+    new RegExp(`^export (?:type|interface) ${type}\\b(?:(?!^export )[\\s\\S])*?\\b${property}\\??:\\s*('[^']*'(?:\\s*\\|\\s*'[^']*')*);`, 'm').exec(written)?.[1] ?? reference);
   /** @type {Union[]} */
   const unions = [];
   let seen = 0;
@@ -111,6 +114,9 @@ export function changelogSection(changelog, version) {
   const [, heading, body = ''] = /^## (.+)\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(changelog) ?? [];
   assert.equal(heading, version, `The first changelog section is ${heading}, but package.json has ${version}.`);
   assert(body.trim(), `The changelog section for ${version} is empty.`);
+  // GitHub shows the notes on the page of the release, where an address inside the repository leads nowhere.
+  const relative = /\]\((?!https:\/\/)([^)]*)\)/.exec(body)?.[1];
+  assert.equal(relative, undefined, `The changelog section for ${version} links to ${relative}. The release notes need the whole address.`);
   return body.trim();
 }
 
@@ -173,13 +179,14 @@ export async function checkDocs({ root, project, version }) {
     for (const { language, line, code } of codeBlocks(text)) {
       if (!COMPILED.includes(language)) continue;
       const standalone = /\bfrom 'recstead(?:\/\w+)?'/.test(code);
-      // The files of the page about testing import each other, so they lie where their first line says.
-      const place = /^\/\/ ((?:(?:playwright|vitest)\.config|(?:src|e2e)\/\S+)\.tsx?)$/.exec(code.split('\n')[0] ?? '')?.[1];
+      // The files of one page import each other, so they lie where their first line says. Those of the page about testing
+      // find a test runner there.
+      const place = /^\/\/ ((?:(?:playwright|vitest)\.config|(?:src|e2e|app)\/\S+)\.tsx?)$/.exec(code.split('\n')[0] ?? '')?.[1];
       const path = place ? `${file}.files/${place}` : `${file}.${line}.${language}`;
       await mkdir(dirname(join(sources, path)), { recursive: true });
       // Blank lines put the code on its own line number, so a compiler error points into the document.
       await writeFile(join(sources, path), '\n'.repeat(line - 1) + code + (standalone ? '\n' : '\nexport {};\n'));
-      compiled[place ? 'tests' : standalone ? 'standalone' : 'fragments'].push(path);
+      compiled[place && !place.startsWith('app/') ? 'tests' : standalone ? 'standalone' : 'fragments'].push(path);
     }
   }
   assert.equal(problems.length, 0, `The documentation does not match the package:\n${problems.join('\n')}`);

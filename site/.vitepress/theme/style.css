@@ -43,7 +43,8 @@
   --vp-button-brand-hover-bg: #802309;
   --measure: min(1160px, 89vw);
 }
-.dark {
+/* Paper is white. */
+@media not print { .dark {
   --accent: #ff632f;
   --vp-c-brand-1: #ff9369;
   --vp-c-brand-2: #ffb79b;
@@ -58,7 +59,7 @@
   --vp-c-text-3: #aaa9a1;
   --vp-c-divider: #393936;
   --vp-c-border: #535350;
-}
+} }
 
 body { letter-spacing: -.012em; }
 :is(button, a, input, select, summary, [tabindex="0"]):focus-visible {
@@ -74,8 +75,9 @@ body { letter-spacing: -.012em; }
 .VPNavBar.home .divider-line { background-color: var(--vp-c-divider); }
 .VPNavBar .VPNavBarMenuLink { font-weight: 530; }
 .VPNavBar .VPNavBarMenuLink.active { box-shadow: inset 0 -2px var(--accent); }
-/* The menu comes first, on the screen and, in browsers that know reading-flow, with the Tab key. */
-.VPNavBar .content-body { reading-flow: flex-visual; }
+/* The menu comes first, on the screen and, in browsers that know reading-flow, with the Tab key. The menu without
+   scripts would be left out then, because its place is not the one that the row gives it. */
+.ready .VPNavBar .content-body { reading-flow: flex-visual; }
 .VPNavBar .VPNavBarMenu { order: -1; justify-content: flex-start; }
 .VPNavBar:not(.has-sidebar) .VPNavBarMenu { margin-left: clamp(20px, 4vw, 68px); }
 .VPNavBar .VPNavBarSearchButton:hover { color: var(--vp-c-brand-1); }
@@ -83,11 +85,12 @@ body { letter-spacing: -.012em; }
 .VPNavBar .VPNavBarSearch { padding: 0; }
 .VPNavBar .VPNavBarAppearance::before { margin: 0 16px; }
 .VPNavBar .VPSocialLink { color: var(--vp-c-text-1); }
-@media (min-width: 768px) {
+/* Limits in rem are those of VitePress. They move with the size of the text in the settings of the browser. */
+@media (min-width: 48rem) {
   .VPNavBar .VPNavBarSearchButton { border: 1px solid var(--vp-c-divider); padding: 6px 9px; gap: 10px; }
   .VPNavBar .VPNavBarSearchButton .keys { margin-left: 18px; }
 }
-@media (max-width: 959px) {
+@media (width < 60rem) {
   :root { --vp-nav-height: 64px; }
   .VPNavBar.home .container { max-width: 100%; }
 }
@@ -138,16 +141,54 @@ body { letter-spacing: -.012em; }
 .fallback { animation: 1.5s steps(1) appear; }
 @keyframes appear { from { visibility: hidden; } }
 #app:not(:empty) ~ .fallback { display: none; }
-.plain-menu { display: none; }
+.plain-menu, .late { display: none; }
+@media (width < 48rem) {
+  .plain-menu { position: absolute; right: 12px; top: 12px; padding: 8px 16px; background: var(--vp-c-bg); }
+  .plain-menu[open] { border-radius: 8px; border: 1px solid var(--vp-c-divider); }
+  .plain-menu a { display: block; padding: 8px 0; }
+}
+/* The scripts of this page have not arrived after five seconds, and perhaps never will: it can be older than the site.
+   The recorder has a script of its own. The line has its place below the footer, so it covers nothing at the end of the page. */
+:root:is(:not(.ready), :has(.instrument[inert])) .late {
+  display: block;
+  position: sticky;
+  z-index: var(--vp-z-index-nav);
+  bottom: 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-elv);
+  text-align: center;
+  font-size: 14px;
+  animation: 5s steps(1) appear !important;
+}
+.late a { color: var(--vp-c-brand-1); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+:root:not(.ready) :is(.VPNavBarSearch, .VPNavBarHamburger, .VPNavBarAppearance, .VPLocalNav) { animation: 5s steps(1) forwards vanish !important; }
+@keyframes vanish { to { visibility: hidden; } }
+@media (width < 48rem) {
+  :root:not(.ready) .plain-menu { display: block; animation: 5s steps(1) appear !important; }
+}
+/* Here not every link of the menu has room next to the search. A script moves the last ones into another menu. */
+@media (48rem <= width < 64rem) {
+  :root:not(.ready) .VPNavBarSearch { visibility: hidden; }
+}
 @media (scripting: none) {
   .VPNavBar .VPNavBarSearch, .VPNavBar .VPNavBarHamburger, .VPNavBar .VPNavBarAppearance,
   .VPNavBar .VPNavBarExtra, .VPLocalNav, .copy, .install button, .component-preview,
   .recording-tool :is(.buttons, .fields), .voice-recorder { display: none; }
   .install { padding-right: 10px; }
-  .fallback { animation: none; }
+  .fallback, :root:not(.ready) .plain-menu { animation: none !important; }
+  :root .late { display: none !important; }
 }
-@media (scripting: none) and (max-width: 959px) {
-  .plain-menu { display: block; position: absolute; right: 12px; top: 12px; padding: 8px 16px; background: var(--vp-c-bg); }
-  .plain-menu[open] { border-radius: 8px; border: 1px solid var(--vp-c-divider); }
-  .plain-menu a { display: block; padding: 8px 0; }
+/* On paper there is nothing to press. */
+@media print {
+  /* A colour that is still changing would be printed halfway. */
+  *, *::before, *::after { transition: none !important; }
+  .section-label::before { print-color-adjust: exact; }
+  .VPNavBar :is(.content, .divider), .VPLocalNav, .VPSidebar, .VPDoc .aside, .VPDocFooter, .site-footer, .plain-menu, .late, .header-anchor, .intro-actions, .next-links,
+  button, .recorder-host, .component-preview, .recording-tool, .voice-recorder { display: none !important; }
+  .VPNav { position: static !important; }
+  .VPContent { padding: 0 !important; }
+  .vp-doc pre code { white-space: pre-wrap; }
+  .dark { color-scheme: light; }
+  .dark .shiki span { color: var(--shiki-light, inherit) !important; }
 }

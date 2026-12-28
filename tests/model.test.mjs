@@ -152,8 +152,8 @@ async function execute(env, actions, coverage) {
     if (!active && snapshot.status !== 'acquiring') finished.add(id);
   };
 
-  /** @param {string} name @param {Promise<unknown>} promise @param {ReturnType<typeof recorder.getSnapshot>} before */
-  const track = (name, promise, before) => {
+  /** @param {string} name @param {Promise<unknown>} promise @param {ReturnType<typeof recorder.getSnapshot>} before @param {boolean} lost */
+  const track = (name, promise, before, lost) => {
     const entry = { name, settled: false };
     commands.push(entry);
     promise.then(value => {
@@ -170,6 +170,7 @@ async function execute(env, actions, coverage) {
         const info = /** @type {{ sessionId?: string } | undefined} */ (value);
         if (!info || !Object.isFrozen(info) || typeof info.sessionId !== 'string' || !sessions.has(info.sessionId)) violations.push('start resolved without its session');
       } else if (value !== undefined) violations.push(`${name} resolved a value`);
+      if (lost && (name === 'pause' || name === 'resume')) violations.push(`${name} succeeded although the microphone had gone`);
     }, error => {
       entry.settled = true;
       if (!isRecorderFailure(error)) violations.push(`${name} rejected with a non-recorder error: ${String(error)}`);
@@ -179,6 +180,8 @@ async function execute(env, actions, coverage) {
   /** @param {string} name @param {Record<string, unknown>} [options] */
   const command = (name, options) => {
     const before = recorder.getSnapshot();
+    const lost = listening()?.cut === true;
+    if (lost && (name === 'pause' || name === 'resume')) count('controlsWithoutTrack');
     if (name === 'dispose') disposed = true;
     if (name === 'stop') { const model = undecided(); if (model) model.asked = true; }
     // start() publishes its session before it returns; the model reads the limits it was given then.
@@ -186,7 +189,7 @@ async function execute(env, actions, coverage) {
     const outer = starting;
     if (name === 'start') starting = limits(options);
     const call = /** @type {Record<string, (options?: unknown) => Promise<unknown>>} */ (/** @type {unknown} */ (recorder))[name];
-    try { track(name, options === undefined ? call() : call(options), before); }
+    try { track(name, options === undefined ? call() : call(options), before, lost); }
     finally { starting = outer; }
   };
   recorder.subscribe(() => {
@@ -195,9 +198,21 @@ async function execute(env, actions, coverage) {
     coverage.statuses[status] = (coverage.statuses[status] ?? 0) + 1;
     if (reenter) { const name = reenter; reenter = null; command(name); }
   });
+  /** @type {string} */
+  let said = 'idle';
   recorder.onEvent(event => {
     if (disposed) lastWords[event.type === 'state' && event.snapshot.status === 'disposed' ? 'state' : 'other']++;
-    if (event.type === 'state') { coherent(event.snapshot); return; }
+    if (event.type === 'state') {
+      coherent(event.snapshot);
+      const { status, sessionId } = event.snapshot;
+      // Without a microphone nothing starts, pauses or goes on, and without a recorder that runs nothing pauses or goes on.
+      if (status !== said && (status === 'recording' || status === 'paused') && sessionId) {
+        const { cut, alone } = session(sessionId);
+        if (cut || (alone && said !== 'initializing')) violations.push(`${status} is announced after the end`);
+      }
+      said = status;
+      return;
+    }
     if (event.type === 'warning') {
       // A callback may already have ended the session this warning was queued for.
       const id = recorder.getSnapshot().sessionId ?? latestId;
@@ -226,13 +241,12 @@ async function execute(env, actions, coverage) {
       mime ||= chunk.type; kept += chunk.text;
     }
     if (result.completion === 'complete' && kept.length !== received) violations.push('complete result after a refused chunk');
-    // Whoever stops the track cuts the recording off. Otherwise what ended it first is named: the browser, stop() or the limit.
-    if (result.completion === 'complete') {
-      const cause = model.alone ? 'recorder-stopped' : model.asked ? 'user' : 'duration-limit';
-      if (model.cut) violations.push('a recording that lost its track is called complete');
-      if (result.reason !== cause) violations.push(`${result.reason} is named for an end by ${cause}`);
-      if (model.alone) count('stoppedAlone');
-    } else if (result.reason === 'source-ended' && model.cut) count('stoppedTracks');
+    // What ended the recording first is named: the end of its track, the browser, stop() or the limit. An end of the track
+    // is one whatever follows it, and nothing else is. A recorder that had stopped before its track ended looks the same.
+    const cause = model.cut ? 'source-ended' : model.alone ? 'recorder-stopped' : model.asked ? 'user' : 'duration-limit';
+    if ((model.cut || result.completion === 'complete' || result.reason === 'source-ended') && result.reason !== cause) violations.push(`${result.reason} is named for an end by ${cause}`);
+    if (model.cut && result.completion === 'complete') violations.push('a recording that lost its track is called complete');
+    if (model.cut) count('stoppedTracks'); else if (model.alone && result.completion === 'complete') count('stoppedAlone');
     reading.push(result.blob.text().then(text => {
       count(result.completion === 'complete' ? 'completeContent' : 'partialContent');
       if (kept.length < received) count('refusedChunk');
@@ -308,7 +322,13 @@ async function execute(env, actions, coverage) {
         }
         break;
       }
-      case 'nativeStart': if (native) await env.event(native, 'start'); break;
+      case 'nativeStart': case 'nativePause': case 'nativeResume': {
+        if (!native) break;
+        const model = undecided();
+        if (model?.cut || model?.alone) count('confirmedAfterEnd');
+        await env.event(native, action.kind.slice('native'.length).toLowerCase());
+        break;
+      }
       case 'data': {
         if (!native) break;
         const size = Math.floor(action.a * 48);
@@ -331,14 +351,16 @@ async function execute(env, actions, coverage) {
         if (action.kind === 'nativeStop') await env.event(native, 'stop');
         break;
       }
-      case 'nativePause': if (native) await env.event(native, 'pause'); break;
-      case 'nativeResume': if (native) await env.event(native, 'resume'); break;
       case 'nativeError': if (native) await env.event(native, 'error', { error: new Error('encoder') }); break;
-      case 'trackEnded': if (audio) { audio.readyState = 'ended'; await env.event(audio, 'ended'); } break;
-      // Another script stops the track, which raises no event. The browser then stops the recorder.
-      case 'trackStopped': {
+      // The microphone goes, or another script stops the track, which raises no event. The browser stops the recorder with
+      // it, or a moment later. Behind a stop(), neither takes anything from the recording.
+      case 'trackEnded': case 'trackStopped': {
         const model = undecided();
-        if (audio && native) { audio.readyState = 'ended'; native.state = 'inactive'; if (model) model.cut = true; }
+        if (!audio || !native) break;
+        if (model) model.cut = true; else if (listening()) count('trackEndedBehindStop');
+        audio.readyState = 'ended';
+        if (action.kind === 'trackEnded') await env.event(audio, 'ended');
+        else if (action.a < 0.5) native.state = 'inactive';
         break;
       }
       case 'mute': case 'unmute': {
@@ -517,7 +539,7 @@ test(`${RUNS} seeded lifecycle sequences keep every ownership invariant`, async 
     }
     assert(coverage.results.complete > 0 && coverage.results.partial > 0, 'Sequences must produce complete and partial output');
     for (const kind of ['stopResults', 'lateOutcomes', 'completeContent', 'partialContent', 'refusedChunk', 'timedResults', 'warnings', 'reads', 'staleReads', 'analysisStreams', 'replacedCopies',
-      'stoppedAlone', 'stoppedTracks', 'metStoppedRecorder', 'metStoppedTrack']) {
+      'stoppedAlone', 'stoppedTracks', 'metStoppedRecorder', 'metStoppedTrack', 'controlsWithoutTrack', 'trackEndedBehindStop', 'confirmedAfterEnd']) {
       assert(coverage.verified[kind] >= 5, `Too few sequences exercised the ${kind} check`);
     }
   }

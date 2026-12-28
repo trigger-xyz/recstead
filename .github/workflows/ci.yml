@@ -12,8 +12,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  # The calling workflow's name keeps a push from cancelling the checks of a release.
-  group: checks-${{ github.workflow }}-${{ github.ref }}
+  # A run cancels older ones of its own kind. The calling workflow's name keeps a push from cancelling the checks of a release,
+  # and the event keeps the weekly run from cancelling those of a push.
+  group: checks-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   candidate:
@@ -193,6 +194,9 @@ jobs:
         run: |
           mv .artifacts/container/consumer-check.json .artifacts/
           node scripts/prepare-release.mjs
+        env:
+          # Everything that the two machines above were asked for.
+          RECSTEAD_REQUIRE_EVIDENCE: linux=chromium,chrome,firefox,webkit darwin=chromium,chrome,webkit
       - name: Keep the release candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

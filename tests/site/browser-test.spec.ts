@@ -29,7 +29,6 @@ async function press(page: Page, name: string): Promise<Record<string, Finding>>
 const answers = (findings: Record<string, Finding>) => Object.fromEntries(Object.entries(findings).map(([id, { ok }]) => [id, ok]));
 
 test('the test page reports what this engine records, and what Recstead makes of it', async ({ page, browserName }) => {
-  test.setTimeout(60_000);
   await open(page);
   if (lacksNativeRecorder(browserName)) {
     expect(await press(page, TONE)).toEqual({ page: { id: 'page', title: 'The page has what recording needs', ok: false, detail: expect.stringContaining('MediaRecorder') } });
@@ -49,7 +48,6 @@ test('the test page reports what this engine records, and what Recstead makes of
 });
 
 test('the test page gives the visitor the recording to listen to', async ({ page, browserName }) => {
-  test.setTimeout(60_000);
   test.skip(lacksNativeRecorder(browserName), 'This build has no MediaRecorder.');
   await observeCapture(page, usesGeneratedSource(browserName));
   await open(page);
@@ -66,7 +64,6 @@ test('the test page gives the visitor the recording to listen to', async ({ page
 });
 
 test('the test page notices faults, and always finishes', async ({ page, browserName }) => {
-  test.setTimeout(60_000);
   test.skip(browserName !== 'chromium', 'The faults are made by the test, so one engine is enough.');
   await open(page);
   await page.evaluate(() => {
@@ -86,8 +83,43 @@ test('the test page notices faults, and always finishes', async ({ page, browser
   expect(findings.released?.detail).toBe('1 of 3 are still on');
 });
 
+// Much more than a busy computer can add.
+for (const [words, seconds] of [['too much', 3], ['too little', -2]] as const) {
+  test(`the test page notices ${words} sound`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'The fault is made by the test, so one engine is enough.');
+    await open(page);
+    await page.evaluate(seconds => {
+      const { decodeAudioData } = OfflineAudioContext.prototype;
+      OfflineAudioContext.prototype.decodeAudioData = async function (data) {
+        const { length, sampleRate } = await decodeAudioData.call(this, data);
+        const other = new AudioBuffer({ length: length + seconds * sampleRate, sampleRate });
+        other.getChannelData(0).fill(0.5);
+        return other;
+      };
+    }, seconds);
+    const findings = await press(page, TONE);
+    expect(answers(findings), JSON.stringify(findings, null, 2)).toMatchObject({ native: false, recording: false, released: true, player: true, wav: false });
+    expect(findings.native?.detail).toMatch(seconds > 0 ? /, [5-9]\.\d s of \d+\.\d s, / : /, [01]\.\d s of \d+\.\d s, /);
+  });
+}
+
+test('a page that hears late that a recording has begun does not blame the browser', async ({ page, browserName }) => {
+  test.skip(lacksNativeRecorder(browserName), 'This build has no MediaRecorder.');
+  await open(page);
+  test.skip(!await webAudioStarts(page), 'This browser cannot start Web Audio on this host.');
+  await page.evaluate(() => {
+    const busy = () => { for (const end = performance.now() + 900; performance.now() < end;); };
+    const { start, resume } = MediaRecorder.prototype;
+    MediaRecorder.prototype.start = function (timeslice) { start.call(this, timeslice); busy(); };
+    MediaRecorder.prototype.resume = function () { resume.call(this); busy(); };
+  });
+  const findings = await press(page, TONE);
+  expect(answers(findings), JSON.stringify(findings, null, 2)).toMatchObject({ native: true, recording: true, released: true, player: true, wav: true });
+  // Firefox begins only when the page has time again.
+  if (browserName !== 'firefox') expect(findings.native?.detail).toMatch(/, [3-9]\.\d s( of \d+\.\d s)?, /);
+});
+
 test('a browser that wants a press for each sound is not called broken', async ({ page, browserName }) => {
-  test.setTimeout(60_000);
   test.skip(browserName !== 'chromium', 'The refusal is made by the test, so one engine is enough.');
   await open(page);
   await page.evaluate(() => { HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException('Press play', 'NotAllowedError')); });

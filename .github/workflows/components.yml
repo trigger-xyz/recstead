@@ -4,7 +4,7 @@ name: Components
 on:
   push:
     branches: [main]
-    paths: [registry.json, 'registry/**', 'site/components/**', 'site/recipes/**', 'site/compare/**', 'src/**', 'tests/fixtures/speech/**', scripts/check-registry.mjs, scripts/lib/registry.mjs, .github/workflows/components.yml]
+    paths: [registry.json, 'registry/**', 'templates/**', 'site/components/**', 'site/recipes/**', 'site/compare/**', 'src/**', 'tests/fixtures/speech/**', scripts/check-registry.mjs, scripts/lib/docs.mjs, scripts/lib/registry.mjs, .github/workflows/components.yml]
   schedule:
     # Weekly: new versions of shadcn, Next.js, the AI SDK and assistant-ui, without a change here.
     - cron: '41 5 * * 1'
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: components-${{ github.ref }}
+  group: components-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   install:

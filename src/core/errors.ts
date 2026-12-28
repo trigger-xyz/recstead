@@ -47,7 +47,8 @@ export function isRecorderFailure(value: unknown): value is RecorderFailure {
     const candidate = value as Partial<RecorderFailure>;
     return candidate.name === 'RecorderFailure' && typeof candidate.code === 'string' &&
       Object.prototype.hasOwnProperty.call(messages, candidate.code) && typeof candidate.message === 'string' &&
-      typeof candidate.phase === 'string' && Object.prototype.hasOwnProperty.call(phases, candidate.phase);
+      typeof candidate.phase === 'string' && Object.prototype.hasOwnProperty.call(phases, candidate.phase) &&
+      (candidate.partial === undefined || candidate.partial.completion === 'partial');
   } catch { return false; }
 }
 

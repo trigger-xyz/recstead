@@ -132,7 +132,7 @@ export function RecordButton() {
   const toggle = () => (recording ? recorder.stop() : recorder.start());
 
   return <>
-    <button onClick={() => void toggle().catch(() => {})}>
+    <button type="button" onClick={() => void toggle().catch(() => {})}>
       {recording ? 'Stop' : 'Record'}
     </button>
     {recorder.error?.code === 'INSECURE_CONTEXT' && (

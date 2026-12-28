@@ -99,9 +99,13 @@ const beside = [];
 let over = false;
 try {
   // npm cannot answer the outside server's requests while this process waits, so every command runs beside it.
-  const shadcn = (/** @type {string[]} */ args, cwd = app) => npm(['exec', '--yes', '--', 'shadcn@latest', ...args], cwd);
-  const create = (/** @type {string} */ name, /** @type {string[]} */ ...options) =>
-    shadcn(['init', '--defaults', ...options, '--yes', '--name', name, '--no-monorepo', '--silent'], temp);
+  const shadcn = (/** @type {string[]} */ args, cwd = app, settings = {}) => npm(['exec', '--yes', '--', 'shadcn@latest', ...args], cwd, settings);
+  const create = async (/** @type {string} */ name, /** @type {string[]} */ ...options) => {
+    // It names its temporary folder after the time, so two that start together would want the same one.
+    const TMPDIR = join(temp, `${name}-temporary`);
+    await mkdir(TMPDIR);
+    await shadcn(['init', '--defaults', ...options, '--yes', '--name', name, '--no-monorepo', '--silent'], temp, { TMPDIR });
+  };
   const files = await registryFiles(process.cwd());
   /** What the command names: a component on GitHub, or a file. */
   const item = async (/** @type {string} */ name) => {
@@ -217,7 +221,7 @@ try {
     await speak();
     await button('Insert as text').click();
     await button('Try again').waitFor();
-    await waitFor(async () => /Transcription failed .*GatewayAuthenticationError/.test(log()), 'The server must log why.');
+    await waitFor(async () => /Transcription failed GatewayAuthenticationError 401$/m.test(log()), 'The server must log why.');
     const spoken = sentWith(key).at(-1)?.audio ?? '';
     assert(spoken.length > 500 && !log().includes(spoken.slice(100, 140)), 'The recording must not be in the log.');
     await browser.close();
@@ -255,6 +259,10 @@ try {
     const button = (/** @type {string} */ name) => page.getByRole('button', { name, exact: true });
     const [copy, remove] = [/^Copy the text of /, /^Delete the note of /].map(name => page.getByRole('button', { name }).first());
     const notes = page.getByRole('listitem');
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    const said = (/** @type {RegExp} */ words, tab = page) => tab.getByRole('status').filter({ hasText: words });
+    /** One for each deleted note, because two of them can be from the same minute. */
+    const deletions = page.getByRole('log').getByText(/^The note of .+ is deleted\.$/);
     const record = async () => {
       await button('Record').click();
       await button('Stop recording').waitFor();
@@ -285,13 +293,14 @@ try {
     refused.delete(key);
     await button('Write it down').click();
     await page.getByText('Recording 3.').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.closest('li')?.innerText.includes('Recording 3.')), true, 'The keyboard must stay with the note.');
     for (const { audio, model } of sentWith(key)) assert.deepEqual([audio.length > 500, model], [true, 'openai/gpt-transcribe']);
     for (const left of [1, 0]) {
       const address = await notes.first().locator('audio').getAttribute('src') ?? '';
       await remove?.click();
       await waitFor(async () => await notes.count() === left, 'The note must go.');
       assert.equal(await page.evaluate(address => fetch(address).then(() => 'kept', () => 'released'), address), 'released', 'The sound of a deleted note must be released.');
-      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Notes', 'The keyboard must keep its place.');
+      assert.equal(await focused(), 'Notes', 'The keyboard must keep its place.');
     }
     // Deleted in another tab while the text is on its way, it does not come back.
     gatewayWaits = new Promise(done => { release = () => done(undefined); });
@@ -307,11 +316,13 @@ try {
       };
     }), work);
     await inStorage('clear');
+    await remove?.focus();
     release();
     await page.getByText('No notes yet.').waitFor();
     assert.equal(await inStorage('count'), 0, 'A deleted note must not come back.');
+    assert.deepEqual([await focused(), await deletions.count()], ['Notes', 3], 'Nobody may lose their place because of another tab, and people hear of it.');
     // A text that cannot be stored is not shown as if it were, and people can try again.
-    /** @param {'get' | 'delete'} method What the storage refuses until the function that this returns is called. */
+    /** @param {'put' | 'delete'} method What the storage refuses until the function that this returns is called. */
     const refuse = async method => {
       const native = await page.evaluateHandle(method => {
         const native = IDBObjectStore.prototype[method];
@@ -320,15 +331,96 @@ try {
       }, method);
       return () => native.evaluate((native, method) => { Object.assign(IDBObjectStore.prototype, { [method]: native }); }, method);
     };
-    const allowText = await refuse('get');
+    gatewayWaits = new Promise(done => { release = () => done(undefined); });
     await record();
+    await waitFor(async () => sentWith(key).length === 5, 'The recording must be sent.');
+    const allowText = await refuse('put');
+    release();
     await button('Write it down').waitFor();
-    assert.equal(await page.getByRole('status').filter({ hasText: 'The note could not be written down.' }).count(), 1);
+    assert.equal(await said(/^The note of .+ could not be written down\.$/).count(), 1);
     await allowText();
     await button('Write it down').click();
     await page.getByText('Recording 6.').waitFor();
     await remove?.click();
     await page.getByText('No notes yet.').waitFor();
+    // Two tabs write down the same note. The first words stay, also when the later answer has none. Spaces are no words.
+    for (const [first, second, kept] of [['Words from the other tab.', '', 'Words from the other tab.'], ['  \n', ' Late words.\n', 'Late words.']]) {
+      let answerLate = () => {};
+      /** @type {Promise<void>} */
+      const later = new Promise(done => { answerLate = done; });
+      await page.route('**/api/transcribe', async route => { await later; await route.fulfill({ json: { text: second } }); });
+      await record();
+      await page.getByText('Writing it down…').waitFor();
+      const other = await context.newPage();
+      await other.route('**/api/transcribe', route => route.fulfill({ json: { text: first } }));
+      await other.goto(origin);
+      await other.getByRole('button', { name: 'Write it down' }).click();
+      await other.getByText(first?.trim() || 'Nothing was said.', { exact: true }).waitFor();
+      assert.equal(await said(first?.trim() ? /^The note of .+ is written down\.$/ : /^The note of .+ has no words\.$/, other).count(), 1);
+      answerLate();
+      await page.getByText(kept ?? '', { exact: true }).waitFor();
+      await other.reload();
+      await other.getByText(kept ?? '', { exact: true }).waitFor();
+      await other.close();
+      await page.unroute('**/api/transcribe');
+      await remove?.click();
+      await page.getByText('No notes yet.').waitFor();
+    }
+    // What another tab has done in the meantime is seen before the recording is sent again.
+    let sent = 0;
+    await page.route('**/api/transcribe', async route => { sent += 1; await route.fulfill({ status: 502, json: {} }); });
+    const other = await context.newPage();
+    await other.route('**/api/transcribe', route => route.fulfill({ json: { text: 'Words from the other tab.' } }));
+    for (const left of [1, 0]) {
+      await record();
+      await button('Write it down').waitFor();
+      if (left === 1) {
+        await other.goto(origin);
+        await other.getByRole('button', { name: 'Write it down' }).click();
+        await other.getByText('Words from the other tab.', { exact: true }).waitFor();
+      } else await inStorage('clear');
+      const gone = await deletions.count();
+      await button('Write it down').click();
+      await (left === 1 ? page.getByText('Words from the other tab.', { exact: true }) : page.getByText('No notes yet.')).waitFor();
+      assert.deepEqual([await notes.count(), await deletions.count() - gone, sent], [left, 1 - left, 2 - left]);
+      if (left === 1) { await remove?.click(); await page.getByText('No notes yet.').waitFor(); }
+      assert.equal(await focused(), 'Notes');
+    }
+    await other.close();
+    await page.unroute('**/api/transcribe');
+    // A server that never answers. After two minutes each note offers to try again, and then says for itself how that went.
+    await page.evaluate(() => {
+      const { timeout } = AbortSignal;
+      /** @type {(() => void)[]} */
+      const waiting = [];
+      AbortSignal.timeout = milliseconds => {
+        if (milliseconds !== 120_000) return timeout.call(AbortSignal, milliseconds);
+        const controller = new AbortController();
+        waiting.push(() => controller.abort(new DOMException('Too late', 'TimeoutError')));
+        return controller.signal;
+      };
+      Object.assign(window, { giveUp: () => { for (const end of waiting.splice(0)) end(); AbortSignal.timeout = timeout; } });
+    });
+    await page.route('**/api/transcribe', () => {});
+    await record();
+    await button('Record').waitFor();
+    await record();
+    await waitFor(async () => await page.getByText('Writing it down…').count() === 2, 'Both notes must be sent.');
+    await page.evaluate(() => /** @type {{ giveUp: () => void }} */ (/** @type {unknown} */ (window)).giveUp());
+    await waitFor(async () => await button('Write it down').count() === 2, 'Both notes must offer to try again.');
+    assert.equal(await said(/could not be written down\.$/).count(), 2);
+    await page.unroute('**/api/transcribe');
+    await page.route('**/api/transcribe', route => route.fulfill({ json: { text: 'At last.' } }));
+    for (const left of [1, 0]) {
+      await button('Write it down').first().click();
+      await waitFor(async () => await button('Write it down').count() === left && await page.getByText('At last.').count() === 2 - left, 'The note must be written down.');
+      assert.equal(await said(/^The note of .+ is written down\.$/).count(), 2 - left);
+    }
+    await page.unroute('**/api/transcribe');
+    for (const left of [1, 0]) {
+      await remove?.click();
+      await waitFor(async () => await notes.count() === left, 'The note must go.');
+    }
     // Discarded while it is being stored, a note is neither kept nor sent.
     await page.evaluate(() => {
       const { put } = IDBObjectStore.prototype;
@@ -462,7 +554,12 @@ export function Threads() {
   const threads = useAuiState(state => state.threads.threadIds);
   return (
     <nav>
-      <button onClick={() => aui.threads.switchToNewThread()}>Open a new thread</button>
+      <button onClick={() => {
+        const { id } = aui.threadListItem.getState();
+        // The check deletes the thread that is left here, when it wants to.
+        Object.assign(window, { deleteThread: () => { aui.threads.item({ id }).delete(); } });
+        aui.threads.switchToNewThread();
+      }}>Open a new thread</button>
       {threads.map((id, index) => <button key={id} onClick={() => aui.threads.switchToThread(id)}>Open thread {index + 1}</button>)}
       <button onClick={() => aui.threadListItem.delete()}>Delete this thread</button>
     </nav>
@@ -741,6 +838,18 @@ export default function Others() {
   await isOff('Deleting the thread must release the microphone.');
   await page.waitForTimeout(1_000);
   assert.equal(transcriptions.length, 10, 'What was said in a deleted thread must not be sent.');
+  // Nor does anybody wait for it when the thread goes later, and React hides the page by then.
+  await send('The next thread:');
+  hold();
+  await record();
+  await leave('');
+  await waitFor(async () => transcriptions.length === 11, 'What was said in the next thread must be sent.');
+  await visit('/chat');
+  const before = abandoned;
+  await page.evaluate(() => { /** @type {{ deleteThread: () => void }} */ (/** @type {unknown} */ (window)).deleteThread(); });
+  await waitFor(async () => abandoned === before + 1, 'Deleting a thread must end its request, also while React hides the page.');
+  answer();
+  assert.deepEqual(problems.splice(0).filter(problem => !/^MessageByIndexProvider/.test(problem)), []);
 
   // Our own voice input in its place.
   await visit('/threads');
@@ -751,7 +860,7 @@ export default function Others() {
   hold();
   await speak();
   await button('Insert as text').click();
-  await waitFor(async () => transcriptions.length === 11, 'The recording must be sent.');
+  await waitFor(async () => transcriptions.length === 12, 'The recording must be sent.');
   await leaveForSlowThread();
   await holds('', 'A new thread must be open.');
   await message.fill('The third thread:');
@@ -764,7 +873,14 @@ export default function Others() {
   await arrive();
   await speak();
   await button('Insert as text').click();
-  await holds('The third thread: Recording 12.', 'The voice input must go on in the third thread.');
+  await holds('The third thread: Recording 13.', 'The voice input must go on in the third thread.');
+  // React keeps the voice input of the thread before out of sight until the next one is there. Nobody would see that it records.
+  await send('The third thread:');
+  await speak();
+  await leaveForSlowThread();
+  await isOff('A thread that is still loading must release the microphone here too.');
+  await arrive();
+  await button('Start voice input').waitFor();
 
   // The waveform without the rest.
   await visit('/waveform');
@@ -846,18 +962,18 @@ async function onNpm(dependency) {
   });
 }
 
-/** @param {string[]} args @param {string} cwd */
-async function npm(args, cwd) {
+/** @param {string[]} args @param {string} cwd @param {Record<string, string>} [settings] */
+async function npm(args, cwd, settings) {
   const cli = process.env.npm_execpath;
   assert(cli, 'Run this command through its npm script so npm_execpath is available.');
-  await run(process.execPath, [cli, ...args], cwd);
+  await run(process.execPath, [cli, ...args], cwd, settings);
 }
 
-/** @param {string} command @param {string[]} args @param {string} cwd */
-async function run(command, args, cwd) {
+/** @param {string} command @param {string[]} args @param {string} cwd @param {Record<string, string>} [settings] */
+async function run(command, args, cwd, settings) {
   assert(!over, 'Another part has failed.');
   // Several commands run at once, so each one's output is kept together and shown if it fails.
-  const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(command, args, { cwd, env: { ...env, ...settings }, stdio: ['ignore', 'pipe', 'pipe'] });
   running.add(child);
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { output += text; });

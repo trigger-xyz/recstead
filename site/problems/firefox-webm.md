@@ -81,7 +81,7 @@ ffmpeg -i recording.webm -c copy fixed.webm
 
 ## With Recstead
 
-Recstead records sound, and completes WebM recordings before you get them. You can ask for WebM in every browser:
+Recstead records sound, and completes WebM recordings before you get them, unless [your limits](../guide/api.md#results-and-failures) for the size and for the time to finish leave no room for it. You can ask for WebM in every browser:
 
 ```ts
 import { createRecorder } from 'recstead';

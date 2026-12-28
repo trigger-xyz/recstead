@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -8,22 +8,23 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { canMoveTags, compareVersions, isPrerelease, promote, publish, readCandidate, releaseOnGitHub, tagsFor, verify } from '../scripts/lib/release.mjs';
+import { assertBuiltFrom, canMoveTags, compareVersions, isPrerelease, promote, publish, readCandidate, releaseOnGitHub, tagsFor, verify } from '../scripts/lib/release.mjs';
 
 // The release steps run against a registry on this machine, through the real npm client, so what is tested
 // is what npm sends and accepts. Only trusted publishing and provenance need the hosted workflow.
 const cli = process.env.npm_execpath;
 const withNpm = { skip: cli ? false : 'Run npm test: these tests need the npm client that started them.' };
 
-/** @typedef {{ versions: Record<string, { dist: { integrity: string; tarball: string } }>; tags: Record<string, string>; files: Map<string, Buffer>; hidden: number; requests: string[] }} State */
+/** @typedef {{ versions: Record<string, { dist: { integrity: string; tarball: string } }>; tags: Record<string, string>; files: Map<string, Buffer>; hidden: number; withheld: number; old: Record<string, string> | null; requests: string[]; attestations: unknown }} State */
 
 /**
- * The parts of the npm registry that a release uses. `hidden` is how many reads still miss a new version.
+ * The parts of the npm registry that a release uses. `hidden` is how many reads still miss a new version, and `withheld` how many
+ * miss the document that has only the tags. `old` is what that document says as long as its cache is behind.
  * @param {import('node:test').TestContext} t
  */
 async function localRegistry(t) {
   /** @type {State} */
-  const state = { versions: {}, tags: {}, files: new Map(), hidden: 0, requests: [] };
+  const state = { versions: {}, tags: {}, files: new Map(), hidden: 0, withheld: 0, old: null, requests: [], attestations: [] };
   const server = createServer((request, response) => {
     void (async () => {
       const path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
@@ -35,10 +36,12 @@ async function localRegistry(t) {
         response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(value));
       };
       if (request.method === 'PUT') state.requests.push(path);
+      const published = Object.keys(state.versions).length > 0;
       const tag = /^\/-\/package\/recstead\/dist-tags(?:\/(\w+))?$/.exec(path);
       if (tag) {
         if (request.method === 'PUT' && tag[1]) state.tags[tag[1]] = JSON.parse(body);
-        return reply(200, state.tags);
+        else if (state.withheld > 0) { state.withheld--; return reply(404, {}); }
+        return published ? reply(200, state.old ?? state.tags) : reply(404, {});
       }
       if (path.endsWith('.tgz')) {
         const file = state.files.get(basename(path));
@@ -49,13 +52,15 @@ async function localRegistry(t) {
       if (path === '/recstead' && request.method === 'PUT') {
         /** @type {{ versions: State['versions']; 'dist-tags': Record<string, string>; _attachments: Record<string, { data: string }> }} */
         const sent = JSON.parse(body);
+        const known = Object.keys(sent.versions).find(version => state.versions[version]);
+        if (known) return reply(403, { error: `You cannot publish over the previously published versions: ${known}.` });
         Object.assign(state.versions, sent.versions);
         Object.assign(state.tags, sent['dist-tags']);
         for (const [name, { data }] of Object.entries(sent._attachments)) state.files.set(basename(name), Buffer.from(data, 'base64'));
         for (const version of Object.values(sent.versions)) version.dist.tarball = `${origin}recstead/-/${basename(version.dist.tarball)}`;
         return reply(201, {});
       }
-      const published = Object.keys(state.versions).length > 0;
+      if (path.startsWith('/-/npm/v1/attestations/')) return reply(200, { attestations: state.attestations });
       if (path === '/recstead' && published) return reply(200, { name: 'recstead', versions: state.versions, 'dist-tags': state.tags });
       const version = state.versions[path.slice('/recstead/'.length)];
       if (version && state.hidden > 0) { state.hidden--; return reply(404, {}); }
@@ -144,9 +149,9 @@ test('a release publishes as next, is verified, moves latest, and can be run aga
   assert.equal(state.requests.length, sent, 'A version that is already published must not be sent again');
   // The registry needs a while before it shows a new version.
   state.hidden = 3;
-  await verify(registry, candidate, { provenance: false });
+  await verify(registry, candidate, null);
   assert.equal(state.hidden, 0);
-  await assert.rejects(verify(registry, candidate), /published without provenance/);
+  await assert.rejects(verify(registry, candidate, 'a'.repeat(40)), /published without provenance/);
   assert.deepEqual(await promote(registry, candidate), ['latest']);
   assert.deepEqual(state.tags, { next: '1.0.0-beta.1', latest: '1.0.0-beta.1' });
   assert.deepEqual(await promote(registry, candidate), []);
@@ -165,21 +170,99 @@ test('a release publishes as next, is verified, moves latest, and can be run aga
   assert.deepEqual(state.tags, { next: '1.1.0-beta.0' });
 });
 
+test('a run that starts again before the registry shows its version waits for that, and publishes nothing twice', withNpm, async t => {
+  const { state, registry } = await localRegistry(t);
+  const { candidate } = await pack(t, '1.0.0-beta.1');
+  const other = (await pack(t, '1.0.0-beta.1', 'export const other = true;\n')).candidate;
+  await publish(registry, candidate);
+  const files = [...state.files.keys()];
+  // Its tag can be visible before it is. Otherwise npm says that it exists.
+  for (const tags of [{ next: '1.0.0-beta.1' }, { next: '1.0.0-beta.0' }]) {
+    state.tags = tags;
+    state.hidden = 2;
+    assert.equal(await publish(registry, candidate), 'already published');
+    assert.equal(state.hidden, 0);
+    state.hidden = 2;
+    await assert.rejects(publish(registry, other), /already published with other contents/);
+  }
+  // Another refusal comes out as it is.
+  await assert.rejects(publish({ ...registry, npm: () => Promise.reject(new Error('no permission')) }, (await pack(t, '1.0.0-beta.2')).candidate), /no permission/);
+  assert.deepEqual([...state.files.keys()], files);
+});
+
+test('a release is finished only from the commit that npm names for the version', withNpm, async t => {
+  const { state, registry } = await localRegistry(t);
+  const { candidate } = await pack(t, '1.0.0-beta.1');
+  await publish(registry, candidate);
+  const [first, second] = ['a'.repeat(40), 'b'.repeat(40)];
+  const statement = (/** @type {unknown} */ value) => ({ bundle: { dsseEnvelope: { payload: Buffer.from(JSON.stringify(value)).toString('base64') } } });
+  // As npm answers for 1.0.0-beta.1, without what is not read.
+  state.attestations = [{ predicateType: 'https://github.com/npm/attestation/tree/main/specs/publish/v0.1', ...statement({ predicate: { name: 'recstead' } }) },
+    { predicateType: 'https://slsa.dev/provenance/v1', ...statement({ predicate: { buildDefinition: { resolvedDependencies: [{ uri: 'git+https://github.com/owner/recstead@refs/heads/main', digest: { gitCommit: first } }] } } }) }];
+  const { dist } = state.versions[candidate.version] ?? assert.fail();
+  const published = { dist: { ...dist, attestations: { url: `${registry.registry}-/npm/v1/attestations/recstead@1.0.0-beta.1`, provenance: {} } } };
+  await assertBuiltFrom(candidate, published, first);
+  // The same bytes, from a commit that changed only a test.
+  await assert.rejects(assertBuiltFrom(candidate, published, second), /was built from a+, and this run is at b+\. Run the failed jobs of that release again/);
+  await assert.rejects(assertBuiltFrom(candidate, { dist }, first), /built from an unknown commit/);
+  state.attestations = [];
+  await assert.rejects(assertBuiltFrom(candidate, published, first), /built from an unknown commit/);
+});
+
+test('the release workflow starts only for the version and the commit that it was asked for, on main', { skip: process.platform === 'win32' }, async () => {
+  const workflow = await readFile('.github/workflows/release.yml', 'utf8');
+  const script = /^ {8}run: \|\n((?: {10}.*\n)+)/m.exec(workflow)?.[1] ?? '';
+  assert(script.includes('GITHUB_SHA'), 'The first script of the workflow has to compare the commit.');
+  /** @type {{ version: string }} */
+  const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+  const [commit, other] = ['a'.repeat(40), 'b'.repeat(40)];
+  const start = (/** @type {Record<string, string>} */ change) => spawnSync('bash', ['-e', '-c', script], { encoding: 'utf8',
+    env: { ...process.env, GITHUB_REF: 'refs/heads/main', GITHUB_SHA: commit, VERSION: version, COMMIT: commit, ...change } });
+  assert.equal(start({}).status, 0);
+  for (const [change, message] of /** @type {const} */ ([[{ GITHUB_REF: 'refs/heads/other' }, 'Start this from main'], [{ GITHUB_SHA: other }, `main is at ${other}`],
+    [{ COMMIT: commit.slice(0, 7) }, 'not at aaaaaaa.'], [{ COMMIT: '' }, 'main is at'], [{ VERSION: '0.0.1' }, 'not 0.0.1']])) {
+    const { status, stdout } = start(change);
+    assert.deepEqual([status, stdout.includes(message)], [1, true], stdout);
+  }
+  // Both inputs are used by that script, and a run without them does not start.
+  for (const [name, input] of [['VERSION', 'version'], ['COMMIT', 'commit']]) assert(workflow.includes(`${name}: \${{ inputs.${input} }}`));
+  assert.equal(workflow.match(/^ {8}required: true$/gm)?.length, 2);
+});
+
 test('a release stops when the registry has other contents, a newer version or nothing', withNpm, async t => {
   const { state, registry } = await localRegistry(t);
   const { candidate } = await pack(t, '1.0.0-beta.1');
   await assert.rejects(promote(registry, candidate), /is not published/);
-  await assert.rejects(verify({ ...registry, attempts: 2 }, candidate, { provenance: false }), /Gave up waiting for recstead@1\.0\.0-beta\.1/);
+  await assert.rejects(verify({ ...registry, attempts: 2 }, candidate, null), /Gave up waiting for recstead@1\.0\.0-beta\.1/);
   await publish(registry, candidate);
   const other = (await pack(t, '1.0.0-beta.1', 'export const other = true;\n')).candidate;
-  for (const step of [publish, verify, promote]) await assert.rejects(step(registry, other), /already published with other contents/);
+  for (const step of [publish, promote]) await assert.rejects(step(registry, other), /already published with other contents/);
+  await assert.rejects(verify(registry, other, null), /already published with other contents/);
   await assert.rejects(publish(registry, (await pack(t, '1.0.0-beta.0')).candidate), /1\.0\.0-beta\.0 is older than 1\.0\.0-beta\.1, which next names/);
   // The right metadata with the wrong file behind it.
   state.files.set('recstead-1.0.0-beta.1.tgz', Buffer.from('Other bytes'));
-  await assert.rejects(verify(registry, candidate, { provenance: false }), /serves a different tarball/);
+  await assert.rejects(verify(registry, candidate, null), /serves a different tarball/);
   state.tags = { next: '1.0.0-beta.1', latest: '1.0.0-beta.2' };
   await assert.rejects(promote(registry, candidate), /latest already names 1\.0\.0-beta\.2, which is newer/);
   assert.equal(state.tags.latest, '1.0.0-beta.2');
+});
+
+test('no tag moves back while a document of the registry is missing or old', withNpm, async t => {
+  const { state, registry } = await localRegistry(t);
+  const { candidate } = await pack(t, '1.0.0');
+  for (const { candidate: one } of [{ candidate }, await pack(t, '1.1.0')]) await publish(registry, one);
+  state.tags = { next: '1.1.0', latest: '1.1.0' };
+  const newer = /next already names 1\.1\.0, which is newer than 1\.0\.0/;
+  state.withheld = 2;
+  await assert.rejects(promote(registry, candidate), newer);
+  assert.equal(state.withheld, 0);
+  state.old = { next: '1.0.0-beta.1', latest: '1.0.0-beta.1' };
+  await assert.rejects(promote(registry, candidate), newer);
+  await assert.rejects(publish(registry, (await pack(t, '1.0.1')).candidate), /1\.0\.1 is older than 1\.1\.0, which next names/);
+  // It never answers in full.
+  state.withheld = Infinity;
+  await assert.rejects(promote(registry, candidate), /Gave up waiting for the registry to answer in full about recstead/);
+  assert.deepEqual([state.tags, Object.keys(state.versions)], [{ next: '1.1.0', latest: '1.1.0' }, ['1.0.0', '1.1.0']]);
 });
 
 test('the GitHub release tags the released commit, carries the tarball and is finished when it was interrupted', withNpm, async t => {
@@ -264,4 +347,8 @@ test('the GitHub release tags the released commit, carries the tarball and is fi
   hub.releases = []; delete hub.tags['v1.0.0'];
   await releaseOnGitHub(gh, stable, { ...source, changelog });
   assert.equal(hub.latest, 'v1.0.0');
+  // Somebody has made it public as a prerelease, which it is not.
+  for (const release of hub.releases) release.prerelease = true;
+  assert.equal(await releaseOnGitHub(gh, stable, { ...source, changelog }), 'completed');
+  assert.deepEqual([hub.releases.map(({ prerelease }) => prerelease), await releaseOnGitHub(gh, stable, { ...source, changelog })], [[false], 'already released']);
 });

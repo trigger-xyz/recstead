@@ -32,10 +32,10 @@ export function LiveWaveform({ recorder, className }: LiveWaveformProps) {
       heard.current = { session: sessionId ?? "", levels: [] }
     }
     const { levels } = heard.current
-    const lessMotion = matchMedia("(prefers-reduced-motion: reduce)")
     let context: AudioContext | undefined
     let frame = 0
     try {
+      const lessMotion = matchMedia("(prefers-reduced-motion: reduce)")
       context = new AudioContext()
       const analyser = context.createAnalyser()
       context.createMediaStreamSource(stream).connect(analyser)
@@ -57,7 +57,7 @@ export function LiveWaveform({ recorder, className }: LiveWaveformProps) {
         else paintBars(canvas, levels, (now - barStart) / BAR_MS)
       }
       draw()
-      // Safari starts this suspended, and refuses if the effect ends first.
+      // WebKit starts this suspended, and refuses if the effect ends first.
       context.resume().catch(() => {})
     } catch {
       // A recording is worth more than its waveform.

@@ -24,8 +24,8 @@ export interface SessionInfo {
   readonly requestedMimeType: string | null;
   readonly recorderMimeType: string;
 }
-export type StopReason = 'user' | 'duration-limit' | 'source-ended' |
-  'byte-limit' | 'recorder-stopped' | 'recorder-error' | 'finalization-timeout';
+/** Why a recording ended. Each reason belongs to one kind of result: a complete one or a partial one. */
+export type StopReason = CompleteRecording['reason'] | PartialRecording['reason'];
 export type WarningCode = 'track-muted' | 'track-unmuted' | 'track-disabled' |
   'page-hidden' | 'mime-unknown' | 'mime-disagreement';
 export interface RecordingWarning {
@@ -49,6 +49,16 @@ export interface RecordingResult {
   readonly wallMs: number;
   readonly warnings: readonly RecordingWarning[];
 }
+/** All of the audio. Only this comes from `stop()`, a `result` event and a snapshot that is `ready`. */
+export interface CompleteRecording extends RecordingResult {
+  readonly completion: 'complete';
+  readonly reason: 'user' | 'duration-limit' | 'recorder-stopped';
+}
+/** What was kept of a recording that failed. */
+export interface PartialRecording extends RecordingResult {
+  readonly completion: 'partial';
+  readonly reason: 'source-ended' | 'byte-limit' | 'recorder-error' | 'finalization-timeout';
+}
 export type RecorderErrorCode =
   | 'UNSUPPORTED_ENVIRONMENT' | 'INSECURE_CONTEXT' | 'PERMISSION_DENIED'
   | 'DEVICE_NOT_FOUND' | 'DEVICE_UNAVAILABLE' | 'CONSTRAINTS_UNSATISFIED'
@@ -64,7 +74,7 @@ export interface RecorderFailure extends Error {
   readonly sessionId?: string;
   readonly nativeName?: string;
   readonly cause?: unknown;
-  readonly partial?: RecordingResult;
+  readonly partial?: PartialRecording;
 }
 /** Check the `status`, and TypeScript knows whether there is a result or an error. */
 export type RecorderSnapshot = {
@@ -77,19 +87,19 @@ export type RecorderSnapshot = {
     readonly startedAt: number | null;
   };
 } & (
-  | { readonly status: 'ready'; readonly result: RecordingResult; readonly error: null }
+  | { readonly status: 'ready'; readonly result: CompleteRecording; readonly error: null }
   /** The result is what was kept of a recording that broke off, if there is anything. */
-  | { readonly status: 'failed'; readonly result: RecordingResult | null; readonly error: RecorderFailure }
+  | { readonly status: 'failed'; readonly result: PartialRecording | null; readonly error: RecorderFailure }
   | { readonly status: Exclude<RecorderStatus, 'ready' | 'failed'>; readonly result: null; readonly error: null }
 );
 export type RecorderEvent =
   | { readonly type: 'state'; readonly snapshot: RecorderSnapshot }
-  | { readonly type: 'result'; readonly result: RecordingResult }
+  | { readonly type: 'result'; readonly result: CompleteRecording }
   | { readonly type: 'error'; readonly error: RecorderFailure }
   | { readonly type: 'warning'; readonly warning: RecordingWarning };
 export interface Recorder {
   start(options?: RecorderOptions): Promise<SessionInfo>;
-  stop(): Promise<RecordingResult | null>;
+  stop(): Promise<CompleteRecording | null>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   cancel(): Promise<void>;

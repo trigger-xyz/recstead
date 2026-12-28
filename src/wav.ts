@@ -20,8 +20,9 @@ export async function toSamples(recording: Blob, sampleRate: number): Promise<Re
     const heard = audio.getChannelData(channel);
     for (let index = 0; index < samples.length; index++) samples[index]! += heard[index]! / audio.numberOfChannels;
   }
-  // A decoder can go a little beyond the limits. As 16 bits, such a sample would turn into its opposite.
-  samples.forEach((sample, index) => { samples[index] = Math.max(-1, Math.min(1, sample)); });
+  // A decoder can go a little beyond the limits. As 16 bits, such a sample would turn into its opposite. And a file with
+  // floating-point samples can hold one that is no number, which is silence here.
+  samples.forEach((sample, index) => { samples[index] = Math.max(-1, Math.min(1, sample || 0)); });
   return samples;
 }
 

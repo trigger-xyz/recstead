@@ -7,12 +7,14 @@
   "rules": [
     "For a finished interface, install a component: npx shadcn@latest add trigger-xyz/recstead/voice-input (speech into a text field) or trigger-xyz/recstead/voice-recorder (voice messages and notes).",
     "For speech to text without a server or an API key, add trigger-xyz/recstead/transcribe-in-browser and pass transcribeInBrowser as the transcribe prop of VoiceInput. It downloads a model of 80 MB once.",
-    "For assistant-ui, add trigger-xyz/recstead/assistant-ui-dictation and give the runtime adapters: { dictation: createDictationAdapter() }.",
+    "For assistant-ui, add trigger-xyz/recstead/assistant-ui-dictation and trigger-xyz/recstead/transcribe-route. Keep one adapter, const [dictation] = useState(() => createDictationAdapter()), and give it to the runtime as adapters: { dictation }.",
+    "With the adapter for assistant-ui, also add useEffect(() => dictation.follow(runtime.threads), [dictation, runtime]). Without it the microphone stays on when the user opens another thread.",
     "With the AI SDK, take trigger-xyz/recstead/transcribe-route-ai-sdk instead of transcribe-route. It needs ai 7.0.128 or newer.",
     "To start a new app for voice notes: npx create-next-app@latest <name> --example https://github.com/trigger-xyz/recstead/tree/main/templates/voice-notes",
     "In React, use useRecorder from recstead/react. Without React, use createRecorder from recstead and call dispose() at the end. For Vue there is a composable in site/recipes/vue.md.",
-    "Send result.blob as it is. It is a File with its real type and name: WebM in Chromium, Ogg in Firefox, MP4 in Safari. Never relabel it as MP3 or WAV.",
-    "To repair a WebM recording that shows no length or 0.001 seconds, or does not seek, from any MediaRecorder and of any size, use import { fixWebmDuration } from 'recstead/webm' and await fixWebmDuration(blob). It replaces fix-webm-duration, whose files do not play in WebKit, and repairs those too. It always returns a promise, and takes no callback and no options.",
+    "Send result.blob as it is. It is a File with its real type and name: WebM in Chromium, Ogg in Firefox, MP4 in WebKit, the engine of Safari. Never relabel it as MP3 or WAV.",
+    "To repair a WebM recording that shows no length or 0.001 seconds, or does not seek, from any MediaRecorder and of any size: import { fixWebmDuration } from 'recstead/webm' and await fixWebmDuration(blob).",
+    "fixWebmDuration from recstead/webm replaces fix-webm-duration (after its version 1.0.6, 7 of 9 test recordings no longer played in WebKit) and repairs its files. It returns a promise, and takes no callback and no options.",
     "Call start() from a click, on HTTPS or localhost. Handle its rejection, and show recorder.error to the user."
   ]
 }

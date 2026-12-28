@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
+import { build } from 'esbuild';
 import { EXISTING, TYPESCRIPT } from './lib/consumers.mjs';
 import { codeBlocks } from './lib/docs.mjs';
 import { runNpm } from './lib/npm.mjs';
@@ -15,11 +17,14 @@ import { runNpm } from './lib/npm.mjs';
 // Install the packed tarball into independent consumers:
 //   1. a type-only project compiled by the oldest and newest supported TypeScript;
 //   2. existing projects that test components in Jest 27, which does not read "exports", the newest Jest, and Vitest;
-//   3. a Next.js application: production build, server render, hydration,
+//   3. the components that shadcn copies into a project, in one with React 18;
+//   4. a Next.js application: production build, server render, hydration,
 //      a recording through the hooks, and cleanup when the route changes.
 //      It also builds the README's React example and the site's transcription recipe
 //      as written, records with both, and answers the recipe in place of the API.
 const BABEL = { '@babel/core': '7.29.7', '@babel/preset-env': '7.29.7', '@babel/preset-react': '7.29.7', '@babel/preset-typescript': '7.29.7' };
+const COMPONENTS = { react: '18.2.0', 'react-dom': '18.2.0', '@types/react': '18.3.33', '@types/react-dom': '18.3.7', '@types/node': '26.6.6', typescript: '7.0.2',
+  'ts-4.5.5': 'npm:typescript@4.5.5', 'ts-4.9.5': 'npm:typescript@4.9.5', '@babel/core': '7.29.7', '@babel/preset-typescript': '7.29.7', 'babel-plugin-react-compiler': '1.0.0' };
 const NEXT = { next: '16.4.6', react: '19.3.1', 'react-dom': '19.3.1', typescript: '7.0.2',
   '@types/react': '19.3.0', '@types/react-dom': '19.3.0', '@types/node': '26.6.6' };
 const install = ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org/'];
@@ -38,7 +43,7 @@ let browser;
 /** @type {Record<string, unknown> | undefined} */
 let record;
 try {
-  // Both consumers install one private copy, so the recorded hash is the hash of the installed bytes.
+  // Every consumer installs one private copy, so the recorded hash is the hash of the installed bytes.
   const tarball = join(temp, `recstead-${manifest.version}.tgz`);
   await cp(resolve('.artifacts', `recstead-${manifest.version}.tgz`), tarball);
   const tarballSha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
@@ -66,16 +71,28 @@ try {
       typeChecks.push(check);
     }
   }
-  // The WebM entry also works in Node.js, where a project may have no types of a browser. Those of Node.js 18 have no global File.
-  const withoutBrowser = join(types, 'tsconfig.server.json');
-  await writeFile(withoutBrowser, JSON.stringify({ compilerOptions: { target: 'ES2020', module: 'NodeNext', lib: ['ES2020'], types: ['node'], strict: true, noEmit: true }, files: ['server.ts'] }));
-  execFileSync(process.execPath, [join(types, 'node_modules/ts-7.0.2/bin/tsc'), '-p', withoutBrowser], { cwd: types, stdio: 'inherit' });
-  console.log(`Types: consumer compiled with TypeScript ${compilers.join(', ')}, and a program for Node.js 18 without the types of a browser.`);
+  // The WebM entry also works in Node.js. A project there may have no types of a browser, and those of Node.js 18 have no global File.
+  // One that has both, such as a Next.js application, has two kinds of Blob.
+  for (const [program, lib] of /** @type {const} */ ([['server', ['ES2020']], ['mixed', ['ES2020', 'DOM', 'DOM.Iterable']]])) {
+    const project = join(types, `tsconfig.${program}.json`);
+    await writeFile(project, JSON.stringify({ compilerOptions: { target: 'ES2020', module: 'NodeNext', lib, types: ['node'], strict: true, noEmit: true, skipLibCheck: program === 'mixed' }, files: [`${program}.ts`] }));
+    execFileSync(process.execPath, [join(types, 'node_modules/ts-7.0.2/bin/tsc'), '-p', project], { cwd: types, stdio: 'inherit' });
+  }
+  console.log(`Types: consumer compiled with TypeScript ${compilers.join(', ')}, and programs for Node.js 18 with and without the types of a browser.`);
+
+  // The examples that people copy. The recipe's blocks start with the path of the file they are.
+  const blocksOf = async (/** @type {string} */ page) => codeBlocks((await readFile(page, 'utf8')).replaceAll('\r\n', '\n'));
+  const block = async (/** @type {string} */ page, /** @type {string} */ part) => (await blocksOf(page)).find(({ code }) => code.includes(part))?.code ?? assert.fail(`${page} has no example with ${part}`);
+  const example = await block('README.md', 'export function VoiceRecorder()');
+  const recipe = (await blocksOf('site/recipes/transcribe.md'))
+    .flatMap(({ code }) => { const path = /^\/\/ (app\/\S+)$/m.exec(code.split('\n')[0] ?? '')?.[1]; return path ? [{ path, code }] : []; });
+  assert.deepEqual(recipe.map(({ path }) => path), ['app/api/transcribe/route.ts', 'app/transcriber.tsx', 'app/transcribe/page.tsx'], 'The recipe must hold its route, its component and its page.');
+  const transcriber = recipe[1]?.code ?? '';
 
   // 2. Existing projects. npm refuses the package if React 18.2.0 is outside the peer range, and Jest loads CommonJS only.
   // They also run the component, its test and the stand-ins from the site's page about testing, next to its tests for
   // Playwright, which neither runner may pick up.
-  const tested = codeBlocks((await readFile('site/recipes/testing.md', 'utf8')).replaceAll('\r\n', '\n'))
+  const tested = (await blocksOf('site/recipes/testing.md'))
     .flatMap(({ code }) => { const path = /^\/\/ ((?:src|e2e)\/\S+|vitest\.config\.ts)$/m.exec(code.split('\n')[0] ?? '')?.[1]; return path ? [{ path, code }] : []; });
   assert.deepEqual(tested.map(({ path }) => path), ['e2e/microphone.ts', 'e2e/recorder.spec.ts', 'src/test/microphone.ts', 'src/voice-recorder.test.tsx', 'vitest.config.ts', 'src/voice-recorder.tsx'],
     'The page about testing must hold its tests for Playwright, its stand-ins, its test, its settings and its component.');
@@ -85,7 +102,7 @@ try {
     const versions = { react, 'react-dom': react, '@testing-library/react': '16.3.3', '@testing-library/dom': '10.4.2', [runner]: version,
       ...(runner === 'vitest' ? { jsdom: '31.3.0' } : { ...BABEL, ...(version.startsWith('27.') ? {} : { 'jest-environment-jsdom': version }) }) };
     await cp('tests/fixtures/existing', join(project, 'src'), { recursive: true });
-    for (const { path, code } of tested) {
+    for (const { path, code } of [...tested, { path: 'src/transcriber.tsx', code: transcriber }]) {
       await mkdir(dirname(join(project, path)), { recursive: true });
       await writeFile(join(project, path), code);
     }
@@ -94,21 +111,53 @@ try {
     const run = (/** @type {string[]} */ args) => promisify(execFile)(process.execPath, args, { cwd: project, env: { ...process.env, NO_COLOR: '1' } });
     await run([/** @type {string} */ (process.env.npm_execpath), ...install, tarball, ...Object.entries(versions).map(([name, wanted]) => `${name}@${wanted}`)]);
     const { stdout, stderr } = await run(runner === 'vitest' ? ['node_modules/vitest/vitest.mjs', 'run'] : ['node_modules/jest/bin/jest.js']);
-    assert.match(stdout + stderr, /Tests:? +4 passed/);
+    assert.match(stdout + stderr, /Tests:? +5 passed/);
     return { runner, version, react, recorded: true };
   }));
   console.log(`Existing projects: components recorded in ${EXISTING.map(({ runner, version, react }) => `${runner} ${version} with React ${react}`).join(', ')}.`);
 
-  // 3. Next.js production application.
+  // 3. The components in a project with React 18, whose types see a ref differently. The preview on the site has React 19.
+  const copied = join(temp, 'components');
+  await cp('registry', join(copied, 'registry'), { recursive: true });
+  await cp('site/preview/shadcn/button.tsx', join(copied, 'shadcn/button.tsx'));
+  await cp('tests/fixtures/components', copied, { recursive: true });
+  await writeFile(join(copied, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
+  runNpm([...install, tarball, ...Object.entries(COMPONENTS).map(([name, version]) => `${name}@${version}`)], { cwd: copied, stdio: 'pipe' });
+  const options = { target: 'ES2022', module: 'ESNext', jsx: 'react-jsx', lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+    strict: true, exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true, noEmit: true, skipLibCheck: true,
+    paths: { '@/components/ui/*': ['./shadcn/*'], '@/components/*': ['./registry/*'], '@/hooks/*': ['./registry/*'], '@/lib/*': ['./*'] } };
+  await writeFile(join(copied, 'tsconfig.json'), JSON.stringify({ compilerOptions: { ...options, moduleResolution: 'Bundler', types: ['node'] }, files: ['server.tsx'] }));
+  execFileSync(process.execPath, [join(copied, 'node_modules/typescript/bin/tsc'), '-p', copied], { stdio: 'inherit' });
+  // This is the oldest one whose types of a browser have everything that the components use without asking whether it is there.
+  await writeFile(join(copied, 'tsconfig.old.json'), JSON.stringify({ compilerOptions: { ...options, moduleResolution: 'Node', types: [] }, files: ['server.tsx'] }));
+  execFileSync(process.execPath, [join(copied, 'node_modules/ts-4.9.5/bin/tsc'), '-p', join(copied, 'tsconfig.old.json')], { stdio: 'inherit' });
+  // The examples of the pages go into any project, so the oldest supported TypeScript has to take them.
+  const pasted = join(copied, 'pasted');
+  await mkdir(pasted);
+  for (const [name, code] of Object.entries({ readme: example, transcriber, tested: tested.find(({ path }) => path === 'src/voice-recorder.tsx')?.code ?? '',
+    wav: await block('site/recipes/wav.md', 'export function WavRecorder'), meter: await block('docs/integration.md', 'aria-label="Microphone level"') })) await writeFile(join(pasted, `${name}.tsx`), code);
+  await writeFile(join(pasted, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2020', module: 'ESNext', moduleResolution: 'Node', jsx: 'react-jsx', lib: ['ES2021', 'DOM', 'DOM.Iterable'],
+    types: [], strict: true, exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true, noEmit: true, skipLibCheck: true }, include: ['*.tsx'] }));
+  execFileSync(process.execPath, [join(copied, 'node_modules/ts-4.5.5/bin/tsc'), '-p', pasted], { stdio: 'inherit' });
+  // By default the React Compiler leaves out what it does not understand. A project can ask it to fail instead.
+  const { transformSync } = /** @type {{ transformSync: (code: string, options: object) => unknown }} */ (createRequire(join(copied, 'package.json'))('@babel/core'));
+  const written = await Promise.all(['registry/voice-input.tsx', 'registry/voice-recorder.tsx', 'registry/live-waveform.tsx', 'registry/use-silence.ts', 'templates/voice-notes/components/notes.tsx'].map(async path => ({ path, code: await readFile(path, 'utf8') })));
+  for (const { path, code } of [...written, ...recipe, { path: 'readme.tsx', code: example }]) {
+    transformSync(code, { cwd: copied, filename: join(copied, path), babelrc: false, configFile: false, presets: [['@babel/preset-typescript', { isTSX: true, allExtensions: true }]], parserOpts: { plugins: ['jsx'] },
+      plugins: [['babel-plugin-react-compiler', { target: '18', panicThreshold: 'all_errors' }]] });
+  }
+  // On a server React 18 warns about effects that cannot run there.
+  await build({ entryPoints: [join(copied, 'server.tsx')], outfile: join(copied, 'server.mjs'), bundle: true, platform: 'node', format: 'esm', packages: 'external', jsx: 'automatic', tsconfig: join(copied, 'tsconfig.json'), logLevel: 'error' });
+  const rendering = spawnSync(process.execPath, [join(copied, 'server.mjs')], { encoding: 'utf8', env: { ...process.env, NODE_ENV: 'development' } });
+  assert.equal(rendering.stderr, '', 'React 18 must have nothing to say about the components on a server.');
+  assert.equal(rendering.status, 0, `Rendering on a server must end well: ${rendering.error?.message ?? rendering.signal ?? rendering.status}.`);
+  for (const label of ['Voice input', 'Voice recorder']) assert(rendering.stdout.includes(`aria-label="${label}"`), `A server must render the component "${label}".`);
+  console.log(`Components: compiled with the types of React ${COMPONENTS['@types/react']}, with TypeScript ${COMPONENTS.typescript} and 4.9.5 and with a strict React Compiler, and rendered on a server by React ${COMPONENTS.react} without a warning. The examples of the pages compile with TypeScript 4.5.5.`);
+
+  // 4. Next.js production application.
   const app = join(temp, 'next');
   await cp('tests/fixtures/next', app, { recursive: true });
-  const example = codeBlocks((await readFile('README.md', 'utf8')).replaceAll('\r\n', '\n')).find(({ code }) => code.includes('export function VoiceRecorder()'));
-  assert(example, 'The README has no React example.');
-  await writeFile(join(app, 'app/readme/voice-recorder.tsx'), example.code);
-  // The recipe's blocks start with the path of the file they are.
-  const recipe = codeBlocks((await readFile('site/recipes/transcribe.md', 'utf8')).replaceAll('\r\n', '\n'))
-    .flatMap(({ code }) => { const path = /^\/\/ (app\/\S+)$/m.exec(code.split('\n')[0] ?? '')?.[1]; return path ? [{ path, code }] : []; });
-  assert.deepEqual(recipe.map(({ path }) => path), ['app/api/transcribe/route.ts', 'app/transcriber.tsx'], 'The recipe must hold its route and its component.');
+  await writeFile(join(app, 'app/readme/voice-recorder.tsx'), example);
   for (const { path, code } of recipe) {
     await mkdir(dirname(join(app, path)), { recursive: true });
     await writeFile(join(app, path), code);
@@ -269,9 +318,24 @@ try {
     const file = transcriptions.at(-1)?.form.get('file');
     assert(file instanceof File && file.name === name, `${type} must be sent as ${name}.`);
   }
+  // A recording that breaks off keeps its sound too. After a failed transcription of an earlier one, "Try again" must not send that.
+  apiFails = true;
+  const start = page.getByRole('button', { name: 'Record' }), stop = page.getByRole('button', { name: 'Stop' }), again = page.getByRole('button', { name: 'Try again' });
+  await start.click();
+  await stop.waitFor();
+  await page.waitForTimeout(300);
+  await stop.click();
+  await again.waitFor();
+  await start.click();
+  await stop.waitFor();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { /** @type {{ capturedTracks: MediaStreamTrack[] }} */ (/** @type {unknown} */ (window)).capturedTracks.forEach(track => track.stop()); });
+  await page.getByRole('alert').filter({ hasText: 'The microphone track ended' }).waitFor();
+  assert.equal(await again.count(), 0, 'The recipe must offer to send a complete recording only.');
 
   record = { checkedAt: new Date().toISOString(), version: manifest.version,
     tarballSha256, node: process.version, platform: process.platform, typeChecks, existing,
+    components: { versions: COMPONENTS, typesOfReact18: true, strictReactCompiler: true, renderedOnServer: true, examplesInOldTypeScript: true },
     next: { versions: NEXT, browser: `chromium ${browser.version()}`, productionBuild: true, serverRendered: true, hydrationErrors: 0,
       recordedThroughHooks: true, routeChangeReleasedCapture: true, readmeExampleRecorded: true, recipeTranscribed: true } };
 } finally {

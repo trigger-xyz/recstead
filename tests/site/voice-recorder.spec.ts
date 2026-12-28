@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { assertLateGrantReleased, assertReleased, captureFor, lacksNativeRecorder, nativeDigest } from '../browser/capture.js';
-import { clickAgain, deliverNothing, deliverTooMuch, expect, expectRecording, received, show, tabKey, test } from './application.js';
+import { clickAgain, deliverNothing, deliverTooMuch, edges, expect, expectRecording, intoDialog, layOut, received, show, tabKey, tapTwice, test, waitForData } from './application.js';
 
 /** The parts of the component and of the conversation above it. */
 function parts(page: Page | Locator, send = 'Send') {
@@ -39,6 +39,7 @@ test.describe('voice recorder', () => {
     const forward = () => page.keyboard.press(tabKey(browserName));
     const back = () => page.keyboard.press(`Shift+${tabKey(browserName)}`);
     const enter = () => page.keyboard.press('Enter');
+    await expect(button('Record')).toBeVisible();
     await forward();
     await expect(button('Record')).toBeFocused();
     await enter();
@@ -321,17 +322,18 @@ test.describe('voice recorder', () => {
         for (const control of await group.getByRole('button').all()) {
           const box = await control.boundingBox();
           if (!box) throw new Error('A button without a place');
-          expect(box.x).toBeGreaterThanOrEqual(0);
-          expect(box.x + box.width).toBeLessThanOrEqual(width);
-          expect(Math.round(Math.min(box.width, box.height))).toBeGreaterThanOrEqual(32);
+          const place = edges(box);
+          expect(place.left).toBeGreaterThanOrEqual(0);
+          expect(place.right).toBeLessThanOrEqual(width);
+          expect(Math.min(place.width, place.height)).toBeGreaterThanOrEqual(32);
           found[await control.getAttribute('aria-label') ?? 'Send'] = box;
         }
         // Nothing covers anything else, nor reaches out of the page.
         const others = await Promise.all((await group.locator('canvas, input, span:not(button span):not([role])').all()).map(part => part.boundingBox()));
-        const all = [...Object.values(found), ...others.filter(box => box !== null)];
+        const all = [...Object.values(found), ...others.filter(box => box !== null)].map(edges);
         expect(others).toHaveLength(2);
         for (const [index, one] of all.entries()) for (const two of all.slice(index + 1)) {
-          expect(one.x + one.width <= two.x || two.x + two.width <= one.x || one.y + one.height <= two.y || two.y + two.height <= one.y).toBe(true);
+          expect(one.right <= two.left || two.right <= one.left || one.bottom <= two.top || two.bottom <= one.top).toBe(true);
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
         return found;
@@ -483,6 +485,181 @@ test.describe('voice recorder', () => {
     await expect(alert).toHaveCount(0);
   });
 
+  test.describe('on a touch screen', () => {
+    test.use({ hasTouch: true });
+    test('a double tap counts as one, and single taps still work', async ({ page, app }) => {
+      await page.goto(app.preview('voice-recorder'));
+      const { button, status, position } = parts(page);
+      const discard = () => button('Discard recording').click();
+      await tapTwice(page, button('Record'), button('Stop recording'), discard);
+      await captureFor(page, 700);
+      await expect(status).toHaveText('Recording');
+      await tapTwice(page, button('Pause recording'), button('Resume recording'), () => button('Resume recording').click());
+      await captureFor(page, 100);
+      await expect(status).toHaveText('Paused. The microphone stays on.');
+      await page.waitForTimeout(600);
+      await button('Resume recording').tap();
+      await expect(status).toHaveText('Recording');
+      await button('Stop recording').tap();
+      await expect(position).toBeVisible();
+      await button('Send').tap();
+      const call = await received(app, 1);
+      expectRecording(call, await nativeDigest(page));
+      call.answer(201, {});
+      await expect(status).toHaveText('Done');
+    });
+  });
+
+  test('a key that is held down counts as one press', async ({ page, app }) => {
+    await page.goto(app.preview('voice-recorder'));
+    const { button, status } = parts(page);
+    await button('Record').focus();
+    await page.keyboard.down('Enter');
+    await expect(status).toHaveText('Recording');
+    await captureFor(page, 300);
+    // The browser repeats the key, and the same button now means something else.
+    for (let repeats = 0; repeats < 3; repeats++) await page.keyboard.down('Enter');
+    await page.waitForTimeout(200);
+    await page.keyboard.up('Enter');
+    await expect(status).toHaveText('Recording');
+    // Discarding hands the focus to the button that starts the next recording.
+    await button('Discard recording').focus();
+    await page.keyboard.down('Enter');
+    await expect(button('Record')).toBeFocused();
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await assertReleased(page);
+    expect(await page.evaluate(() => window.captureTest.requests)).toBe(1);
+    await page.keyboard.press('Enter');
+    await expect(status).toHaveText('Recording');
+    expect(app.calls).toHaveLength(0);
+  });
+
+  test('a closed dialog ends the recording and the playback after a second, and has the recording when it opens again', async ({ page, app }) => {
+    await page.goto(app.preview('voice-recorder'));
+    const open = await intoDialog(page);
+    const { button, status, alert, player, position } = parts(page);
+    // While the browser still asks for the microphone. An answer that comes later turns nothing on.
+    await page.evaluate(() => { window.captureTest.mode = 'defer'; });
+    await button('Record').click();
+    await expect(status).toHaveText('Waiting for the microphone');
+    await open(false);
+    await page.waitForTimeout(1_700);
+    await page.evaluate(() => window.captureTest.grant());
+    await assertLateGrantReleased(page);
+    await open(true);
+    await page.evaluate(() => { window.captureTest.mode = 'normal'; });
+
+    await record(page, 3_000);
+    // For a moment something else can hide it, such as React while it waits for data.
+    await open(false);
+    await page.waitForTimeout(400);
+    await open(true);
+    await page.waitForTimeout(1_200);
+    await expect(status).toHaveText('Recording');
+    // The microphone is on in a pause, too.
+    await button('Pause recording').click();
+    await open(false);
+    await assertReleased(page);
+    await open(true);
+    await expect(status).toHaveText('Recording finished');
+    await expect(alert).toHaveCount(0);
+
+    const audio = await player.elementHandle();
+    const state = () => audio?.evaluate(element => { const { paused, ended, duration, currentTime } = element as HTMLAudioElement; return { paused, ended, rest: duration - currentTime > 0.5 }; });
+    await button('Play').click();
+    await expect(button('Pause')).toBeVisible();
+    await open(false);
+    await expect.poll(state).toEqual({ paused: true, ended: false, rest: true });
+    await open(true);
+    await expect(position).toBeVisible();
+    await button('Send').click();
+    const call = await received(app, 1);
+    expectRecording(call, await nativeDigest(page));
+    call.answer(201, {});
+    await expect(status).toHaveText('Done');
+  });
+
+  test('a browser that does not know checkVisibility() ends both too, and not while they can be seen', async ({ page, app }) => {
+    await page.addInitScript(() => { Reflect.deleteProperty(Element.prototype, 'checkVisibility'); });
+    await page.goto(app.preview('voice-recorder'));
+    const open = await intoDialog(page);
+    const { button, status, position, player } = parts(page);
+    for (const hide of [(hidden: boolean) => open(!hidden), (hidden: boolean) => layOut(page, hidden ? 'main { visibility: hidden; }' : '')]) {
+      await record(page, 3_000);
+      await expect(status).toHaveText('Recording');
+      await button('Pause recording').click();
+      await expect(status).toHaveText('Paused. The microphone stays on.');
+      await hide(true);
+      await assertReleased(page);
+      await hide(false);
+      await expect(position).toBeVisible();
+      const sound = await player.elementHandle();
+      await button('Play').click();
+      await expect(button('Pause')).toBeVisible();
+      await hide(true);
+      await expect.poll(() => sound?.evaluate(element => { const { paused, ended } = element as HTMLAudioElement; return { paused, ended }; })).toEqual({ paused: true, ended: false });
+      await hide(false);
+      await button('Discard recording').click();
+    }
+  });
+
+  test('what is only laid out in another way goes on, and what is made invisible ends, also in a pause', async ({ page, app }) => {
+    await page.goto(app.preview('voice-recorder'));
+    const { button, status, position, player } = parts(page);
+    const track = () => page.evaluate(() => window.captureTest.tracks.at(-1)?.readyState);
+    // The parts are in the row of the page itself, and the group has no box. First from the start, then in the middle.
+    const inTheRow = '[role=group] { display: contents !important; }';
+    await layOut(page, inTheRow);
+    await record(page);
+    for (const css of ['', inTheRow]) {
+      await page.waitForTimeout(1_800);
+      await expect(status).toHaveText('Recording');
+      expect(await track()).toBe('live');
+      await layOut(page, css);
+    }
+    // A panel can keep its place while nobody sees it. A pause has no limit of its own, and the microphone is on.
+    await button('Pause recording').click();
+    await expect(status).toHaveText('Paused. The microphone stays on.');
+    await layOut(page, 'main { visibility: hidden; }');
+    await page.waitForTimeout(700);
+    expect(await track()).toBe('live');
+    await assertReleased(page);
+    await layOut(page, '');
+    await expect(position).toBeVisible();
+    await expect(status).toHaveText('Recording finished');
+    await button('Discard recording').click();
+
+    // React hides a page that waits for data. That can be short, also several times in a row, or long.
+    await record(page);
+    for (let times = 0; times < 6; times++) {
+      await waitForData(page, true);
+      await page.waitForTimeout(400);
+      await waitForData(page, false);
+      await page.waitForTimeout(120);
+    }
+    await page.waitForTimeout(1_200);
+    await expect(status).toHaveText('Recording');
+    await waitForData(page, true);
+    await assertReleased(page);
+    await waitForData(page, false);
+    await expect(position).toBeVisible();
+    await expect(status).toHaveText('Recording finished');
+    // The same for the sound of a player.
+    const sound = await player.elementHandle();
+    const paused = () => sound?.evaluate(element => { const { paused, ended } = element as HTMLAudioElement; return { paused, ended }; });
+    await button('Play').click();
+    await expect(button('Pause')).toBeVisible();
+    await waitForData(page, true);
+    await page.waitForTimeout(300);
+    await waitForData(page, false);
+    await expect(button('Pause')).toBeVisible();
+    await waitForData(page, true);
+    await expect.poll(paused).toEqual({ paused: true, ended: false });
+    await waitForData(page, false);
+    await expect(button('Play')).toBeVisible();
+  });
+
   test('a page that was left and is shown again starts afresh', async ({ page, app }) => {
     await page.goto(app.preview('voice-recorder'));
     const { button, status, alert, player } = parts(page);
@@ -578,7 +755,8 @@ test.describe('voice recorder', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), step).toBe(0);
       for (const control of [...await group.getByRole('button').all(), ...await group.getByRole('slider').all()]) {
         const box = await control.boundingBox();
-        expect(box && box.x >= 0 && box.x + box.width <= 320 && box.width >= 32, step).toBe(true);
+        const place = box && edges(box);
+        expect(place && place.left >= 0 && place.right <= 320 && place.width >= 32, step).toBe(true);
       }
       await expect(group.locator('button:not([type=button])'), step).toHaveCount(0);
     };
@@ -586,6 +764,7 @@ test.describe('voice recorder', () => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto(app.preview('voice-recorder'));
       await expect(page.locator('html')).toHaveClass(scheme === 'dark' ? /dark/ : /^$/);
+      await expect(button('Record')).toBeVisible();
       await fits('ready');
       await record(page);
       await fits('recording');

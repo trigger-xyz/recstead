@@ -1,6 +1,6 @@
 ---
 title: Worker is not defined with react-media-recorder
-description: Why react-media-recorder fails in Next.js, keeps the microphone on and calls every recording a WAV. How to fix each, and a hook with the same interface for sound.
+description: Why react-media-recorder fails in Next.js, keeps the microphone on and calls sound recordings WAV by default. How to fix each, and a hook with the same interface for sound.
 ---
 
 # react-media-recorder fails with "Worker is not defined"
@@ -52,7 +52,7 @@ This does not help if the user leaves while the browser still asks, and allows t
 
 ## The file is not a WAV
 
-Every sound recording gets the type `audio/wav`. Unless you ask for a WAV, it contains what the browser made: WebM in Chromium, Ogg in Firefox and MP4 in Safari. A server that believes the type refuses the file or stores it under a wrong name.
+By default, every sound recording gets the type `audio/wav`. Unless you ask for a WAV, it contains what the browser made: WebM in Chromium, Ogg in Firefox and MP4 in WebKit. A server that believes the type refuses the file or stores it under a wrong name.
 
 **To get a real WAV**, ask for it. The package then makes one in the browser. That takes about 6 MB for each minute, and the package writes an error about the type to the console, which you can ignore:
 

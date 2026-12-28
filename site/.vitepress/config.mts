@@ -6,6 +6,7 @@ import { defineConfig, type DefaultTheme } from 'vitepress';
 import { registryFiles } from '../../scripts/lib/registry.mjs';
 import { writeLlmsFiles } from '../llms.mjs';
 import { policy } from '../policy.mjs';
+import { correctSearch } from './search.mjs';
 
 const site = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repository = 'https://github.com/trigger-xyz/recstead';
@@ -65,11 +66,12 @@ export default defineConfig({
   router: { prefetchLinks: false },
   markdown: {
     config(md) {
-      // On a small screen a table scrolls on its own. Its columns tell people who cannot see it which one they have reached.
+      // On a small screen a table scrolls on its own. Its heading and its columns tell people who cannot see it which one they have reached.
       md.renderer.rules.table_open = (tokens, index) => {
-        const columns = tokens.slice(index, tokens.findIndex(({ type }, at) => at > index && type === 'thead_close'))
-          .map(({ children }) => (children ?? []).filter(({ type }) => type === 'text' || type === 'code_inline').map(({ content }) => content).join('')).filter(Boolean);
-        return `<div class="table-scroll" tabindex="0" role="region" aria-label="${md.utils.escapeHtml(`Table: ${columns.join(', ')}`)}"><table>\n`;
+        const texts = (parts: typeof tokens) => parts.map(({ children }) => (children ?? []).filter(({ type }) => type === 'text' || type === 'code_inline').map(({ content }) => content).join('').trim()).filter(Boolean);
+        const heading = texts(tokens.slice(0, index).filter((_, at) => tokens[at - 1]?.type === 'heading_open')).at(-1);
+        const columns = texts(tokens.slice(index, tokens.findIndex(({ type }, at) => at > index && type === 'thead_close')));
+        return `<div class="table-scroll" tabindex="0" role="region" aria-label="${md.utils.escapeHtml(`Table in "${heading}": ${columns.join(', ')}`)}"><table>\n`;
       };
       md.renderer.rules.table_close = () => '</table></div>\n';
     },
@@ -101,6 +103,7 @@ export default defineConfig({
     editLink: { pattern: ({ frontmatter }) => frontmatter.editAddress, text: 'Edit this page on GitHub' },
   },
   vite: {
+    plugins: [correctSearch],
     // The bundler drops the package's 'use client' directive, which has no meaning on this site.
     build: { rolldownOptions: { checks: { moduleLevelDirective: false } } },
     resolve: { alias: [
