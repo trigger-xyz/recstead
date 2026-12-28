@@ -14,7 +14,7 @@ export * from './core/index.js';
 export { createRecorder } from './controller.js';
 export { getCapabilities } from './platform.js';
 export { isRecorderFailure } from './errors.js';
-export type * from './types.js';
+export type { Capabilities, Recorder, RecorderErrorCode, RecorderEvent, RecorderFailure, RecorderOptions, RecorderSnapshot, RecorderSource, RecorderStatus, RecordingResult, RecordingWarning, SessionInfo, StopReason, WarningCode, } from './types.js';
 
 // core/types.d.ts
 export type RecorderStatus = 'idle' | 'acquiring' | 'initializing' | 'recording' | 'paused' | 'stopping' | 'finalizing' | 'ready' | 'failed' | 'disposed';
@@ -187,26 +187,49 @@ export declare function toWav(recording: Blob, sampleRate: number): Promise<File
 // package.json
 {
   "type": "module",
-  "main": "./dist/index.js",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/index.js",
+  "jsdelivr": "./dist/index.js",
+  "unpkg": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      },
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
     "./core": {
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      },
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
     "./react": {
+      "require": {
+        "types": "./dist/cjs/react.d.ts",
+        "default": "./dist/cjs/react.js"
+      },
       "types": "./dist/react.d.ts",
       "default": "./dist/react.js"
     },
     "./webm": {
+      "require": {
+        "types": "./dist/cjs/webm.d.ts",
+        "default": "./dist/cjs/webm.js"
+      },
       "types": "./dist/webm.d.ts",
       "default": "./dist/webm.js"
     },
     "./wav": {
+      "require": {
+        "types": "./dist/cjs/wav.d.ts",
+        "default": "./dist/cjs/wav.js"
+      },
       "types": "./dist/wav.d.ts",
       "default": "./dist/wav.js"
     },
@@ -214,10 +237,10 @@ export declare function toWav(recording: Blob, sampleRate: number): Promise<File
   },
   "sideEffects": false,
   "engines": {
-    "node": ">=22.12"
+    "node": ">=18"
   },
   "peerDependencies": {
-    "react": "^18.3.1 || ^19.0.0"
+    "react": "^18.0.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
     "react": {

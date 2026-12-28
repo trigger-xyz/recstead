@@ -160,7 +160,7 @@ Recstead already does the first for its own recordings.
 - **Recordings have limits.** The defaults are 16 MiB and five minutes. You can change both.
 - **Server rendering and StrictMode work.** Nothing touches a browser API until you call `start()`.
 
-The core has no dependencies and no React. The hooks need React 18.3.1 or newer.
+The core has no dependencies and no React. The hooks need React 18 or 19. Both work in Jest without settings.
 
 ## What it leaves to you
 

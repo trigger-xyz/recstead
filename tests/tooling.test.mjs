@@ -6,6 +6,7 @@ import { cp, mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm } from '
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { JEST, TYPESCRIPT } from '../scripts/lib/consumers.mjs';
 import { changelogSection, codeBlocks, publicUnions, undefinedUnions, wrongVersions } from '../scripts/lib/docs.mjs';
 import { packedPackage } from '../scripts/lib/npm.mjs';
 
@@ -135,7 +136,7 @@ test('release preparation binds engine and consumer evidence to one tarball and 
     browserGlobalsForbiddenOnImportAndConstruction: true, typesAndExampleSources: true, installedTarballExampleBuilds: ['vanilla', 'react', 'synthetic'],
     reactClientDirective: true, reactSharesCore: true, commonJsRequire: true, docsMatchPackage: true };
   const consumers = { version, tarballSha256: hash,
-    typeChecks: ['5.0.4', '7.0.2'].flatMap(typescript => ['Bundler', 'NodeNext'].map(moduleResolution => ({ typescript, moduleResolution }))),
+    typeChecks: [...TYPESCRIPT], existing: JEST.map(versions => ({ ...versions, recorded: true })),
     next: { productionBuild: true, serverRendered: true, hydrationErrors: 0, recordedThroughHooks: true, routeChangeReleasedCapture: true, readmeExampleRecorded: true } };
   const workflows = ['engine identity', 'messages record native audio', 'a finished recording shows its real length'];
   const engine = (/** @type {boolean} */ nativeRecorder) => ({ version: '1', nativeRecorder, mimeType: nativeRecorder ? 'audio/webm' : null,
@@ -191,8 +192,11 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   await write(hostRecord, host);
   // The package and consumer records must say what was checked, not only which tarball.
   const consumerRecord = '.artifacts/consumer-check.json';
+  await refusedWith(consumerRecord, { ...consumers, existing: consumers.existing.slice(1) }, /Consumer fixtures did not record in every existing project/);
+  await refusedWith(consumerRecord, { ...consumers, existing: consumers.existing.map(project => ({ ...project, recorded: false })) }, /Consumer fixtures did not record in every existing project/);
+  await refusedWith(consumerRecord, { ...consumers, typeChecks: consumers.typeChecks.map(() => null) }, /did not record every TypeScript check/);
   await refusedWith(consumerRecord, { ...consumers, tarballSha256: 'stale' }, /Consumer fixtures checked a different tarball/);
-  await refusedWith(consumerRecord, { version, tarballSha256: hash }, /did not record their TypeScript checks/);
+  await refusedWith(consumerRecord, { version, tarballSha256: hash }, /did not record every TypeScript check/);
   await refusedWith(consumerRecord, { ...consumers, next: { ...consumers.next, productionBuild: false } }, /Next\.js consumer did not record productionBuild/);
   await refusedWith(consumerRecord, { ...consumers, next: { ...consumers.next, hydrationErrors: 1 } }, /recorded hydration errors/);
   await refusedWith('.artifacts/package-check.json', { ...packageCheck, reactSharesCore: undefined }, /package check did not record reactSharesCore/);

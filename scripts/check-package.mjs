@@ -22,8 +22,11 @@ assert.equal(typeof packed.version, 'string');
 assert.equal(packed.filename, `${packed.name}-${packed.version}.tgz`);
 assert(Array.isArray(packed.files) && packed.files.every(file => typeof file.path === 'string'));
 assert.equal(typeof packed.integrity, 'string');
+const code = packed.files.map(file => file.path).filter(path => /^dist\/.*\.(?:js|json)$/.test(path)).sort();
+assert.deepEqual(code, ['dist/cjs/index.js', 'dist/cjs/package.json', 'dist/cjs/react.js', 'dist/cjs/wav.js', 'dist/cjs/webm.js',
+  'dist/index.js', 'dist/react.js', 'dist/wav.js', 'dist/webm.js'], 'dist holds other files than the build writes');
 for (const file of packed.files) {
-  assert(/^(?:dist\/|docs\/[a-z-]+\.md$|README\.md$|CHANGELOG\.md$|CONTRIBUTING\.md$|LICENSE$|package\.json$)/.test(file.path), `Unexpected published file: ${file.path}`);
+  assert(/^(?:dist\/|(?:core|react|wav|webm)\/package\.json$|docs\/[a-z-]+\.md$|README\.md$|CHANGELOG\.md$|CONTRIBUTING\.md$|LICENSE$|package\.json$)/.test(file.path), `Unexpected published file: ${file.path}`);
 }
 // The canonical path: Windows reports its temporary directory under an 8.3 short name, and Vite
 // resolves its root to the long one, which would put the example pages outside that root.
@@ -69,11 +72,27 @@ void [getCapabilities, explicit, useRecorder, useRecorderSession, useRecordingUr
     }
   }
   const docs = await checkDocs({ root, project: temp, version: packed.version });
-  const reactEntry = await readFile(join(nodeModules, 'recstead/dist/react.js'), 'utf8');
-  assert(/^['"]use client['"];/.test(reactEntry), 'React entry must retain use client directive');
-  assert(reactEntry.includes('from "./index.js"') && !reactEntry.includes('getUserMedia'), 'React entry must import the core instead of bundling a copy');
+  const entry = (/** @type {string} */ name) => readFile(join(packageRoot, 'dist', name), 'utf8');
+  for (const { react, core } of [{ react: 'react.js', core: 'from "./index.js"' }, { react: 'cjs/react.js', core: 'require("./index.js")' }]) {
+    const text = await entry(react);
+    assert(/^(?:"use strict";\s*)?"use client";/.test(text), `${react} must retain the use client directive`);
+    assert(text.includes(core) && !text.includes('getUserMedia'), `${react} must load the core instead of bundling a copy`);
+  }
+  // The folders for tools that do not read "exports" lead to the same files.
+  /** @type {{ exports: Record<string, { require: { default: string }; types: string; default: string }> }} */
+  const installed = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'));
+  const paths = Object.keys(installed.exports).filter(path => /^\.\/\w+$/.test(path));
+  assert.deepEqual(paths, ['./core', './react', './webm', './wav']);
+  for (const path of paths) {
+    const target = installed.exports[path];
+    /** @type {{ main: string; module: string; types: string }} */
+    const folder = JSON.parse(await readFile(join(packageRoot, path, 'package.json'), 'utf8'));
+    const found = [folder.main, folder.module, folder.types].map(file => join(packageRoot, path, file));
+    assert.deepEqual(found, [target?.require.default, target?.default, target?.types].map(file => join(packageRoot, file ?? '')), `${path} leads elsewhere without "exports"`);
+    for (const file of found) await readFile(file);
+  }
   // An application that imports only these must not load the recorder with them.
-  for (const name of ['webm', 'wav']) assert(!(await readFile(join(nodeModules, `recstead/dist/${name}.js`), 'utf8')).includes('getUserMedia'), `The ${name} entry must not contain the recorder`);
+  for (const name of ['webm.js', 'wav.js', 'cjs/webm.js', 'cjs/wav.js']) assert(!(await entry(name)).includes('getUserMedia'), `${name} must not contain the recorder`);
   for (const name of ['index.js.map', 'react.js.map', 'webm.js.map', 'wav.js.map']) {
     /** @type {{ sources: string[] }} */
     const map = JSON.parse(await readFile(join(nodeModules,'recstead/dist',name),'utf8'));

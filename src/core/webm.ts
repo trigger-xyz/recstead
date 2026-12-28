@@ -153,7 +153,7 @@ async function scan(recording: Blob, wanted: () => boolean) {
       block = start;
       // Firefox does not mark its sound as key frames, yet a decoder can start at any packet.
       const key = !track.video || id === BLOCK || (flags & 0x80) !== 0;
-      const last = points.at(-1);
+      const last = points[points.length - 1];
       // Chromium ignores an index with a single entry, so the second frame gets one too.
       if (key && (!last || points.length === 1 || (track === lead && (clusterTime - last.clusterTime) * scale >= SPACING_NS))) {
         points.push({ track, time, block, cluster, clusterTime });
@@ -161,7 +161,7 @@ async function scan(recording: Blob, wanted: () => boolean) {
       if (points.length > MAX_POINTS) return null;
     } else if (id === REFERENCE_BLOCK && block > group) {
       // The frame in this group needs an earlier one.
-      if (points.at(-1)?.block === block) points.pop();
+      if (points[points.length - 1]?.block === block) points.pop();
     } else if (id === BLOCK_ADDITIONS && block > group) {
       // The transparency of the frame in this group.
     } else if (id === TIMESTAMP && cluster > 0 && clusterTime === null && end - body <= 8) {

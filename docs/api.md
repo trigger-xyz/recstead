@@ -16,7 +16,7 @@ The core has no React dependency. Importing it or creating a controller does not
 
 The last two entries work on any recording, also on one made without Recstead. The recorder does not load them.
 
-The package is an ES module. The React entry imports the core entry, so an application that uses both loads one copy of the core. CommonJS code can load it with `require()` on Node.js 22.12 and newer.
+The package has ES modules, and the same functions as CommonJS for `require()` and Jest, which needs no settings for it. The import paths also work in tools that do not read `exports` in a `package.json`, such as Jest 27 and TypeScript with the `node` resolution. The React entry imports the core entry of its own format, so an application that uses both loads one copy of the core. If one process loads Recstead with `import` and also with `require()`, it has two. They do not disturb each other, and `isRecorderFailure` recognizes the failures of both.
 
 ## Create a controller
 
@@ -329,7 +329,8 @@ A deprecated API keeps working until the next major version. Fixes are released 
 
 | Requirement | Declared | Checked on every release |
 | --- | --- | --- |
-| Node.js, for server rendering and `require()` | 22.12 or newer | 22.12.0, and current 22.x, 24.x and 26.x releases |
-| React, for `recstead/react` | `^18.3.1 \|\| ^19.0.0` | 18.3.1, 19.0.0 and 19.3.1 |
-| TypeScript, for the declarations | Not declared | 5.0.4 and 7.0.2, with `Bundler` and `NodeNext` resolution |
+| Node.js, for server rendering, tests and tools | 18 or newer | Loading and server rendering on 18.0.0. Everything on current 22.x, 24.x and 26.x releases |
+| React, for `recstead/react` | `^18.0.0 \|\| ^19.0.0` | 18.0.0, 18.3.1, 19.0.0 and 19.3.1 |
+| TypeScript, for the declarations | Not declared | 4.5.5 with `node` resolution, 5.0.4 with `node`, `bundler` and `nodenext`, and 7.0.2 with the last two |
+| JavaScript syntax of the files | ES2019 | Every file, for tools that do not translate packages, such as webpack 4 |
 | Browser engines | Not declared | The engines in [testing and limits](testing.md) |

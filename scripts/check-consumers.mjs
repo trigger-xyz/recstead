@@ -1,22 +1,25 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
+import { JEST, TYPESCRIPT } from './lib/consumers.mjs';
 import { codeBlocks } from './lib/docs.mjs';
 import { runNpm } from './lib/npm.mjs';
 
 // Install the packed tarball into independent consumers:
 //   1. a type-only project compiled by the oldest and newest supported TypeScript;
-//   2. a Next.js application: production build, server render, hydration,
+//   2. two existing projects with React 18.2 and Jest: 27, which does not read "exports", and the newest;
+//   3. a Next.js application: production build, server render, hydration,
 //      a recording through the hooks, and cleanup when the route changes.
 //      It also builds the README's React example and the site's transcription recipe
 //      as written, records with both, and answers the recipe in place of the API.
-const TYPESCRIPT = { floor: '5.0.4', latest: '7.0.2' };
+const BABEL = { '@babel/core': '7.29.7', '@babel/preset-env': '7.29.7', '@babel/preset-react': '7.29.7', '@babel/preset-typescript': '7.29.7' };
 const NEXT = { next: '16.4.6', react: '19.3.1', 'react-dom': '19.3.1', typescript: '7.0.2',
   '@types/react': '19.3.0', '@types/react-dom': '19.3.0', '@types/node': '26.6.6' };
 const install = ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org/'];
@@ -39,28 +42,49 @@ try {
   const tarball = join(temp, `recstead-${manifest.version}.tgz`);
   await cp(resolve('.artifacts', `recstead-${manifest.version}.tgz`), tarball);
   const tarballSha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
-  // 1. Declarations under the supported TypeScript range and both common resolution modes.
+  // 1. Declarations under the supported TypeScript range and every way to resolve them.
+  const compilers = [...new Set(TYPESCRIPT.map(({ typescript }) => typescript))];
   const types = join(temp, 'types');
   await cp('tests/fixtures/types', types, { recursive: true });
   await writeFile(join(types, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
-  runNpm([...install, tarball, ...Object.entries(TYPESCRIPT).map(([name, version]) => `ts-${name}@npm:typescript@${version}`)], { cwd: types, stdio: 'pipe' });
-  /** @type {{ typescript: string; moduleResolution: string }[]} */
+  await mkdir(join(types, 'commonjs'));
+  await cp('tests/fixtures/types', join(types, 'commonjs'), { recursive: true });
+  await writeFile(join(types, 'commonjs/package.json'), JSON.stringify({ private: true, type: 'commonjs' }));
+  runNpm([...install, tarball, ...compilers.map(version => `ts-${version}@npm:typescript@${version}`)], { cwd: types, stdio: 'pipe' });
+  /** @type {object[]} */
   const typeChecks = [];
-  for (const [name, version] of Object.entries(TYPESCRIPT)) {
+  for (const version of compilers) {
     /** @type {{ version: string; bin: Record<string, string> }} */
-    const compiler = JSON.parse(await readFile(join(types, `node_modules/ts-${name}/package.json`), 'utf8'));
+    const compiler = JSON.parse(await readFile(join(types, `node_modules/ts-${version}/package.json`), 'utf8'));
     assert.equal(compiler.version, version);
-    for (const [module, moduleResolution] of [['ESNext', 'Bundler'], ['NodeNext', 'NodeNext']]) {
-      const project = join(types, `tsconfig.${name}.${moduleResolution}.json`);
-      await writeFile(project, JSON.stringify({ compilerOptions: { target: 'ES2022', module, moduleResolution, jsx: 'react-jsx',
-        lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [], strict: true, exactOptionalPropertyTypes: true, noEmit: true, skipLibCheck: false }, files: ['consumer.ts'] }));
-      execFileSync(process.execPath, [join(types, `node_modules/ts-${name}`, compiler.bin.tsc), '-p', project], { cwd: types, stdio: 'inherit' });
-      typeChecks.push({ typescript: version, moduleResolution });
+    for (const check of TYPESCRIPT.filter(({ typescript }) => typescript === version)) {
+      const { module, moduleResolution } = check;
+      const project = join(types, `tsconfig.${version}.${moduleResolution}.json`);
+      await writeFile(project, JSON.stringify({ compilerOptions: { target: 'ES2020', module, moduleResolution, jsx: 'react-jsx',
+        lib: ['ES2020', 'DOM', 'DOM.Iterable'], types: [], strict: true, exactOptionalPropertyTypes: true, noEmit: true, skipLibCheck: false }, files: ['consumer.ts', ...(module === 'NodeNext' ? ['commonjs/consumer.ts'] : [])] }));
+      execFileSync(process.execPath, [join(types, `node_modules/ts-${version}`, compiler.bin.tsc), '-p', project], { cwd: types, stdio: 'inherit' });
+      typeChecks.push(check);
     }
   }
-  console.log(`Types: consumer compiled with TypeScript ${Object.values(TYPESCRIPT).join(' and ')}.`);
+  console.log(`Types: consumer compiled with TypeScript ${compilers.join(', ')}.`);
 
-  // 2. Next.js production application.
+  // 2. Existing projects. npm refuses the package if React 18.2.0 is outside the peer range, and Jest loads CommonJS only.
+  const existing = await Promise.all(JEST.map(async ({ jest, react }) => {
+    const project = join(temp, `jest-${jest}`);
+    // Jest has had its browser environment in a package of its own since version 28.
+    const versions = { ...BABEL, react, 'react-dom': react, jest, ...(jest.startsWith('27.') ? {} : { 'jest-environment-jsdom': jest }) };
+    await cp('tests/fixtures/existing', project, { recursive: true });
+    await writeFile(join(project, 'package.json'), JSON.stringify({ private: true, jest: { testEnvironment: 'jsdom' },
+      babel: { presets: [['@babel/preset-env', { targets: { node: 'current' } }], ['@babel/preset-react', { runtime: 'automatic' }], '@babel/preset-typescript'] } }));
+    const run = (/** @type {string[]} */ args) => promisify(execFile)(process.execPath, args, { cwd: project });
+    await run([/** @type {string} */ (process.env.npm_execpath), ...install, tarball, ...Object.entries(versions).map(([name, version]) => `${name}@${version}`)]);
+    const { stderr } = await run(['node_modules/jest/bin/jest.js']);
+    assert.match(stderr, /Tests: +2 passed, 2 total/);
+    return { jest, react, recorded: true };
+  }));
+  console.log(`Existing projects: a component recorded in ${JEST.map(({ jest, react }) => `Jest ${jest} with React ${react}`).join(' and ')}.`);
+
+  // 3. Next.js production application.
   const app = join(temp, 'next');
   await cp('tests/fixtures/next', app, { recursive: true });
   const example = codeBlocks((await readFile('README.md', 'utf8')).replaceAll('\r\n', '\n')).find(({ code }) => code.includes('export function VoiceRecorder()'));
@@ -223,7 +247,7 @@ try {
   }
 
   record = { checkedAt: new Date().toISOString(), version: manifest.version,
-    tarballSha256, node: process.version, platform: process.platform, typeChecks,
+    tarballSha256, node: process.version, platform: process.platform, typeChecks, existing,
     next: { versions: NEXT, browser: `chromium ${browser.version()}`, productionBuild: true, serverRendered: true, hydrationErrors: 0,
       recordedThroughHooks: true, routeChangeReleasedCapture: true, readmeExampleRecorded: true, recipeTranscribed: true } };
 } finally {

@@ -6,6 +6,10 @@
 # Dependencies and generated output
 node_modules/
 /dist/
+/core/package.json
+/react/package.json
+/wav/package.json
+/webm/package.json
 /coverage/
 *.tsbuildinfo
 *.tgz

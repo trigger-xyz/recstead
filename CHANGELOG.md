@@ -15,6 +15,13 @@ Components, which [shadcn](https://ui.shadcn.com/docs/cli) copies into your proj
 - Finished code for [the Prompt Input and the chatbot template of shadcn/ui](https://trigger-xyz.github.io/recstead/recipes/shadcn-chat), also in place of `SpeechInput` of AI Elements.
 - New [voice notes app](https://trigger-xyz.github.io/recstead/recipes/voice-notes) to start from. It is made with Next.js, keeps the notes in the browser, writes down what was said, and asks for a password.
 
+Installing:
+
+- The package now fits projects that are not new. React 18.0 is enough instead of 18.3.1, and Node.js 18 instead of 22.12, which had made npm and Yarn refuse the installation.
+- CommonJS files beside the ES modules. Jest loads Recstead without settings, where it used to fail with `Cannot use import statement outside a module`, and `require()` works on every supported Node.js.
+- The import paths work in tools that do not read `exports`: Jest 27, which Create React App has, and TypeScript with `"moduleResolution": "node"`. The types work from TypeScript 4.5 on.
+- The files have no syntax newer than ES2019, so older bundlers can read them without translating packages.
+
 Core and React:
 
 - New `getAnalysisStream()` on the recorder and on both hooks: the live microphone for a level meter, a waveform or speech detection. It returns a copy of the recorded track, which Recstead stops with the microphone. Nothing an application does to that copy can change the recording.

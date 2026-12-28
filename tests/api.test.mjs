@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { transform } from 'esbuild';
 
 // The public contract: runtime exports and shipped declarations. Any change to it
 // must be deliberate. Update the snapshot with RECSTEAD_UPDATE_API=1 npm test, and
@@ -14,7 +16,7 @@ const signature = async (/** @type {string} */ path, /** @type {string} */ name)
   return lines.join('\n');
 };
 /** What a consumer's resolver and package manager read; condition order inside exports is significant. */
-const MANIFEST_CONTRACT = ['type', 'main', 'types', 'exports', 'sideEffects', 'engines', 'peerDependencies', 'peerDependenciesMeta'];
+const MANIFEST_CONTRACT = ['type', 'main', 'module', 'jsdelivr', 'unpkg', 'types', 'exports', 'sideEffects', 'engines', 'peerDependencies', 'peerDependenciesMeta'];
 
 test('public exports and declarations match the recorded contract', async () => {
   const core = Object.keys(await import('../dist/index.js')).sort();
@@ -44,4 +46,25 @@ test('public exports and declarations match the recorded contract', async () => 
   if (update) await writeFile(SNAPSHOT, current);
   const recorded = (await readFile(SNAPSHOT, 'utf8')).replaceAll('\r\n', '\n');
   assert.equal(current, recorded, 'The public API changed. If this is deliberate, update tests/snapshots/api.txt and the changelog.');
+});
+
+test('CommonJS has the same functions, and the core exports every type it declares', async () => {
+  const require = createRequire(import.meta.url);
+  for (const entry of ['index', 'react', 'webm', 'wav']) {
+    assert.deepEqual(Object.keys(require(`../dist/cjs/${entry}.js`)).sort(), Object.keys(await import(`../dist/${entry}.js`)).sort(), entry);
+    assert.equal(await read(`cjs/${entry}.d.ts`), await read(`${entry}.d.ts`));
+  }
+  const declared = [...(await read('core/types.d.ts')).matchAll(/^export (?:type|interface) (\w+)/gm)].map(match => match[1]);
+  const listed = /export type \{([^}]+)\} from '\.\/types\.js'/.exec(await read('core/index.d.ts'))?.[1]?.match(/\w+/g);
+  assert.deepEqual(listed?.sort(), declared.sort());
+});
+
+test('the files have no syntax that webpack 4 and other older tools cannot read', async () => {
+  for (const entry of ['index', 'react', 'webm', 'wav']) {
+    for (const path of [`${entry}.js`, `cjs/${entry}.js`]) {
+      const code = await read(path);
+      // Nothing is left to translate.
+      assert.equal((await transform(code, { target: 'es2019' })).code, (await transform(code, { target: 'esnext' })).code, path);
+    }
+  }
 });

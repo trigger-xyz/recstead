@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import React, { act, StrictMode, Suspense, useEffect } from 'react';
+import React, { StrictMode, Suspense, useEffect } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { JSDOM } from 'jsdom';
 import { createRecorder, isRecorderFailure } from '../dist/index.js';
 import { useRecorder, useRecorderSession, useRecordingTime, useRecordingUrl } from '../dist/react.js';
+
+// React has act() itself since 18.3.
+const act = React.act ?? (await import('react-dom/test-utils')).act;
 
 function installBrowser(t, { deferredPermission = false } = {}) {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://recstead.test/' });
@@ -658,6 +661,6 @@ test('a recording clock mounted in the middle of a recording never shows an olde
   for (let tick = 0; tick < 42; tick++) { now += 50; flushSync(() => { for (const call of ticks) call(); }); }
   flushSync(() => clocks.unmount());
   assert.deepEqual(calls, { tenths: Array.from({ length: 22 }, (_, index) => index * 100), seconds: [0, 1000, 2000] });
-  function Refused({ step }) { try { return useRecordingTime({ timing }, step); } catch (error) { return error.name; } }
-  for (const step of [0, -100, 0.5, NaN, Infinity]) assert.equal(renderToString(React.createElement(Refused, { step })), 'RangeError', `step ${step}`);
+  function Refused({ step }) { try { return useRecordingTime({ timing }, step); } catch (error) { return React.createElement('i', null, error.name); } }
+  for (const step of [0, -100, 0.5, NaN, Infinity]) assert.equal(renderToString(React.createElement(Refused, { step })), '<i>RangeError</i>', `step ${step}`);
 });

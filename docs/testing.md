@@ -46,14 +46,16 @@ Core and hooks, in Node.js with controllable browser substitutes:
 - WAV tests on the file header, the sample rate, the limits of the samples, and the mixing of channels.
 - Deterministic tests for delayed acquisition, cancellation, native event order, limits, timeouts and MIME evidence.
 - A lifecycle model test. It runs 400 seeded random sequences of commands, permission outcomes, native events and timer advances. After every step it checks that only the active session holds a live track, listeners or timers, that every command settles with the right outcome, that an earlier session or a late permission answer cannot change the current state, that the output holds exactly the audio delivered, and that active time matches the clock. Hosted CI runs 20,000 more sequences with new seeds on every run.
-- React tests for StrictMode, Suspense, layout effects and URL ownership, on React 18.3.1, 19.0.0 and 19.3.1.
+- React tests for StrictMode, Suspense, layout effects and URL ownership, on React 18.0.0, 18.3.1, 19.0.0 and 19.3.1.
 - A snapshot of the public exports, declarations and package entry points, so an API change cannot happen by accident.
 
 Package consumers, from the same tarball:
 
 - The documentation itself: every TypeScript block compiles, every value in a public list is defined in the API reference, and every version it names is the current one. The site's pages about recording problems are compared with the engines they describe, also in their tables.
 - A core-only project with no React and no browser globals, loaded with `import` and with `require()`.
-- A type-only project compiled by TypeScript 5.0.4 and 7.0.2, with `Bundler` and `NodeNext` module resolution.
+- The hooks, rendered on a server by React 18.0.0 on Node.js 18.0.0, with `import` and with `require()`.
+- A type-only project compiled by TypeScript 4.5.5, 5.0.4 and 7.0.2, with each way to resolve modules that they know. With `nodenext`, as an ES module and as CommonJS.
+- Two projects as they already exist, with React 18.2.0 and Jest. A component records in Jest 27.5.1, which does not read `exports`, and in Jest 30.5.2.
 - A Next.js 16.4.6 application with React 19.3.1: production build, server render, hydration without errors, a recording through the hooks, and release of the microphone when the route changes. It also builds the React example from the README and the [transcription recipe](https://trigger-xyz.github.io/recstead/recipes/transcribe) as written, and records with both. A local stand-in answers for the transcription API.
 
 Components, which shadcn copies into a project and the package does not contain:
@@ -67,7 +69,7 @@ Components, which shadcn copies into a project and the package does not contain:
 - The transcription route with every recorded format, and with each request it must refuse. The one for the AI SDK has to keep the same limits.
 - The installation, as the pages describe it: the current shadcn creates a Next.js application and adds the components, the code on their pages is pasted unchanged, and the result is built and used in Chromium. A local stand-in answers for the speech service. The speech model in the browser is the real one, and has to write down a recorded sentence that Chromium plays as its microphone. The current assistant-ui records with the adapter in its own chat box, in several threads, also while the next one is still loading. shadcn's own [chatbot template](https://trigger-xyz.github.io/recstead/recipes/shadcn-chat) gets the change from its page, with the route for the AI SDK, and takes a recording on a wide screen and on a narrow one. The [voice notes app](https://trigger-xyz.github.io/recstead/recipes/voice-notes) is installed and built from its folder. It has to refuse everybody without the password, keep a note through a reload and a refusal of the speech service, and play it. The components also compile on the other three libraries that shadcn can build on. This runs weekly and after a change, in a workflow of its own. It needs other people's servers, so no release waits for it.
 
-Hosted CI runs on every push to `main`, on pull requests and once a week. It packs the tarball once. The browser workflows on Linux in all three engines and Chrome, and on macOS in Chromium, Chrome and WebKit, the package consumers, and a load on Node.js 22.12.0, the oldest supported version, all install that file. The Node.js checks run on Linux with Node.js 22, 24 and 26, and on macOS and Windows with Node.js 24. A last job accepts the run only when every engine has passed with the same tarball and skipped nothing beyond the checks named above.
+Hosted CI runs on every push to `main`, on pull requests and once a week. It packs the tarball once. The browser workflows on Linux in all three engines and Chrome, and on macOS in Chromium, Chrome and WebKit, the package consumers, and a load on Node.js 18.0.0, the oldest supported version, all install that file. The Node.js checks run on Linux with Node.js 22, 24 and 26, and on macOS and Windows with Node.js 24. A last job accepts the run only when every engine has passed with the same tarball and skipped nothing beyond the checks named above.
 
 A release runs those same jobs and publishes the tarball they checked. It then compares the file that npm serves with that tarball, verifies its provenance and repeats the browser workflows on the version installed from npm, before `latest` moves to it.
 
