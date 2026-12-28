@@ -227,6 +227,8 @@ export function VoiceInput({
         onClick={(event) => {
           // A double click counts as one. Its second half must not end the recording that the first has started.
           if (event.detail > 1) return
+          // WebKit gives a clicked button no focus, and Escape would then not reach this.
+          event.currentTarget.focus()
           if (recording || kept) void send()
           else if (!busy && !unavailable) start()
         }}

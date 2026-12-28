@@ -31,7 +31,8 @@ const words = span => span.match(/[\w-]+/g) ?? [];
  * @returns {Union[]}
  */
 export function publicUnions(declarations) {
-  const source = declarations.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  // What Exclude<> takes away from a union is defined where that union is.
+  const source = declarations.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').replace(/\bExclude<(\w+),[^>]*>/g, '$1');
   /** @type {Union[]} */
   const unions = [];
   let seen = 0;

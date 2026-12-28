@@ -67,6 +67,8 @@ interface Session {
   controlling: boolean;
 }
 interface Acquisition { session: Session | null }
+/** Any fields of a snapshot. That a status and its result belong together is up to the caller. */
+type Patch = { [Key in keyof RecorderSnapshot]?: RecorderSnapshot[Key] };
 
 function idleSnapshot(status: 'idle' | 'disposed' = 'idle', permissionPending = false): RecorderSnapshot {
   return Object.freeze({
@@ -95,10 +97,10 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
   let notifying = false;
 
   const live = (session: Session): boolean => !disposed && current === session;
-  const eventState = (patch: Partial<RecorderSnapshot>): RecorderEvent => {
+  const eventState = (patch: Patch): RecorderEvent => {
     snapshot = Object.freeze({ ...snapshot, ...patch,
       timing: Object.freeze({ ...(patch.timing ?? snapshot.timing) }),
-    });
+    }) as RecorderSnapshot;
     return Object.freeze({ type: 'state', snapshot });
   };
   const deliver = (event: RecorderEvent): void => {
@@ -189,6 +191,12 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
   const primary = (session: Session, error: RecorderFailure): void => {
     session.fatal ??= error;
   };
+  /** The browser may have ended the recording before anything else did. The event for that can still be on the way. */
+  const noteEarlierEnd = (session: Session): void => {
+    // Another script can stop the track, which raises no event on it.
+    if (session.tracks[0]?.readyState === 'ended') primary(session, failure('SOURCE_ENDED', 'record', { sessionId: session.id }));
+    else if (session.recorder?.state === 'inactive') session.reason = 'recorder-stopped';
+  };
   const reasonFor = (session: Session): StopReason => {
     switch (session.fatal?.code) {
       case 'SOURCE_ENDED': return 'source-ended';
@@ -262,6 +270,7 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
     if (!live(session) || session.stopping) return;
     session.stopping = true;
     session.reason = reason;
+    noteEarlierEnd(session);
     endClock(session);
     clearTimer(session, 'initializationTimer');
     rejectControls(session);
@@ -316,6 +325,8 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
       processControl(session);
       return;
     }
+    // Nothing can be paused any more, and the last event is on the way.
+    if (session.recorder?.state === 'inactive') { terminate(session); return; }
     session.controlling = true;
     session.controlTimer = setTimeout(() => {
       if (!live(session) || !session.controlling) return;
@@ -429,11 +440,7 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
         terminate(session, 'recorder-error');
       });
       listen(session, recorder, 'stop', () => {
-        if (!session.stopping) {
-          // Nobody has asked for this. If another script has stopped the track, there was no event for that.
-          if (track.readyState === 'ended') primary(session, failure('SOURCE_ENDED', 'record', { sessionId: session.id }));
-          else session.reason = 'recorder-stopped';
-        }
+        if (!session.stopping) { session.reason = 'recorder-stopped'; noteEarlierEnd(session); }
         rejectControls(session);
         finish(session);
       });
@@ -503,9 +510,8 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
       intents: [], controlling: false,
     };
     current = session;
-    const initial = { sessionId: session.id, result: null, error: null, trackMuted: false, timing: timing(session) };
     // Commit the new generation before any callback can inspect it.
-    eventState(initial);
+    eventState({ status: 'acquiring', sessionId: session.id, result: null, error: null, trackMuted: false, timing: timing(session) });
     let capabilities;
     try { capabilities = getCapabilities(options.mime?.candidates); }
     catch (cause) { failBeforeRecording(session, failure('UNSUPPORTED_ENVIRONMENT', 'capability', { sessionId: session.id, cause })); return session.start.promise; }
@@ -538,7 +544,7 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
         if (pending && live(pending)) failBeforeRecording(pending, acquireFailure(cause, pending.id));
         else updatePermission();
       });
-      emit(eventState({ ...initial, status: 'acquiring', permissionPending: true }));
+      emit(eventState({ permissionPending: true }));
     } catch (cause) {
       clearAcquisition(token);
       failBeforeRecording(session, acquireFailure(cause, session.id));

@@ -66,11 +66,9 @@ export interface RecorderFailure extends Error {
   readonly cause?: unknown;
   readonly partial?: RecordingResult;
 }
-export interface RecorderSnapshot {
-  readonly status: RecorderStatus;
+/** Check the `status`, and TypeScript knows whether there is a result or an error. */
+export type RecorderSnapshot = {
   readonly sessionId: string | null;
-  readonly result: RecordingResult | null;
-  readonly error: RecorderFailure | null;
   readonly permissionPending: boolean;
   readonly trackMuted: boolean;
   readonly timing: {
@@ -78,7 +76,12 @@ export interface RecorderSnapshot {
     readonly activeSince: number | null;
     readonly startedAt: number | null;
   };
-}
+} & (
+  | { readonly status: 'ready'; readonly result: RecordingResult; readonly error: null }
+  /** The result is what was kept of a recording that broke off, if there is anything. */
+  | { readonly status: 'failed'; readonly result: RecordingResult | null; readonly error: RecorderFailure }
+  | { readonly status: Exclude<RecorderStatus, 'ready' | 'failed'>; readonly result: null; readonly error: null }
+);
 export type RecorderEvent =
   | { readonly type: 'state'; readonly snapshot: RecorderSnapshot }
   | { readonly type: 'result'; readonly result: RecordingResult }

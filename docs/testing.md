@@ -31,7 +31,7 @@ Browser workflows, in every engine above:
 - Record in the engine itself with a call of `requestData()` in between, and complete that.
 - Press Play some time after completed recordings were loaded, among them short ones. Each starts at once. Firefox waits 15 seconds if a file says that it lasts longer than its frames do.
 - Complete a video of 2.1 GB, which no engine can read as a whole. Its pictures are random bytes, so this checks the length and the size of the index, and not the playback.
-- Convert the sound of those files, an Ogg file from Firefox, an MP4 file from WebKit and a recording made in the engine itself with `toWav`. The WAV file has the requested rate, and the length and pitch of the recording.
+- Convert the sound of those files, an Ogg file from Firefox, an MP4 file from WebKit and a recording made in the engine itself with `toWav`. The WAV file has the requested rate, and the length and pitch of the recording. A file in which the engine finds no sound is refused.
 - Send a voice message over HTTP, including a lost response, a rejected upload, a stopped request and a send still pending when its composer closes. Retries reuse the same bytes without another microphone request, and the server's copy matches the recording byte for byte.
 - Save, reload, replay, download and delete voice notes in IndexedDB, including a failed save and unavailable storage. Stored notes and downloads match the recording byte for byte.
 - Discard, close or navigate while the permission request is pending, then grant it. The late stream is released and nothing is recorded.

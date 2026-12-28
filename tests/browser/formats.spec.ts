@@ -189,7 +189,7 @@ test('fixWebmDuration completes a recording of more than 2 GB, which no browser 
   expect(completed.added).toBeLessThan(27 * completed.wanted / 5000 + 100);
 });
 
-test('toWav converts recordings from every browser, and the one made here, to the requested rate', async ({ page }) => {
+test('toWav converts recordings from every browser, and the one made here, to the requested rate', async ({ page, browserName }) => {
   const convert = (source: string | null) => page.evaluate(async ([entry, source]) => {
     const { toSamples, toWav }: typeof import('recstead/wav') = await import(entry);
     const { formatRecorder } = window as unknown as { formatRecorder?: import('recstead').Recorder };
@@ -214,6 +214,17 @@ test('toWav converts recordings from every browser, and the one made here, to th
     expect(Math.abs(wav.tone - 1_000), `${name} sounds at ${wav.tone} Hz`).toBeLessThan(5);
     expect(wav.loudest, name).toBeGreaterThan(0.1);
   }
+
+  // Stopped after a few milliseconds, WebKit wrote a file in which it finds no sound itself. The others find some silence.
+  const lengths = await page.evaluate(async entry => {
+    const { toSamples, toWav }: typeof import('recstead/wav') = await import(entry);
+    const empty = await (await fetch('/recordings/webkit-empty.m4a')).blob();
+    const refused = (error: unknown) => { if (error instanceof DOMException && error.name === 'EncodingError') return null; throw error; };
+    const { length } = await new OfflineAudioContext(1, 1, 16_000).decodeAudioData(await empty.arrayBuffer());
+    return [length || null, await toSamples(empty, 16_000).then(samples => samples.length, refused), await toWav(empty, 16_000).then(({ size }) => (size - 44) / 2, refused)];
+  }, '/@id/recstead/wav');
+  expect(lengths).toEqual([lengths[0], lengths[0], lengths[0]]);
+  if (browserName === 'webkit') expect(lengths[0]).toBeNull();
 
   await page.evaluate(async entry => {
     const { createRecorder }: typeof import('recstead') = await import(entry);

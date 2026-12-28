@@ -134,10 +134,9 @@ test.describe('voice input', () => {
     await assertLateGrantReleased(page);
     await page.evaluate(() => { window.captureTest.mode = 'normal'; });
 
-    // While recording. Escape is enough.
+    // While recording. Escape is enough, right after the click that began it.
     await speak(page);
     await expect(alert).toHaveCount(0);
-    await button('Insert as text').focus();
     await page.keyboard.press('Escape');
     await idle();
     expect(app.calls).toHaveLength(0);

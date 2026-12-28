@@ -50,7 +50,7 @@ try {
   await mkdir(join(types, 'commonjs'));
   await cp('tests/fixtures/types', join(types, 'commonjs'), { recursive: true });
   await writeFile(join(types, 'commonjs/package.json'), JSON.stringify({ private: true, type: 'commonjs' }));
-  runNpm([...install, tarball, ...compilers.map(version => `ts-${version}@npm:typescript@${version}`)], { cwd: types, stdio: 'pipe' });
+  runNpm([...install, tarball, '@types/node@18.19.130', ...compilers.map(version => `ts-${version}@npm:typescript@${version}`)], { cwd: types, stdio: 'pipe' });
   /** @type {object[]} */
   const typeChecks = [];
   for (const version of compilers) {
@@ -66,7 +66,11 @@ try {
       typeChecks.push(check);
     }
   }
-  console.log(`Types: consumer compiled with TypeScript ${compilers.join(', ')}.`);
+  // The WebM entry also works in Node.js, where a project may have no types of a browser. Those of Node.js 18 have no global File.
+  const withoutBrowser = join(types, 'tsconfig.server.json');
+  await writeFile(withoutBrowser, JSON.stringify({ compilerOptions: { target: 'ES2020', module: 'NodeNext', lib: ['ES2020'], types: ['node'], strict: true, noEmit: true }, files: ['server.ts'] }));
+  execFileSync(process.execPath, [join(types, 'node_modules/ts-7.0.2/bin/tsc'), '-p', withoutBrowser], { cwd: types, stdio: 'inherit' });
+  console.log(`Types: consumer compiled with TypeScript ${compilers.join(', ')}, and a program for Node.js 18 without the types of a browser.`);
 
   // 2. Existing projects. npm refuses the package if React 18.2.0 is outside the peer range, and Jest loads CommonJS only.
   // They also run the component, its test and the stand-ins from the site's page about testing, next to its tests for

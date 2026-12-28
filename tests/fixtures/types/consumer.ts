@@ -56,6 +56,18 @@ export function describe(event: RecorderEvent): string {
   }
 }
 
+// Each status says what else there is, in a snapshot and in what the hooks return.
+export function outcome(snapshot: RecorderSnapshot, view: RecorderView): [Blob, string, string | undefined] | null {
+  if (snapshot.status === 'ready' && view.status === 'failed') return [snapshot.result.blob, view.error.code, view.result?.mimeType];
+  if (snapshot.status === 'recording') { const nothing: null = snapshot.result; return nothing; }
+  // @ts-expect-error A failed recording may have left nothing.
+  if (snapshot.status === 'failed') void snapshot.result.blob;
+  // @ts-expect-error A finished recording has its result.
+  const impossible: RecorderSnapshot = { ...snapshot, status: 'ready', result: null, error: null };
+  void impossible;
+  return null;
+}
+
 export function useEverything(shared: Recorder): (string | null)[] {
   const callbacks: RecorderCallbacks = { onEvent: event => { void describe(event); } };
   const owned: RecorderView = useRecorder(options, callbacks);

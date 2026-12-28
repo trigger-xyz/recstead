@@ -124,7 +124,7 @@ Finished code for more chats:
 
 Nothing is uploaded before they press the check mark, and nothing is ever submitted for them.
 
-One button leads through every step, so keyboard focus stays where it is. A double click counts as one. Each new state and each problem is announced to screen readers. Escape cancels only the recording: a dialog around the text field stays open. For people who prefer less motion the waveform turns into a level meter that does not scroll.
+One button leads through every step, so keyboard focus stays where it is. A double click counts as one. Each new state and each problem is announced to screen readers. Escape cancels the recording while the focus is on one of its buttons, where a click leaves it, and a dialog around the text field stays open. Pressed in the text field, the key does not concern the recording. For people who prefer less motion the waveform turns into a level meter that does not scroll.
 
 ## Props
 

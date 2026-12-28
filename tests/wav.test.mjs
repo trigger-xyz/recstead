@@ -40,8 +40,6 @@ test('several channels are mixed into one, and samples stay within their limits'
   assert.deepEqual([...await toSamples(new Blob(['encoded']), 8_000)], [0.5, 0.5, -0.25]);
   decoder(t, [[1.5, 1.5, -2], [0.5, -0.5, -2]]);
   assert.deepEqual([...await toSamples(new Blob(['encoded']), 8_000)], [1, 0.5, -1]);
-  decoder(t, [[]]);
-  assert.equal((await toWav(new Blob(['encoded']), 8_000)).size, 44);
 });
 
 test('the WAV file is named after the recording', async t => {
@@ -62,4 +60,7 @@ test('a recording that the browser cannot decode rejects with its reason', async
   decoder(t, reason);
   await assert.rejects(toWav(new Blob(['nothing']), 16_000), reason);
   await assert.rejects(toSamples(new Blob(['nothing']), 16_000), reason);
+  // WebKit answers with no samples instead.
+  decoder(t, [[]]);
+  for (const convert of [toWav, toSamples]) await assert.rejects(convert(new Blob(['nothing']), 16_000), { name: 'EncodingError', constructor: DOMException });
 });

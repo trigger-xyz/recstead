@@ -739,26 +739,67 @@ test('unsolicited native stop makes reentrant start during finalizing reject BUS
   assert.deepEqual([completion, reason], ['complete', 'recorder-stopped']);
 });
 
-test('a track that another script has stopped ends the recording like a lost microphone, and only without a call of stop()', async t => {
-  for (const asked of [false, true]) {
+// Before the browser's last event arrives, the application or the time limit may want to end the recording too.
+const NOTICED_BY = {
+  'the last event': () => {},
+  'stop()': recorder => { void recorder.stop().catch(() => {}); },
+  'pause()': recorder => { void rejects(recorder.pause(), 'CANCELLED'); },
+  'the time limit': (_, env) => env.advance(1000),
+};
+
+test('a track that another script has stopped ends the recording like a lost microphone, whatever notices it first', async t => {
+  for (const [name, notice] of Object.entries(NOTICED_BY)) await t.test(name, async t => {
     const env = environment(t);
-    const recorder = env.create();
+    const recorder = env.create({ maxActiveMs: 1000 });
     const { native, input } = await env.begin(recorder);
     await env.data(native, 'audio');
     // The copy for a level meter goes on for a moment.
     assert(recorder.getAnalysisStream());
     // This raises no event on the track. The browser then stops the recorder.
     input.getTracks()[0].readyState = 'ended';
-    const stopping = asked ? recorder.stop() : null;
     native.state = 'inactive';
+    notice(recorder, env);
     await env.event(native, 'stop');
-    if (stopping) assert.equal((await stopping).reason, 'user');
-    else {
-      await rejects(recorder.stop(), 'SOURCE_ENDED');
-      const { status, result, error } = recorder.getSnapshot();
-      assert.deepEqual([status, result.reason, result.completion, await result.blob.text(), error.partial === result], ['failed', 'source-ended', 'partial', 'audio', true]);
-    }
-  }
+    await rejects(recorder.stop(), 'SOURCE_ENDED');
+    const { status, result, error } = recorder.getSnapshot();
+    assert.deepEqual([status, result.reason, result.completion, await result.blob.text(), error.partial === result], ['failed', 'source-ended', 'partial', 'audio', true]);
+  });
+});
+
+test('a recorder that the browser has stopped loses nothing, whatever comes before its last event', async t => {
+  for (const [name, notice] of Object.entries(NOTICED_BY)) await t.test(name, async t => {
+    const env = environment(t);
+    const recorder = env.create({ maxActiveMs: 1000 });
+    const { native } = await env.begin(recorder);
+    await env.data(native, 'first,');
+    native.state = 'inactive';
+    notice(recorder, env);
+    await env.data(native, 'last');
+    await env.event(native, 'stop');
+    const result = await recorder.stop();
+    assert.deepEqual([result.reason, result.completion, await result.blob.text()], ['recorder-stopped', 'complete', 'first,last']);
+    // No command went to a recorder that could only have refused it.
+    assert.deepEqual(native.commands.map(([command]) => command), ['start']);
+  });
+});
+
+test('a recording that begins shows no status of the one before it', async t => {
+  const env = environment(t);
+  const recorder = env.create({ mime: { candidates: ['audio/webm'], fallback: 'error' } });
+  const { native } = await env.begin(recorder);
+  await complete(env, recorder, native);
+  assert.equal(recorder.getSnapshot().status, 'ready');
+  // The first code that runs after start() is the browser's, which a page can wrap.
+  const seen = [];
+  const { isTypeSupported } = env.NativeRecorder;
+  env.NativeRecorder.isTypeSupported = type => {
+    const { status, result, error } = recorder.getSnapshot();
+    seen.push([status, result, error]);
+    return isTypeSupported(type);
+  };
+  t.after(() => { env.NativeRecorder.isTypeSupported = isTypeSupported; });
+  await complete(env, recorder, (await env.begin(recorder)).native);
+  assert.deepEqual(seen, [['acquiring', null, null]]);
 });
 
 test('warning callbacks cannot emit an earlier recording or paused state after stopping', async t => {

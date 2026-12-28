@@ -6,13 +6,15 @@ const HEADER_BYTES = 44;
  * Decodes a recording into samples between -1 and 1 at this rate, with several channels mixed into one.
  * Speech models that run in the browser take this, most of them at 16,000 samples a second.
  *
- * Rejects if the browser cannot decode the recording. The whole recording is held in memory.
+ * Rejects if the browser cannot decode the recording or finds no sound in it. The whole recording is held in memory.
  */
 // A Float32Array over an ArrayBuffer. Before TypeScript 5.7 that type takes no argument, so this borrows it.
 export async function toSamples(recording: Blob, sampleRate: number): Promise<ReturnType<AudioBuffer['getChannelData']>> {
   // An offline context needs no sound output and no click, and decodes at its own rate.
   const context = new OfflineAudioContext(1, 1, sampleRate);
   const audio = await context.decodeAudioData(await recording.arrayBuffer());
+  // WebKit finds nothing in a recording of a few hundredths of a second, and does not call that a failure.
+  if (audio.length === 0) throw new DOMException('The recording holds no sound.', 'EncodingError');
   const samples = new Float32Array(audio.length);
   for (let channel = 0; channel < audio.numberOfChannels; channel++) {
     const heard = audio.getChannelData(channel);
@@ -27,7 +29,7 @@ export async function toSamples(recording: Blob, sampleRate: number): Promise<Re
  * Converts a recording into a WAV file with 16-bit samples at this rate, in one channel. Most speech
  * services that ask for WAV want 16,000 samples a second.
  *
- * Rejects if the browser cannot decode the recording, and with a RangeError unless the rate is a whole
+ * Rejects if the browser cannot decode the recording or finds no sound in it, and with a RangeError unless the rate is a whole
  * number. The whole recording is held in memory.
  */
 export async function toWav(recording: Blob, sampleRate: number): Promise<File> {

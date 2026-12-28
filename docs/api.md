@@ -69,7 +69,7 @@ The first candidate reported as supported is selected. When none is, `fallback: 
 | `reset()` | Clears terminal output and errors. Rejects while a recording is active |
 | `dispose()` | Releases resources and permanently disables this controller. Repeated disposal is safe |
 
-A no-argument `start()` while starting or recording shares the current session outcome. Supplying options during that session rejects `BUSY`. Starting while stopping or finalizing also rejects `BUSY`.
+A no-argument `start()` while starting or recording shares the current session outcome. It does not continue a paused recording; `resume()` does. Supplying options during that session rejects `BUSY`. Starting while stopping or finalizing also rejects `BUSY`.
 
 Repeated `stop()` calls share the outcome and the same result object. Do not depend on promise identity. Stop, cancel and disposal preempt pending pause/resume commands. A cancelled command rejects `CANCELLED`; catch command rejections in application code.
 
@@ -97,6 +97,8 @@ removeEventListener();
 ```
 
 `getSnapshot()` returns a cached immutable snapshot until state changes. It contains `status`, `sessionId`, `result`, `error`, `permissionPending`, `trackMuted` and timing information.
+
+Check the `status` before you use a `result`, because a failed recording keeps its partial output there too. TypeScript follows the check: after `status === 'ready'` there is a `result`, and after `status === 'failed'` an `error`. The same holds for what the hooks return.
 
 | Status | Meaning |
 | --- | --- |
@@ -165,13 +167,15 @@ A successful result includes:
 
 | `reason` | The recording ended because | `completion` |
 | --- | --- | --- |
-| `user` | `stop()` was called | `complete` |
+| `user` | `stop()` was called while it was running | `complete` |
 | `duration-limit` | `maxActiveMs` was reached | `complete` |
 | `recorder-stopped` | The browser stopped the recorder on its own, without an error | `complete` |
 | `source-ended` | The microphone track ended: the device is gone, the user took back the permission, or another script stopped the track | `partial` |
 | `byte-limit` | A chunk would have exceeded `maxBytes` | `partial` |
 | `recorder-error` | The native recorder reported an error, did not confirm a pause or resume in time, or delivered conflicting formats | `partial` |
 | `finalization-timeout` | The native recorder did not finish within `finalizationTimeoutMs` | `partial` |
+
+What ended the recording first is the reason. If the microphone has gone, or the browser has stopped the recorder, just before your call of `stop()` or the time limit, the result says so.
 
 | Warning | Observed |
 | --- | --- |
@@ -217,6 +221,19 @@ A failure rejects `stop()` with a `RecorderFailure`. Use `isRecorderFailure(erro
 | `ACQUISITION_PENDING` | `command` | `start()` while an earlier permission request is still unanswered |
 | `DISPOSED` | `command` | Any command after disposal, except `dispose()` |
 | `NOT_READY` | `command` | A hook action was called while its component is not mounted |
+
+A minor version may add codes. A list of messages that is `Partial`, with a fallback, still compiles then:
+
+```ts
+import type { RecorderErrorCode, RecorderFailure } from 'recstead';
+
+const MESSAGES: Partial<Record<RecorderErrorCode, string>> = {
+  PERMISSION_DENIED: 'Allow the microphone for this site, then try again.',
+  DEVICE_NOT_FOUND: 'Connect a microphone, then try again.',
+};
+
+export const describe = (error: RecorderFailure) => MESSAGES[error.code] ?? error.message;
+```
 
 | `phase` | The failure happened |
 | --- | --- |
@@ -309,7 +326,7 @@ export const forModel = (recording: Blob) => toSamples(recording, 16_000);
 
 - Both take any sound that the browser can decode, including the sound of a video. Several channels are mixed into one.
 - The rate has no default, because it depends on who reads the result. Most speech software wants 16,000 samples a second. Every browser supports at least 8,000 to 96,000.
-- They reject with the browser's own error if it cannot decode the recording or does not support the rate. A recording without any sound counts as one that cannot be decoded.
+- They reject with the browser's own error if it cannot decode the recording or does not support the rate. A recording without any sound counts as one that cannot be decoded. WebKit makes one if you stop it within about 30 milliseconds.
 - They need a page. A worker and Node.js do not have the browser's decoder.
 - The whole result is in memory. At 16,000 samples a second, a minute takes 1.9 MB as WAV and 3.8 MB as samples.
 

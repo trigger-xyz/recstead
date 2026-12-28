@@ -1,6 +1,9 @@
 import { toFile } from './core/output.js';
 import { completeWebm } from './core/webm.js';
 
+/** A `File`, where the platform declares one. The types of Node.js 18 do not. */
+type NamedFile = typeof globalThis extends { File: { prototype: infer Named } } ? Named : never;
+
 /**
  * Adds what the browser leaves out of a WebM recording when it delivers it in chunks: the length and an
  * index. With them, a player shows the length, seeks at once and can play the recording again. The frames
@@ -15,7 +18,7 @@ import { completeWebm } from './core/webm.js';
  * Resolves to the same object if nothing is missing, or if the file is not built the way browsers build one.
  * Rejects only if the recording cannot be read. Also works in Node.js.
  */
-export function fixWebmDuration(recording: File, milliseconds?: number): Promise<File>;
+export function fixWebmDuration(recording: NamedFile, milliseconds?: number): Promise<NamedFile>;
 /** The same for a recording without a file name. */
 export function fixWebmDuration(recording: Blob, milliseconds?: number): Promise<Blob>;
 export async function fixWebmDuration(recording: Blob, milliseconds?: number): Promise<Blob> {
