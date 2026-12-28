@@ -66,7 +66,7 @@ npm --prefix site ci
 npm --prefix site run components
 ```
 
-This opens a component in a page that updates while you edit. The same page is the preview on the site, and the one that `npm run check:site` tests in each engine. `npm run check:registry` installs the components into a new application with the real command, and builds the code blocks from their page. A component that uses another one lists that file as its own, so that each can be installed alone.
+This opens voice input in a page that updates while you edit, and the recorder with `?component=voice-recorder` in the address. The same page is the preview on the site, and the one that `npm run check:site` tests in each engine. `npm run check:registry` installs the components into a new application with the real command, builds the code blocks from their pages, and applies the lint rules of Next.js, which are stricter than ours. Run it before a change to a component is pushed. A component that uses another one lists that file as its own, so that each can be installed alone.
 
 ## Documentation site
 

@@ -20,5 +20,5 @@ declare module '@ai-sdk/openai' {
   export const openai: { transcription(model: string): { readonly modelId: string } };
 }
 declare module 'ai' {
-  export function transcribe(options: { model: { readonly modelId: string }; audio: Uint8Array }): Promise<{ text: string }>;
+  export function transcribe(options: { model: { readonly modelId: string }; audio: Uint8Array; abortSignal?: AbortSignal }): Promise<{ text: string }>;
 }

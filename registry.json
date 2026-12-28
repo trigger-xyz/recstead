@@ -18,6 +18,20 @@
       "docs": "VoiceInput sends each recording to /api/transcribe and expects { text } back. In a Next.js app, add trigger-xyz/recstead/transcribe-route for that. Usage: https://trigger-xyz.github.io/recstead/components/voice-input"
     },
     {
+      "name": "voice-recorder",
+      "type": "registry:component",
+      "title": "Voice recorder",
+      "description": "For voice messages and notes: record with a live waveform, pause, listen, and then send or discard. A failed upload keeps the recording.",
+      "categories": ["chat", "audio"],
+      "dependencies": ["recstead@^1.0.0"],
+      "registryDependencies": ["button"],
+      "files": [
+        { "path": "registry/voice-recorder.tsx", "type": "registry:component" },
+        { "path": "registry/live-waveform.tsx", "type": "registry:component" }
+      ],
+      "docs": "Give VoiceRecorder an onSave function that sends or stores the recording. Usage: https://trigger-xyz.github.io/recstead/components/voice-recorder"
+    },
+    {
       "name": "live-waveform",
       "type": "registry:component",
       "title": "Live waveform",

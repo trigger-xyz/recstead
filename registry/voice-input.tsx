@@ -1,6 +1,12 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react"
 import {
   isRecorderFailure,
   type RecorderFailure,
@@ -61,13 +67,13 @@ export function VoiceInput({
   })
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState("")
-  const [inserted, setInserted] = useState(false)
+  const [outcome, setOutcome] = useState("")
   const request = useRef<AbortController | null>(null)
   const group = useRef<HTMLDivElement>(null)
   const mainButton = useRef<HTMLButtonElement>(null)
   // People go on typing while the text is on its way, so it goes to the function of that moment.
   const deliver = useRef(onTranscript)
-  useEffect(() => {
+  useLayoutEffect(() => {
     deliver.current = onTranscript
   })
   // Leaving the page ends the request, and so does hiding it with <Activity>, which keeps the state.
@@ -76,6 +82,8 @@ export function VoiceInput({
       request.current?.abort()
       request.current = null
       setSending(false)
+      setProblem("")
+      setOutcome("")
     },
     []
   )
@@ -93,7 +101,7 @@ export function VoiceInput({
 
   function start() {
     setProblem("")
-    setInserted(false)
+    setOutcome("")
     recorder.start().catch((cause) => {
       // Any other reason is in recorder.error.
       if (isRecorderFailure(cause) && cause.code === "ACQUISITION_PENDING")
@@ -102,6 +110,8 @@ export function VoiceInput({
   }
 
   async function send() {
+    // Two clicks can arrive before this has been drawn again.
+    if (request.current) return
     const controller = new AbortController()
     request.current = controller
     setSending(true)
@@ -121,11 +131,11 @@ export function VoiceInput({
     request.current = null
     setSending(false)
     if (text === null) return
-    keepFocus()
     recorder.reset().catch(() => {})
-    setInserted(text !== "")
-    if (text) deliver.current(text)
-    else setProblem("No speech was heard.")
+    if (text) {
+      setOutcome("Text inserted")
+      deliver.current(text)
+    } else setProblem("No speech was heard.")
   }
 
   function cancel() {
@@ -133,14 +143,8 @@ export function VoiceInput({
     request.current = null
     setSending(false)
     setProblem("")
-    keepFocus()
+    setOutcome("Voice input cancelled")
     recorder.cancel().catch(() => {})
-  }
-
-  /** The cancel button is about to disappear, and focus must not go with it. */
-  function keepFocus() {
-    if (group.current?.contains(document.activeElement))
-      mainButton.current?.focus()
   }
 
   // Escape cancels. The window is the first to see a key, so a dialog around this stays open.
@@ -148,7 +152,8 @@ export function VoiceInput({
     if (!active) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
-      if (!group.current || !event.composedPath().includes(group.current)) return
+      if (!group.current || !event.composedPath().includes(group.current))
+        return
       event.preventDefault()
       event.stopPropagation()
       cancel()
@@ -184,17 +189,7 @@ export function VoiceInput({
         className
       )}
     >
-      {active && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Cancel voice input"
-          onClick={cancel}
-        >
-          <CancelIcon />
-        </Button>
-      )}
+      {active && <CancelButton mainButton={mainButton} onPress={cancel} />}
       {message ? (
         <p
           role="alert"
@@ -223,7 +218,9 @@ export function VoiceInput({
         // Not "disabled", which would drop the focus and is not a prop in every variant of shadcn.
         aria-disabled={busy || unavailable}
         className={cn(unavailable && "opacity-50")}
-        onClick={() => {
+        onClick={(event) => {
+          // A double click counts as one. Its second half must not end the recording that the first has started.
+          if (event.detail > 1) return
           if (recording || kept) void send()
           else if (!busy && !unavailable) start()
         }}
@@ -237,11 +234,41 @@ export function VoiceInput({
             ? "Recording"
             : kept && !problem
               ? "Recording finished"
-              : inserted
-                ? "Text inserted"
-                : ""}
+              : active
+                ? ""
+                : outcome}
       </span>
     </div>
+  )
+}
+
+function CancelButton({
+  mainButton,
+  onPress,
+}: {
+  mainButton: RefObject<HTMLButtonElement | null>
+  onPress: () => void
+}) {
+  const button = useRef<HTMLButtonElement>(null)
+  // This button comes and goes. If it goes with the keyboard's focus, the main button gets that.
+  useLayoutEffect(() => {
+    const leaving = button.current
+    const next = mainButton.current
+    return () => {
+      if (leaving && leaving === document.activeElement) next?.focus()
+    }
+  }, [mainButton])
+  return (
+    <Button
+      ref={button}
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label="Cancel voice input"
+      onClick={onPress}
+    >
+      <CancelIcon />
+    </Button>
   )
 }
 
@@ -264,6 +291,8 @@ function describe({ code, message, partial }: RecorderFailure) {
     case "INSECURE_CONTEXT":
     case "UNSUPPORTED_ENVIRONMENT":
       return "This browser cannot record on this page."
+    case "EMPTY_OUTPUT":
+      return "Nothing was recorded. Try again."
     case "SOURCE_ENDED":
       return `The microphone was disconnected.${rest}`
     case "BUFFER_LIMIT":

@@ -7,7 +7,8 @@ The first stable version. From here on, a breaking change needs a new major vers
 Components, which [shadcn](https://ui.shadcn.com/docs/cli) copies into your project:
 
 - New [voice input](https://trigger-xyz.github.io/recstead/components/voice-input): a microphone button for a chat box or any text field, with a waveform, the time, and a message for each failure. A recording survives a failed request, so nobody has to repeat what they said.
-- New transcription route for Next.js, the one that the recipe explains. It now says when the API key is missing.
+- New [voice recorder](https://trigger-xyz.github.io/recstead/components/voice-recorder) for voice messages and notes: record, pause, listen, and then send or discard. It keeps the recording until your code has stored it.
+- New transcription route for Next.js, the one that the recipe explains. It now says when the API key is missing, stops when the user cancels, and answers 502 when the speech service cannot be reached or sends no text.
 
 Core and React:
 
@@ -21,7 +22,7 @@ Checks:
 - The browser workflows also run in Google Chrome itself, and a release requires them to pass there.
 - A level meter runs in every engine, and the application stops its copy of the microphone in the middle of a recording.
 - The lifecycle model asks for the live stream at random moments, stops it and removes its track. After every step it checks that no copy outlives its session.
-- The components are tested in every engine on the documentation site. A separate workflow installs them with the current shadcn into a new Next.js application, builds the code from their page and uses it.
+- The components are tested in every engine on the documentation site. A separate workflow installs them with the current shadcn into a new Next.js application, builds the code from their pages and uses it.
 - The browser suite runs in parallel on a machine with enough processors, with a server for each worker. Here it takes 45 seconds instead of two and a half minutes.
 
 Documentation:

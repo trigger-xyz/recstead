@@ -20,6 +20,7 @@ const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string
   ] },
   { text: 'Components', items: [
     { text: 'Voice input', link: '/components/voice-input' },
+    { text: 'Voice recorder', link: '/components/voice-recorder' },
   ] },
   { text: 'Recipes', items: [
     { text: 'Record and transcribe', link: '/recipes/transcribe' },

@@ -7,7 +7,7 @@ description: A microphone button for a chat box or any text field. It records, s
 
 A microphone button for a chat box or any other text field. Press it, speak, and press the check mark. The words are added to the text, where they can still be corrected before anything is sent.
 
-<ComponentPreview title="A chat box with voice input" />
+<ComponentPreview name="voice-input" title="A chat box with voice input" />
 
 This site has no server, so the preview inserts a description of your recording instead of its words. The audio stays in the page.
 
@@ -136,7 +136,7 @@ In the `PromptInput` of [AI Elements](https://elements.ai-sdk.dev), the button g
 
 Nothing is uploaded before they press the check mark, and nothing is ever submitted for them.
 
-One button leads through every step, so keyboard focus stays where it is. Each new state and each problem is announced to screen readers. Escape cancels only the recording: a dialog around the text field stays open. For people who prefer less motion the waveform turns into a level meter that does not scroll.
+One button leads through every step, so keyboard focus stays where it is. A double click counts as one. Each new state and each problem is announced to screen readers. Escape cancels only the recording: a dialog around the text field stays open. For people who prefer less motion the waveform turns into a level meter that does not scroll.
 
 ## Props
 
@@ -186,6 +186,7 @@ export async function POST(request: Request) {
   const { text } = await transcribe({
     model: openai.transcription('gpt-transcribe'),
     audio: new Uint8Array(await request.arrayBuffer()),
+    abortSignal: request.signal,
   });
   return Response.json({ text });
 }
@@ -224,6 +225,8 @@ export default function Recorder() {
 ```
 
 It takes the text color, and it reads a [copy of the microphone](../guide/api.md#listen-while-recording), so it cannot change the recording.
+
+To keep or send the audio itself, use the [voice recorder](voice-recorder.md).
 
 ## Limits
 

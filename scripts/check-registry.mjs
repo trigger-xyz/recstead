@@ -9,8 +9,8 @@ import { chromium } from '@playwright/test';
 import { codeBlocks } from './lib/docs.mjs';
 import { registryFiles } from './lib/registry.mjs';
 
-// Follow the component page as a reader would, with today's shadcn, Next.js and AI SDK: create an application,
-// add the components with the real command, paste the page's code, build it and speak into it. The same component must
+// Follow the component pages as a reader would, with today's shadcn, Next.js and AI SDK: create an application,
+// add the components with the real command, paste the pages' code, build it and speak into it. The same components must
 // also compile on every other library that shadcn can build on, and in the prompt box of AI Elements.
 // This needs the network and other people's servers, so no release depends on it.
 // Usage: check-registry.mjs [--github=<owner>/<repository>#<commit>]
@@ -69,29 +69,28 @@ try {
   const shadcn = (/** @type {string[]} */ args, cwd = app) => npm(['exec', '--yes', '--', 'shadcn@latest', ...args], cwd);
   const create = (/** @type {string} */ name, /** @type {string[]} */ ...options) =>
     shadcn(['init', '--defaults', ...options, '--yes', '--name', name, '--no-monorepo', '--silent'], temp);
-  /** @type {string[]} */
-  let items = [];
-  if (repository) items = ['voice-input', 'transcribe-route'].map(name => `${repository}/${name}#${commit}`);
-  else {
-    const files = await registryFiles(process.cwd());
-    for (const name of ['voice-input', 'transcribe-route']) {
-      const path = join(temp, `${name}.json`);
-      await writeFile(path, JSON.stringify(files[name]));
-      items.push(path);
-    }
-  }
-  // The page's code, with nothing changed.
-  const blocks = codeBlocks((await readFile('site/components/voice-input.md', 'utf8')).replaceAll('\r\n', '\n')).map(({ code }) => code);
+  const files = await registryFiles(process.cwd());
+  /** What the command names: a component on GitHub, or a file. */
+  const item = async (/** @type {string} */ name) => {
+    if (repository) return `${repository}/${name}#${commit}`;
+    const path = join(temp, `${name}.json`);
+    await writeFile(path, JSON.stringify(files[name]));
+    return path;
+  };
+  const [voiceInput, voiceRecorder, route] = await Promise.all(['voice-input', 'voice-recorder', 'transcribe-route'].map(item));
+  // The pages' code, with nothing changed.
+  const pages = await Promise.all(['voice-input', 'voice-recorder'].map(name => readFile(`site/components/${name}.md`, 'utf8')));
+  const blocks = pages.flatMap(page => codeBlocks(page.replaceAll('\r\n', '\n'))).map(({ code }) => code);
   const block = (/** @type {string} */ part) => {
     const found = blocks.find(code => code.includes(part));
-    assert(found, `The page has no code with ${part}`);
+    assert(found, `No page has code with ${part}`);
     return found;
   };
   // Each library has a button of its own, with props of its own.
   const variants = Promise.all(['radix', 'aria', 'ui-sdk'].map(async base => {
     await create(base, '--base', base);
     const folder = join(temp, base);
-    await shadcn(['add', items[0] ?? '', '--yes'], folder);
+    await shadcn(['add', voiceInput ?? '', voiceRecorder ?? '', '--yes'], folder);
     // AI Elements itself compiles only on this one.
     if (base === 'radix') {
       await shadcn(['add', 'https://elements.ai-sdk.dev/api/registry/prompt-input.json', '--yes'], folder);
@@ -114,10 +113,10 @@ export default function Page() {
   variants.catch(() => {});
 
   await create('app');
-  // As on the page: one command after the other.
-  for (const item of items) await shadcn(['add', item, '--yes']);
+  // As on the pages: one command after the other.
+  for (const name of [voiceInput, route, voiceRecorder]) await shadcn(['add', name ?? '', '--yes']);
   const read = (/** @type {string} */ path) => readFile(join(app, path), 'utf8');
-  for (const [installed, source] of [['components/voice-input.tsx', 'voice-input.tsx'], ['components/live-waveform.tsx', 'live-waveform.tsx'], ['app/api/transcribe/route.ts', 'transcribe-route.ts']]) {
+  for (const [installed, source] of [['components/voice-input.tsx', 'voice-input.tsx'], ['components/voice-recorder.tsx', 'voice-recorder.tsx'], ['components/live-waveform.tsx', 'live-waveform.tsx'], ['app/api/transcribe/route.ts', 'transcribe-route.ts']]) {
     assert.equal((await read(installed ?? '')).trim(), (await readFile(`registry/${source}`, 'utf8')).replaceAll('\r\n', '\n').trim(), `${installed} must arrive as it is in registry/.`);
   }
   assert.match(await read('.env.local'), /^OPENAI_API_KEY=/m);
@@ -129,6 +128,7 @@ export default function Page() {
     'app/page.tsx': block('export default function Composer'),
     'app/chat/page.tsx': block('export default function Chat'),
     'app/waveform/page.tsx': block('export default function Recorder'),
+    'app/notes/page.tsx': block('export default function VoiceNotes'),
     'app/api/ai-sdk/route.ts': block("from '@ai-sdk/openai'"),
     // With this, Next.js hides a page that the user leaves, and shows the same page again when they return.
     'next.config.ts': 'const nextConfig = { cacheComponents: true, partialPrefetching: true };\nexport default nextConfig;\n',
@@ -222,6 +222,28 @@ export default function Page() {
   }), 'The waveform must show the sound.');
   await button('Stop').click();
   await waitFor(async () => await live() === 0, 'Stop must release the microphone.');
+
+  // The recorder. Leaving the page while it plays must end the sound too, although Next.js keeps the page.
+  await visit('/notes');
+  const review = async () => {
+    await button('Record').click();
+    await button('Stop recording').waitFor();
+    await page.waitForTimeout(1_500);
+    await button('Stop recording').click();
+    await page.getByRole('slider', { name: 'Position' }).waitFor();
+  };
+  await review();
+  await button('Save').click();
+  await button('Record').waitFor();
+  assert.equal(await page.locator('audio[controls]').count(), 1, 'The saved note must be on the page.');
+  await review();
+  await button('Play').click();
+  await button('Pause').waitFor();
+  const sound = await page.locator('audio:not([controls])').elementHandle();
+  await visit('/chat');
+  assert.equal(await sound?.evaluate(audio => /** @type {HTMLAudioElement} */ (audio).paused), true, 'Leaving the page must end the sound.');
+  await visit('/notes');
+  await button('Record').waitFor();
   assert.deepEqual(problems, [], 'The application must not report errors.');
   await variants;
   const { version: next } = JSON.parse(await read('node_modules/next/package.json'));

@@ -1,52 +1,6 @@
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { test as base, expect, type Frame, type Locator, type Page } from '@playwright/test';
-import { assertLateGrantReleased, assertReleased, captureFor, lacksNativeRecorder, nativeDigest, observeCapture, usesGeneratedSource, webAudioStarts } from '../browser/capture.js';
-
-// The component from registry/, in the page that the site shows as its preview. With ?server it does what it
-// does in an application: it sends the recording to /api/transcribe on its own server.
-
-/** One request to /api/transcribe, as the server sees it. The test answers it. */
-interface Call {
-  method: string;
-  type: string;
-  body: Buffer;
-  /** The browser closed the connection before the answer. */
-  abandoned: boolean;
-  answer: (status: number, body: unknown) => void;
-  /** Break off in the middle of the answer. */
-  breakOff: () => void;
-}
-interface Application { address: string; calls: Call[] }
-
-/** The site with the server route that the component expects, on one address, as in an application. */
-const test = base.extend<{ app: Application }>({
-  app: async ({ baseURL }, use) => {
-    const calls: Call[] = [];
-    const server = createServer((request, response) => { void (async () => {
-      if (request.url !== '/api/transcribe') {
-        const file = await fetch(new URL(request.url ?? '/', baseURL));
-        response.writeHead(file.status, { 'Content-Type': file.headers.get('content-type') ?? 'text/plain' });
-        response.end(Buffer.from(await file.arrayBuffer()));
-        return;
-      }
-      const parts: Buffer[] = [];
-      for await (const part of request) parts.push(part as Buffer);
-      const call: Call = {
-        method: request.method ?? '', type: request.headers['content-type'] ?? '', body: Buffer.concat(parts), abandoned: false,
-        answer: (status, body) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)); },
-        breakOff: () => { response.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': 100 }); response.write('{'); setTimeout(() => response.destroy(), 50); },
-      };
-      response.on('close', () => { call.abandoned = !response.writableFinished; });
-      calls.push(call);
-    })(); });
-    await new Promise<void>(done => { server.listen(0, '127.0.0.1', done); });
-    const { port } = server.address() as AddressInfo;
-    await use({ address: `http://127.0.0.1:${port}${new URL(baseURL ?? '').pathname}`, calls });
-    server.closeAllConnections();
-    server.close();
-  },
-});
+import type { Frame, Locator, Page } from '@playwright/test';
+import { assertLateGrantReleased, assertReleased, captureFor, lacksNativeRecorder, nativeDigest, webAudioStarts } from '../browser/capture.js';
+import { clickAgain, deliverNothing, deliverTooMuch, expect, expectRecording, received, show, test } from './application.js';
 
 /** The parts of the component and of the chat box around it. */
 function parts(page: Page | Frame | Locator) {
@@ -61,14 +15,6 @@ function parts(page: Page | Frame | Locator) {
   };
 }
 
-const errors: string[] = [];
-test.beforeEach(async ({ page, browserName }) => {
-  errors.length = 0;
-  page.on('pageerror', error => errors.push(error.message));
-  await observeCapture(page, usesGeneratedSource(browserName));
-});
-test.afterEach(() => { expect(errors).toEqual([]); });
-
 test.describe('voice input', () => {
   test.beforeEach(({ browserName }) => { test.skip(lacksNativeRecorder(browserName), 'This build has no MediaRecorder.'); });
 
@@ -78,16 +24,9 @@ test.describe('voice input', () => {
     await expect(button('Insert as text')).toBeVisible();
     await captureFor(page, ms);
   }
-  /** The next request, once the server has all of it. */
-  async function received(app: Application, count: number): Promise<Call> {
-    await expect.poll(() => app.calls.length).toBe(count);
-    const call = app.calls.at(-1);
-    if (!call) throw new Error('No request');
-    return call;
-  }
 
   test('the transcript joins the text, with what was typed in the meantime, and nothing is sent', async ({ page, app }) => {
-    await page.goto(`${app.address}preview/?server`);
+    await page.goto(app.preview('voice-input'));
     const { button, status, alert, field, sent } = parts(page);
     await field.fill('Dear team,');
     await button('Start voice input').focus();
@@ -103,12 +42,8 @@ test.describe('voice input', () => {
     const call = await received(app, 1);
     await assertReleased(page);
 
-    const { bytes, type } = await nativeDigest(page);
-    expect(call.method).toBe('POST');
-    expect(call.type.split(';')[0]).toBe(type);
-    // Recstead writes the length into a WebM recording, which adds a few bytes. Other formats are unchanged.
-    expect(call.body.length - bytes).toBeGreaterThanOrEqual(0);
-    expect(call.body.length - bytes).toBeLessThanOrEqual(type === 'audio/webm' ? 12 : 0);
+    expect(call.route).toBe('POST /api/transcribe');
+    expectRecording(call, await nativeDigest(page));
 
     await field.press('End');
     await page.keyboard.type(' good news:');
@@ -135,7 +70,7 @@ test.describe('voice input', () => {
   });
 
   test('after a failure the same recording is sent again, without speaking again', async ({ page, app }) => {
-    await page.goto(`${app.address}preview/?server`);
+    await page.goto(app.preview('voice-input'));
     const { button, status, alert, field } = parts(page);
     await speak(page);
     await button('Insert as text').click();
@@ -162,7 +97,7 @@ test.describe('voice input', () => {
   });
 
   test('silence inserts nothing and says so', async ({ page, app }) => {
-    await page.goto(`${app.address}preview/?server`);
+    await page.goto(app.preview('voice-input'));
     const { button, alert, field } = parts(page);
     await field.fill('Untouched');
     await speak(page);
@@ -176,13 +111,13 @@ test.describe('voice input', () => {
   });
 
   test('cancelling works in every step, and nothing arrives afterwards', async ({ page, app }) => {
-    await page.goto(`${app.address}preview/?server`);
+    await page.goto(app.preview('voice-input'));
     const { button, status, alert, field } = parts(page);
     await field.fill('Untouched');
     const idle = async () => {
       await expect(button('Start voice input')).toBeFocused();
       await expect(button('Cancel voice input')).toHaveCount(0);
-      await expect(status).toHaveText('');
+      await expect(status).toHaveText('Voice input cancelled');
       await assertReleased(page);
     };
 
@@ -250,8 +185,51 @@ test.describe('voice input', () => {
     expect(app.calls).toHaveLength(3);
   });
 
+  test('a double click counts as one', async ({ page, app }) => {
+    await page.goto(app.preview('voice-input'));
+    const { button, status, field } = parts(page);
+    // Its second half comes when the recording has already started.
+    await button('Start voice input').click();
+    await expect(button('Insert as text')).toBeVisible();
+    await clickAgain(page);
+    await captureFor(page, 500);
+    await expect(status).toHaveText('Recording');
+    expect(app.calls).toHaveLength(0);
+    // Two clicks before the page is drawn again, as a script or a slow page makes them.
+    await button('Insert as text').evaluate(element => { (element as HTMLButtonElement).click(); (element as HTMLButtonElement).click(); });
+    (await received(app, 1)).answer(200, { text: 'Once' });
+    await expect(field).toHaveValue('Once');
+    expect(app.calls).toHaveLength(1);
+  });
+
+  test('a page that was left and is shown again starts afresh', async ({ page, app }) => {
+    await page.goto(app.preview('voice-input'));
+    const { button, status, alert, field } = parts(page);
+    // After a failure, whose message and whose recording belong together.
+    await speak(page);
+    await button('Insert as text').click();
+    (await received(app, 1)).answer(500, {});
+    await expect(alert).toBeVisible();
+    await show(page, false);
+    await show(page, true);
+    await expect(button('Start voice input')).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await expect(status).toHaveText('');
+    // While it is transcribed.
+    await speak(page);
+    await button('Insert as text').click();
+    const call = await received(app, 2);
+    await show(page, false);
+    await expect.poll(() => call.abandoned).toBe(true);
+    await show(page, true);
+    await speak(page);
+    await button('Insert as text').click();
+    (await received(app, 3)).answer(200, { text: 'Afresh' });
+    await expect(field).toHaveValue('Afresh');
+  });
+
   test('Escape cancels the recording and leaves the dialog around it open', async ({ page, app }) => {
-    await page.goto(`${app.address}preview/?server`);
+    await page.goto(app.preview('voice-input'));
     await page.evaluate(() => {
       const dialog = document.createElement('dialog');
       document.body.append(dialog);
@@ -284,7 +262,7 @@ test.describe('voice input', () => {
   });
 
   test('two chat boxes on one page do not disturb each other', async ({ page, app }) => {
-    await page.goto(`${app.address}preview/?server&two`);
+    await page.goto(app.preview('voice-input', '&two'));
     const [first, second] = [0, 1].map(index => parts(page.getByRole('main').nth(index)));
     if (!first || !second) throw new Error('Two chat boxes expected');
     await speak(page, 500, first);
@@ -304,7 +282,7 @@ test.describe('voice input', () => {
   });
 
   test('a disabled button starts nothing, and does not hold back a recording that is running', async ({ page, app }) => {
-    await page.goto(`${app.address}preview/?server#disabled`);
+    await page.goto(app.preview('voice-input', '#disabled'));
     const { button, field, status } = parts(page);
     // It can still be found with the keyboard and by screen readers, which then say that it is not available.
     await expect(button('Start voice input')).toBeDisabled();
@@ -326,12 +304,18 @@ test.describe('voice input', () => {
     await expect(button('Start voice input')).toBeDisabled();
   });
 
-  test('a refused, a muted and a disconnected microphone are explained', async ({ page, app }) => {
-    await page.goto(`${app.address}preview/?server`);
+  test('a refused, a missing, a muted and a disconnected microphone are explained', async ({ page, app }) => {
+    await page.goto(app.preview('voice-input'));
     const { button, status, alert, field } = parts(page);
-    await page.evaluate(() => { window.captureTest.mode = 'deny'; });
+    await page.evaluate(() => { window.captureTest.mode = 'defer'; });
     await button('Start voice input').click();
+    await button('Cancel voice input').focus();
+    await page.evaluate(() => window.captureTest.refuse());
     await expect(alert).toContainText('The microphone is blocked.');
+    await expect(button('Start voice input')).toBeFocused();
+    await page.evaluate(() => { window.captureTest.mode = 'missing'; });
+    await button('Start voice input').click();
+    await expect(alert).toHaveText('No microphone was found.');
     await page.evaluate(() => { window.captureTest.mode = 'normal'; });
 
     await speak(page);
@@ -351,17 +335,27 @@ test.describe('voice input', () => {
     call.answer(200, { text: 'The first half' });
     await expect(field).toHaveValue('The first half');
     await expect(alert).toHaveCount(0);
+    await expect(status).toHaveText('Text inserted');
+    await page.evaluate(() => { window.captureTest.mode = 'deny'; });
+    await button('Start voice input').click();
+    await expect(alert).toContainText('The microphone is blocked.');
+    await expect(status).toHaveText('');
+    await page.evaluate(() => { window.captureTest.mode = 'normal'; });
+
+    // A browser that delivers no audio at all.
+    await deliverNothing(page);
+    await speak(page);
+    await button('Insert as text').click();
+    await expect(alert).toHaveText('Nothing was recorded. Try again.');
+    await expect(button('Start voice input')).toBeVisible();
+    expect(app.calls).toHaveLength(1);
   });
 
   test('a recording ends by itself when it is too large for the server, and keeps what fits', async ({ page, app }) => {
-    await page.goto(`${app.address}preview/?server`);
+    await page.goto(app.preview('voice-input'));
     const { button, alert, field } = parts(page);
     await speak(page, 1_000);
-    await expect.poll(() => page.evaluate(() => window.captureTest.chunks.at(-1)?.length)).toBeGreaterThan(0);
-    await page.evaluate(() => {
-      const recorder = window.captureTest.recorders.at(-1);
-      recorder?.dispatchEvent(new BlobEvent('dataavailable', { data: new Blob([new Uint8Array(4 * 1024 * 1024)], { type: recorder.mimeType }) }));
-    });
+    await deliverTooMuch(page);
     await expect(alert).toHaveText('The recording has reached its size limit. You can still insert what was recorded.');
     await assertReleased(page);
     await button('Insert as text').click();
@@ -374,7 +368,7 @@ test.describe('voice input', () => {
 
   test('a recording ends by itself after three minutes and waits for a decision', async ({ page, app }) => {
     await page.clock.install();
-    await page.goto(`${app.address}preview/?server`);
+    await page.goto(app.preview('voice-input'));
     const { button, status, field } = parts(page);
     await status.evaluate(element => {
       new MutationObserver(() => { element.dataset.heard = `${element.dataset.heard ?? ''}${element.textContent}. `; }).observe(element, { childList: true, characterData: true, subtree: true });
@@ -413,7 +407,7 @@ test.describe('voice input', () => {
       }
       return { places: starts.size, highest };
     });
-    await page.goto(`${app.address}preview/?server`);
+    await page.goto(app.preview('voice-input'));
     test.skip(!await webAudioStarts(page), 'This browser cannot start Web Audio on this host.');
     await speak(page, 1_500);
     const moving = await watch();
@@ -428,7 +422,7 @@ test.describe('voice input', () => {
     expect(still.highest).toBeLessThan(0.6);
   });
 
-  test('every step fits a narrow chat box, in light and dark', async ({ page, app }) => {
+  test('every step fits a narrow chat box, in light and dark, and never submits the form around it', async ({ page, app }) => {
     await page.setViewportSize({ width: 320, height: 480 });
     const { button, alert, group } = parts(page);
     const fits = async (step: string) => {
@@ -437,10 +431,11 @@ test.describe('voice input', () => {
         const box = await control.boundingBox();
         expect(box && box.x >= 0 && box.x + box.width <= 320 && box.width >= 32 && box.height >= 32, step).toBe(true);
       }
+      await expect(group.locator('button:not([type=button])'), step).toHaveCount(0);
     };
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
-      await page.goto(`${app.address}preview/?server`);
+      await page.goto(app.preview('voice-input'));
       await expect(page.locator('html')).toHaveClass(scheme === 'dark' ? /dark/ : /^$/);
       await fits('ready');
       await speak(page);
@@ -474,7 +469,7 @@ test.describe('voice input', () => {
 
 test('a browser that cannot record says so', async ({ page, app, browserName }) => {
   test.skip(!lacksNativeRecorder(browserName), 'This browser can record.');
-  await page.goto(`${app.address}preview/?server`);
+  await page.goto(app.preview('voice-input'));
   await parts(page).button('Start voice input').click();
   await expect(parts(page).alert).toHaveText('This browser cannot record on this page.');
 });

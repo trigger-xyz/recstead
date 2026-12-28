@@ -27,6 +27,8 @@ A microphone button for your text field, installed as source with shadcn. It sho
 npx shadcn@latest add trigger-xyz/recstead/voice-input
 ```
 
+For voice messages and notes, the [voice recorder](./components/voice-recorder.md) adds pause, playback, and a decision to send or discard.
+
 ## A recorder in one component
 
 ```sh

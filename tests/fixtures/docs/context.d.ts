@@ -17,6 +17,7 @@ declare global {
   const recorder: Core.Recorder;
   const existingController: Core.Recorder;
   const VoiceInput: typeof import('@/components/voice-input').VoiceInput;
+  const VoiceRecorder: typeof import('@/components/voice-recorder').VoiceRecorder;
   const options: Core.RecorderOptions;
   const onEvent: (event: Core.RecorderEvent) => void;
   const result: Core.RecordingResult;

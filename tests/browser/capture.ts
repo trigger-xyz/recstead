@@ -3,7 +3,7 @@ import { expect, type Page } from '@playwright/test';
 declare global {
   interface Window {
     captureTest: {
-      mode: 'normal' | 'defer' | 'deny';
+      mode: 'normal' | 'defer' | 'deny' | 'missing';
       requests: number;
       streams: MediaStream[];
       /** Every track handed to the application, kept apart from its stream. */
@@ -16,7 +16,9 @@ declare global {
       urls: Set<string>;
       /** Seconds of audio the generated tone has rendered; null when the engine's own device is recorded. */
       audioSeconds: () => number | null;
+      /** Answer the request that is waiting in the mode 'defer'. */
       grant: () => Promise<void>;
+      refuse: () => void;
       fail: () => void;
       /** What the latest microphone reports when the system mutes it or takes it away. */
       report: (type: 'mute' | 'unmute' | 'ended') => void;
@@ -93,10 +95,12 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
       };
     }
     let grantPending: (() => Promise<void>) | undefined;
+    let refusePending = (): void => { throw new Error('No pending acquisition'); };
     const state: Window['captureTest'] = {
       mode: 'normal', requests: 0, streams: [], tracks: [], copies, recorders, chunks, urls: new Set(),
       audioSeconds: () => tone?.currentTime ?? null,
       async grant() { if (!grantPending) throw new Error('No pending acquisition'); await grantPending(); },
+      refuse() { refusePending(); },
       fail() { recorders.at(-1)?.dispatchEvent(new Event('error')); },
       report(type) {
         const track = state.tracks.at(-1);
@@ -109,7 +113,9 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
     window.captureTest = state;
     MediaDevices.prototype.getUserMedia = async constraints => {
       state.requests++;
-      if (state.mode === 'deny') throw new DOMException('Simulated permission denial', 'NotAllowedError');
+      const denial = new DOMException('Simulated permission denial', 'NotAllowedError');
+      if (state.mode === 'deny') throw denial;
+      if (state.mode === 'missing') throw new DOMException('Simulated computer without a microphone', 'NotFoundError');
       const acquire = async (): Promise<MediaStream> => {
         const stream = await nativeAcquire(constraints);
         // Remember the tracks themselves: a track removed from its stream without being stopped is still live.
@@ -117,6 +123,7 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
         return stream;
       };
       if (state.mode === 'defer') return new Promise<MediaStream>((resolve, reject) => {
+        refusePending = () => reject(denial);
         grantPending = async () => {
           grantPending = undefined;
           // The test must learn of a failed acquisition too, or it would check the release of nothing.
