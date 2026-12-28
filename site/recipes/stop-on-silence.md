@@ -155,7 +155,7 @@ Stop the microphone yourself in that case, because [the recorder does not](../pr
 
 ## How well it works
 
-We gave recordings to Chrome 158 as its microphone. The voices begin a second after the start:
+We measured this once, in December 2026, and gave recordings to Chrome 158 as its microphone. The voices begin a second after the start:
 
 | What it hears | The recording ended |
 | --- | --- |

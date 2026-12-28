@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import DefaultTheme from 'vitepress/theme-without-fonts';
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { useData, withBase } from 'vitepress';
+import { improveSearch } from './search.js';
 
 const { page, theme } = useData();
 /** The part of the site that a page is in, for the line above its title. The list of a part needs none. */
@@ -9,6 +10,9 @@ const section = computed(() => {
   const [name, file] = page.value.relativePath.split('/');
   return file !== 'index.md' && theme.value.sidebar.find((group: { items: { link: string }[] }) => group.items[0].link.startsWith(`/${name}/`));
 });
+let leave: (() => void) | undefined;
+onMounted(() => { leave = improveSearch(); });
+onBeforeUnmount(() => leave?.());
 </script>
 
 <template>

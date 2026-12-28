@@ -273,6 +273,46 @@ test('the demo plays a file and stops capture when the browser hides the page fo
   await assertReleased(page);
 });
 
+test('leaving the demo turns the microphone off, also while the browser is still finishing a recording', async ({ page }) => {
+  // This browser never says that it is done.
+  await page.addInitScript(() => {
+    const listen = MediaRecorder.prototype.addEventListener;
+    MediaRecorder.prototype.addEventListener = function (this: MediaRecorder, type: string, listener: EventListener, options?: boolean | AddEventListenerOptions) {
+      if (type !== 'stop') listen.call(this, type, listener, options);
+    } as typeof listen;
+  });
+  await page.goto('demo');
+  const recorder = page.getByRole('region', { name: 'Recorder' });
+  await recorder.getByRole('button', { name: 'Record' }).click();
+  await expect(recorder.getByRole('status')).toHaveText('Microphone on');
+  await captureFor(page, 500);
+  await recorder.getByRole('button', { name: 'Stop' }).click();
+  await expect(recorder.getByRole('status')).toHaveText('Microphone on, finishing');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  // At once, and not only when Recstead gives up on the browser.
+  await expect(recorder.getByRole('status')).toHaveText('Microphone off', { timeout: 3_000 });
+  await assertReleased(page);
+});
+
+test('the recorder stands in the page before its script is there, and works from then on', async ({ page }) => {
+  let deliver = () => {};
+  const held = new Promise<void>(done => { deliver = done; });
+  await page.route(/\/mount\.[^/]+\.js$/, async route => { await held; await route.continue(); });
+  const asked = page.waitForRequest(/\/mount\.[^/]+\.js$/);
+  // Firefox counts the page as loaded only with that script.
+  await page.goto('', { waitUntil: 'commit' });
+  await asked;
+  const face = page.locator('.instrument');
+  await expect(face).toContainText('Microphone off00:00.0Record');
+  await expect(face).toHaveAttribute('inert');
+  const place = await face.getByText('Record', { exact: true }).boundingBox();
+  deliver();
+  await expect(face).not.toHaveAttribute('inert');
+  expect(await face.getByRole('button', { name: 'Record' }).boundingBox()).toEqual(place);
+  await face.getByRole('button', { name: 'Record' }).click();
+  await expect(face.getByRole('status')).toHaveText('Microphone on');
+});
+
 test('every page fits a 320px phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 780 });
   const addresses = (await (await page.request.get('sitemap.xml')).text()).matchAll(/<loc>https:\/\/[^/]+\/recstead\/([^<]*)<\/loc>/g);

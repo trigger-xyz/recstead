@@ -11,7 +11,7 @@ export default defineConfig(
     extends: [js.configs.recommended, ts.configs.recommended],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: { '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }] } },
-  { files: ['scripts/**/*.mjs', 'examples/**/*.mjs', 'tests/**/*.mjs', 'site/preview/*.mjs', 'eslint.config.mjs'],
+  { files: ['scripts/**/*.mjs', 'examples/**/*.mjs', 'tests/**/*.mjs', 'site/{,preview/}*.mjs', 'eslint.config.mjs'],
     extends: [js.configs.recommended],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
     rules: { 'no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }] } },

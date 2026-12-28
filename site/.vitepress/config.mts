@@ -1,8 +1,11 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type DefaultTheme } from 'vitepress';
 import { registryFiles } from '../../scripts/lib/registry.mjs';
+import { writeLlmsFiles } from '../llms.mjs';
+import { policy } from '../policy.mjs';
 
 const site = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repository = 'https://github.com/trigger-xyz/recstead';
@@ -73,7 +76,6 @@ export default defineConfig({
   },
   sitemap: { hostname: address },
   head: [
-    ['meta', { 'http-equiv': 'Content-Security-Policy', content: "default-src 'self'; connect-src 'self' blob:; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" }],
     ['link', { rel: 'preload', as: 'font', type: 'font/woff2', href: `${base}fonts/inter.woff2`, crossorigin: '' }],
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}icon.svg` }]],
   themeConfig: {
@@ -91,6 +93,8 @@ export default defineConfig({
       return directories.includes(section) ? { ...group, link: `/${section}/` } : group;
     }),
     outline: [2, 3],
+    // On a small screen. The header has a menu already.
+    sidebarMenuLabel: 'All pages',
     search: { provider: 'local', options: { disableQueryPersistence: true } },
     socialLinks: [{ icon: 'github', link: repository }],
     // This function is sent to the browser as text, so it can only read the page. transformPageData sets the address.
@@ -106,9 +110,12 @@ export default defineConfig({
     server: { fs: { allow: [resolve(site, '..')] } },
   },
   transformHtml(html, id) {
-    // The fallback page normally has an empty body until the router runs.
-    if (basename(id) === '404.html') return html.replace('</body>',
-      `<noscript><main class="missing"><h1>Page not found.</h1><a href="${base}">Back to Recstead</a></main></noscript></body>`);
+    const scripts = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)]
+      .map(([, code = '']) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`);
+    // A policy counts only for what comes after it.
+    const page = html.replace(/<meta charset="[^"]+">/, `$&<meta http-equiv="Content-Security-Policy" content="${policy([...new Set(scripts)])}">`);
+    // The body of the fallback page is empty until the router runs. This shows if it does not.
+    return basename(id) === '404.html' ? page.replace('</body>', `<main class="missing fallback"><h1>Page not found.</h1><p><a class="start-link" href="${base}">Back to Recstead</a></p></main></body>`) : page;
   },
   transformPageData(page) {
     const path = page.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '');
@@ -131,34 +138,15 @@ export default defineConfig({
       ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
     );
   },
-  async buildEnd({ outDir }) { await Promise.all([writeLlmsFiles(outDir), writeRegistry(join(outDir, 'r'))]); },
+  async buildEnd({ outDir }) { await Promise.all([writeLlmsFiles({ outDir, site, address, description, sections: sections() }), writeRegistry(join(outDir, 'r'))]); },
 });
 
-/** The pages as Markdown for language models: llms.txt lists them, llms-full.txt and one .md file per page hold them. */
-async function writeLlmsFiles(outDir: string): Promise<void> {
-  const index = [`# Recstead\n\n> ${description}\n`];
-  const full: string[] = [];
-  for (const { text: section, items } of sidebar) {
-    index.push(`## ${section}\n`);
-    const directory = items[0].link.split('/')[1];
-    const pages = [...items];
-    if (directories.includes(directory)) pages.unshift({ text: section ?? directory, link: `/${directory}/index` });
-    if (section === 'Guide') pages.push({ text: 'Demo', link: '/demo' });
-    for (const { link } of pages) {
-      const source = await readFile(join(site, `${link}.md`), 'utf8');
-      const [, frontmatter = '', body = ''] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(source) ?? [];
-      const field = (name: string) => new RegExp(`^${name}: (.+)$`, 'm').exec(frontmatter)?.[1];
-      // The site's own components are nothing to read.
-      const markdown = `${(await expandIncludes(body, dirname(join(site, link)))).replace(/^<(?:Component|Record|Browser|Vue)\w+(?: .*)?\/>\n\n/gm, '').trim()}\n`;
-      index.push(`- [${field('title')}](${address}${link.slice(1)}.md): ${field('description')}`);
-      full.push(markdown);
-      await writeFile(join(outDir, `${link}.md`), markdown);
-    }
-    index.push('');
-  }
-  await writeFile(join(outDir, 'llms.txt'), index.join('\n'));
-  await writeFile(join(outDir, 'llms-full.txt'), full.join('\n\n'));
-}
+/** Every page, in the order of the sidebar, with those that are not in it. */
+const sections = () => sidebar.map(({ text: title = '', items: pages }) => {
+  const directory = pages[0].link.split('/')[1];
+  if (directories.includes(directory)) return { title, pages: [{ text: title, link: `/${directory}/index` }, ...pages] };
+  return { title, pages: title === 'Guide' ? [{ text: 'Home', link: '/index' }, ...pages, { text: 'Demo', link: '/demo' }] : pages };
+});
 
 /** The components for shadcn's command line, which can also install them from this site. */
 async function writeRegistry(folder: string): Promise<void> {
@@ -166,21 +154,4 @@ async function writeRegistry(folder: string): Promise<void> {
   for (const [name, content] of Object.entries(await registryFiles(resolve(site, '..')))) {
     await writeFile(join(folder, `${name}.json`), JSON.stringify(content, null, 2));
   }
-}
-
-/** Resolve VitePress's include comments, with an optional region, as the site itself shows them. */
-async function expandIncludes(text: string, from: string): Promise<string> {
-  let result = '';
-  let last = 0;
-  for (const match of text.matchAll(/<!--@include: ([^#\s]+)(?:#(\w+))?\s*-->/g)) {
-    let included = await readFile(resolve(from, match[1]), 'utf8');
-    if (match[2]) {
-      const region = new RegExp(`<!-- #region ${match[2]} -->\\n([\\s\\S]*?)<!-- #endregion ${match[2]} -->`).exec(included);
-      if (!region) throw new Error(`${match[1]} has no region ${match[2]}.`);
-      included = region[1];
-    }
-    result += text.slice(last, match.index) + included.trim();
-    last = match.index + match[0].length;
-  }
-  return result + text.slice(last);
 }

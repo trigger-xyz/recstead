@@ -8,7 +8,7 @@ import ComponentPicture from './ComponentPicture.vue';
 import ComponentPreview from './ComponentPreview.vue';
 import RecorderDemo from './RecorderDemo.vue';
 import RecordingTool from './RecordingTool.vue';
-import VueRecorder from '../../demo/vue/VoiceRecorder.vue';
+import VueRecorder from './VueRecorder.vue';
 import './style.css';
 
 export default {

@@ -203,5 +203,5 @@ To keep or send the audio itself, use the [voice recorder](voice-recorder.md).
 
 - People press the check mark when they are done. With one more line it can [end by itself when they stop talking](../recipes/stop-on-silence.md#with-the-voice-input-component).
 - The words appear when the recording ends, not while the person speaks. Live captions need a streaming speech service.
-- Browsers give a page the microphone only [on HTTPS and on `localhost`](../problems/no-media-devices.md). A frame needs `allow="microphone"`, and a `Permissions-Policy` header [must not forbid it](../problems/permission-errors.md#a-header-forbids-it).
+- Browsers give a page the microphone only in a [secure context](../problems/no-media-devices.md), usually HTTPS or `localhost`. A frame needs `allow="microphone"`, and a `Permissions-Policy` header [must not forbid it](../problems/permission-errors.md#a-header-forbids-it).
 - The checks run in Chromium, Firefox and WebKit with generated audio. [Safari itself and mobile devices are not verified](../guide/testing.md#not-verified).

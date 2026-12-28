@@ -47,6 +47,10 @@
 }
 .VPSidebar .VPSidebarItem.level-1.is-active > .item .text { font-weight: 590; }
 .VPSidebar .group + .group { padding-top: 20px; }
+@media (max-width: 959px) {
+  /* Closed, it lies beside the screen, where the Tab key must not find it. */
+  .VPSidebar:not(.open) { visibility: hidden; transition: opacity .5s, transform .25s ease, visibility 0s .25s; }
+}
 .VPDocAsideOutline .outline-link { font-size: 13px; }
 .VPDoc .component-preview { box-shadow: 0 3px 6px #00000006; }
 .directory .vp-doc ul { list-style: none; padding: 0; }

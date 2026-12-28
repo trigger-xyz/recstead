@@ -1,11 +1,11 @@
 ---
 title: Voice notes app with Next.js
-description: A small, complete app that records voice notes and writes down what was said. Put it on Vercel in a few minutes, without an API key. The notes stay in the browser.
+description: A small, complete app that records voice notes and writes down what was said. It keeps the notes in the browser, and sends the sound through your server to a speech model.
 ---
 
 # Voice notes app with Next.js
 
-Say it, and read it later. This starter is a complete app: it records on a phone or a computer and keeps the notes in the browser. Their sound goes through your server to a speech model, which writes down what was said.
+Say it, and read it later. This starter is a complete app: it records your voice and keeps the notes in the browser. Their sound goes through your server to a speech model, which writes down what was said.
 
 <ComponentPicture name="voice-notes" still :width="544" :height="504" alt="The app. At the top a recording is running, with a waveform and the time. Below it are two notes, each with the date, the text and a player." />
 
@@ -42,6 +42,8 @@ The [source](https://github.com/trigger-xyz/recstead/tree/main/templates/voice-n
 The notes are on one device. A browser may delete them when space runs out. Safari also [deletes them](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/) after seven days on which it was used and this site was not, unless the site is on the home screen. For notes that must last, give the four functions in `lib/notes.ts` a database on your server.
 
 A note ends after three minutes, or after 4 MB, because Vercel accepts little more in one request.
+
+Our checks use the app in Chromium on a computer. We have not tested it on phones.
 
 ## Make it yours
 

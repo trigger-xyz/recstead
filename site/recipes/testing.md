@@ -340,7 +340,7 @@ If your code reads `MediaRecorder` while it loads, `beforeEach` comes too late. 
 ## What such a test does not tell you
 
 - Neither kind records a person. Whether speech is loud and clear enough takes a real microphone.
-- The stand-ins always deliver WebM. Safari and Firefox record [other formats](../problems/recording-formats.md), and only a real browser shows whether your server takes them.
+- The stand-ins always deliver WebM. Other browsers record [other formats](../problems/recording-formats.md), and only a real one shows whether your server takes them.
 - Playwright's WebKit is close to Safari, but not the same program. [Open a page of yours in Safari](../problems/browser-test.md) once before a release.
 
 ## With Recstead

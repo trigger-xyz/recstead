@@ -105,7 +105,7 @@ import { useRecorder } from 'recstead/react';
 
 export function Transcriber() {
   const [text, setText] = useState('');
-  const [problem, setProblem] = useState('');
+  const [upload, setUpload] = useState<'none' | 'sending' | 'failed'>('none');
   const recorder = useRecorder(
     {
       audioBitsPerSecond: 32_000,
@@ -123,7 +123,7 @@ export function Transcriber() {
 
   async function transcribe({ blob, mimeType }: RecordingResult) {
     setText('');
-    setProblem('');
+    setUpload('sending');
     try {
       const answer = await fetch('/api/transcribe', {
         method: 'POST',
@@ -132,8 +132,9 @@ export function Transcriber() {
       });
       if (!answer.ok) throw new Error(`The server answered ${answer.status}`);
       setText((await answer.json() as { text: string }).text);
+      setUpload('none');
     } catch {
-      setProblem('The recording could not be transcribed.');
+      setUpload('failed');
     }
   }
 
@@ -141,13 +142,17 @@ export function Transcriber() {
 
   return (
     <div>
-      <button onClick={() => void toggle().catch(() => {})}>
+      <button
+        disabled={upload === 'sending'}
+        onClick={() => void toggle().catch(() => {})}
+      >
         {recording ? 'Stop' : 'Record'}
       </button>
       {recorder.error && <p role="alert">{recorder.error.message}</p>}
-      {problem && result && (
+      {upload === 'sending' && <p role="status">Writing it down…</p>}
+      {upload === 'failed' && result && (
         <p role="alert">
-          {problem}{' '}
+          The recording could not be transcribed.{' '}
           <button onClick={() => void transcribe(result)}>Try again</button>
         </p>
       )}
@@ -157,10 +162,11 @@ export function Transcriber() {
 }
 ```
 
-Three details matter here:
+Four details matter here:
 
 - **The upload starts from the `result` event**, not from the click on Stop. A recording that ends by itself at the three-minute limit is sent too.
 - **The recording survives a failed request.** "Try again" sends the same audio, so nobody has to repeat what they said.
+- **One recording at a time.** The button waits for the answer. Otherwise a slow answer to the first recording could replace the text of the second.
 - **The limits match the server.** Vercel functions accept 4.5 MB by default. At 32 kbit/s, three minutes of speech take about 0.7 MB, but a browser may ignore that rate: WebKit 27.2 recorded at about 170 kbit/s when we asked for 32. Three minutes fit in 4 MiB even then. If a recording ever grows past `maxBytes`, it fails with `BUFFER_LIMIT` instead of being sent cut short.
 
 ## With the AI SDK

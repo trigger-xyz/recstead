@@ -11,7 +11,7 @@ Recstead records the microphone in the browser and gives you the finished audio 
 
 ## Where it works
 
-Recording needs a page [served over HTTPS, or `localhost`](../problems/no-media-devices.md), and a browser with `MediaRecorder`. Importing Recstead on a server is safe: nothing touches a browser API until you call `start()`.
+Recording needs a [secure context](../problems/no-media-devices.md), usually HTTPS or `localhost`, and a browser with `MediaRecorder`. Importing Recstead on a server is safe: nothing touches a browser API until you call `start()`.
 
 The hooks need React 18 or 19. The package also fits projects that are not new: it has CommonJS files, so Jest loads it [without settings](../recipes/testing.md), and its types work from TypeScript 4.5 on.
 

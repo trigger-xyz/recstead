@@ -123,7 +123,7 @@ It also stops a model that repeats itself. `transcribe-in-browser.ts` puts sever
 
 ## How good it is
 
-The share of words that were wrong in 439 readings by 48 people:
+We measured this and the times below once, in December 2026. This is the share of words that were wrong in 439 readings by 48 people:
 
 | Language | whisper-base, 80 MB | whisper-small, 250 MB |
 | --- | ---: | ---: |

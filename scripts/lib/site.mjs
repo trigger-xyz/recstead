@@ -21,8 +21,9 @@ export async function serveSite() {
     void (async () => {
       const path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
       const file = path.startsWith(BASE) && !path.includes('..') ? fileFor(path.slice(BASE.length)) : null;
-      response.writeHead(file ? 200 : 404, { 'Content-Type': `${TYPES[extname(file ?? '.html')] ?? 'text/plain'}; charset=utf-8` });
-      response.end(await readFile(join(output, file ?? '404.html')));
+      const shown = file ?? '404.html';
+      response.writeHead(file ? 200 : 404, { 'Content-Type': `${TYPES[extname(shown)] ?? 'text/plain'}; charset=utf-8` });
+      response.end(await readFile(join(output, shown)));
     })();
   });
   await new Promise(done => { server.listen(0, '127.0.0.1', () => done(undefined)); });

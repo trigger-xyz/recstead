@@ -227,8 +227,17 @@ try {
   await page.getByRole('button', { name: 'Stop' }).click();
   await page.getByRole('button', { name: 'Try again' }).waitFor();
   apiFails = false;
+  // Until the answer is there, nobody can make another recording, whose text a late one would replace.
+  let answer = () => {};
+  /** @type {Promise<void>} */
+  const waiting = new Promise(done => { answer = done; });
+  await page.route('**/api/transcribe', async route => { await waiting; await route.continue(); });
   await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('status').filter({ hasText: 'Writing it down' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Record' }).isDisabled(), true, 'The recipe must take one recording at a time.');
+  answer();
   await page.getByText('Words from the recording').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Record' }).isEnabled(), true);
   assert.deepEqual(await captured(), ['ended'], 'The recipe must ask for the microphone once and release it.');
   assert.equal(transcriptions.length, 2);
   /** @type {Buffer[]} */

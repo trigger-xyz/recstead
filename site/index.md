@@ -11,7 +11,7 @@ titleTemplate: Recstead
 <div class="pitch">
 <h1>Microphone<br> recording for<br> the web<span>.</span></h1>
 
-A library for React, Next.js and TypeScript. Recstead returns a complete audio file and releases the mic when you stop.
+For React, Next.js and plain TypeScript. You get a file you can play back, and the microphone goes off when people stop or leave the page.
 
 <div class="intro-actions">
 <a class="start-link" href="./guide/start">Get started <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 10h15m-6-6 6 6-6 6"/></svg></a>
@@ -138,7 +138,7 @@ npx shadcn@latest add trigger-xyz/recstead/voice-recorder
 
 ## What goes wrong with MediaRecorder
 
-Starting a recording takes a few lines. Finishing it takes more work. Here’s what Recstead handles for you.
+Browsers differ in what they record, and leave some things out. Here’s what Recstead handles for you.
 
 [Browse recording problems →](./problems/index.md)
 
@@ -149,7 +149,7 @@ Starting a recording takes a few lines. Finishing it takes more work. Here’s w
 
 Browsers leave the duration and index out of WebM recorded in chunks. Recstead adds both so players can seek.
 
-### [Firefox recordings won’t play in Chrome](./problems/firefox-webm.md)
+### [Firefox WebM won’t play in Chrome](./problems/firefox-webm.md)
 
 Recstead repairs the missing index in Firefox WebM files. You can also fix files you already have.
 
@@ -159,7 +159,7 @@ Stopping a recorder leaves the microphone running. Recstead releases it even if 
 
 ### [The server refuses the file](./problems/recording-formats.md)
 
-The format depends on the browser. Recstead gives you the real MIME type and a matching file name.
+The format depends on the browser. Recstead gives you the type that the browser reports, and a matching file name.
 
 ### [The end is missing](./guide/api.md)
 

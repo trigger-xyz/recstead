@@ -74,6 +74,8 @@ body { letter-spacing: -.012em; }
 .VPNavBar.home .divider-line { background-color: var(--vp-c-divider); }
 .VPNavBar .VPNavBarMenuLink { font-weight: 530; }
 .VPNavBar .VPNavBarMenuLink.active { box-shadow: inset 0 -2px var(--accent); }
+/* The menu comes first, on the screen and, in browsers that know reading-flow, with the Tab key. */
+.VPNavBar .content-body { reading-flow: flex-visual; }
 .VPNavBar .VPNavBarMenu { order: -1; justify-content: flex-start; }
 .VPNavBar:not(.has-sidebar) .VPNavBarMenu { margin-left: clamp(20px, 4vw, 68px); }
 .VPNavBar .VPNavBarSearchButton:hover { color: var(--vp-c-brand-1); }
@@ -119,14 +121,30 @@ body { letter-spacing: -.012em; }
 @media (max-width: 490px) {
   .wordmark { width: 100%; }
 }
+/* Contrast themes replace every background colour, and these shapes consist of nothing else. */
+@media (forced-colors: active) {
+  :is([class^='vpi-'], [class*=' vpi-']):not(.bg), .VPNavBarHamburger :is(.top, .middle, .bottom),
+  .recorder-actions .primary span, .recorder-microphone::before, .section-label::before {
+    forced-color-adjust: none;
+    background-color: ButtonText;
+  }
+  .VPSwitch .check, .start-link { border: 1px solid; }
+  .VPSwitch .check [class*='vpi-'] { top: 2px; inset-inline-start: 2px; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
 }
+/* In place of a page that the router did not draw within a second and a half. */
+.fallback { animation: 1.5s steps(1) appear; }
+@keyframes appear { from { visibility: hidden; } }
+#app:not(:empty) ~ .fallback { display: none; }
 .plain-menu { display: none; }
 @media (scripting: none) {
   .VPNavBar .VPNavBarSearch, .VPNavBar .VPNavBarHamburger, .VPNavBar .VPNavBarAppearance,
-  .VPNavBar .VPNavBarExtra, .VPLocalNav, .copy, .install button { display: none; }
+  .VPNavBar .VPNavBarExtra, .VPLocalNav, .copy, .install button, .component-preview,
+  .recording-tool :is(.buttons, .fields), .voice-recorder { display: none; }
   .install { padding-right: 10px; }
+  .fallback { animation: none; }
 }
 @media (scripting: none) and (max-width: 959px) {
   .plain-menu { display: block; position: absolute; right: 12px; top: 12px; padding: 8px 16px; background: var(--vp-c-bg); }

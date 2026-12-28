@@ -36,12 +36,13 @@ export function RecorderDemo() {
   }
 
   // A browser may keep a page that was left, for the way back. It does not go on listening there.
+  const listening = running || status === 'stopping';
   useEffect(() => {
-    if (!running) return;
+    if (!listening) return;
     const leave = () => { void recorder.cancel().catch(() => {}); };
     window.addEventListener('pagehide', leave);
     return () => window.removeEventListener('pagehide', leave);
-  }, [running, recorder.cancel]);
+  }, [listening, recorder.cancel]);
 
   if (!supported) return <p className="recorder-note">This browser, or this page’s address, does not allow microphone recording.</p>;
 

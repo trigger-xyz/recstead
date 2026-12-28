@@ -29,6 +29,7 @@
   align-items: center;
   gap: 12px;
 }
+.intro-actions { flex-wrap: wrap; }
 .start-link, .install {
   width: fit-content;
   height: 52px;

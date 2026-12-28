@@ -97,7 +97,9 @@ test('the composable for Vue ends with its component, and <KeepAlive> keeps only
         outside: () => { const scope = effectScope(); return { ...scope.run(() => useRecorder()), stop: () => { scope.stop(); } }; },
       };` },
   });
-  await page.addScriptTag({ content: script?.text ?? '' });
+  // The policy of the site lets only files of its own run.
+  await page.route('**/composable.js', route => route.fulfill({ contentType: 'text/javascript', body: script?.text ?? '' }));
+  await page.addScriptTag({ url: new URL('composable.js', page.url()).href });
   const status = () => page.evaluate(() => window.vueTest.recorder().getSnapshot().status);
   const start = () => page.evaluate(async () => { await window.vueTest.recorder().start(); });
   const show = (shown: boolean) => page.evaluate(shown => { window.vueTest.shown.value = shown; }, shown);

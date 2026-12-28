@@ -60,6 +60,7 @@ async function copy(): Promise<void> {
 <template>
   <section class="recording-tool browser-test" aria-label="Test this browser" :data-step="step" :data-findings="JSON.stringify(findings)">
     <p class="title">Test this browser</p>
+    <noscript><p>Enable JavaScript to run the test.</p></noscript>
     <div class="buttons">
       <button type="button" class="main" :aria-disabled="step === 'running'" @click="run('microphone')">Test with the microphone</button>
       <button type="button" :aria-disabled="step === 'running'" @click="run('tone')">Without it, with a tone</button>

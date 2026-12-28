@@ -1,9 +1,15 @@
+<script lang="ts">
+/** Until the first recorder is set up. Only that one can stand in the built page already. */
+let first = true;
+</script>
+
 <script setup lang="ts">
 import { inject, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
 
 const host = useTemplateRef<HTMLElement>('host');
-// In the built page the recorder is there from the start, and its script takes over later.
-const face = inject('recorder', '');
+// In the built page the recorder is there from the start. It stays as it is until the script draws it again.
+const face = import.meta.env.SSR ? inject('recorder', '') : first ? document.querySelector('.instrument')?.innerHTML ?? '' : '';
+first = false;
 const works = ref(false);
 let unmount: (() => void) | undefined;
 onMounted(async () => {

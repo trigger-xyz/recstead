@@ -47,6 +47,7 @@ onUnmounted(() => { run++; clear(); });
 <template>
   <section class="recording-tool" :aria-label="title">
     <p class="title">{{ title }}</p>
+    <noscript><p>Enable JavaScript to use this tool.</p></noscript>
     <div class="fields">
       <label>
         {{ to === 'wav' ? 'Your recording' : 'Your WebM file' }}

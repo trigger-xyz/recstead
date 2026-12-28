@@ -33,9 +33,10 @@ site.close();
 async function checkLinks() {
   const files = (await readdir(output, { recursive: true })).map(name => name.replaceAll('\\', '/'));
   const pages = files.filter(name => name.endsWith('.html'));
+  const copies = files.filter(name => name.endsWith('.md'));
   /** @type {Map<string, string>} */
   const contents = new Map();
-  for (const name of [...pages, 'llms.txt', 'sitemap.xml']) contents.set(name, await readFile(join(output, name), 'utf8'));
+  for (const name of [...pages, ...copies, 'llms.txt', 'llms-full.txt', 'sitemap.xml']) contents.set(name, await readFile(join(output, name), 'utf8'));
   // These files link to the published site.
   for (const name of ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'docs/testing.md', 'skills/recstead/SKILL.md']) contents.set(name, await readFile(name, 'utf8'));
   /** @type {string[]} */
@@ -43,7 +44,9 @@ async function checkLinks() {
   let links = 0;
   for (const [name, text] of contents) {
     // In the pages also the addresses in meta elements, such as the picture for a shared link.
-    const found = name.endsWith('.html') ? [...text.matchAll(/\s(?:(?:href|src|srcset)="([^"]*)"|content="(https:[^"]*)")/g)] : [...text.matchAll(/(https:[^)<>"\s]+)/g)];
+    const found = name.endsWith('.html') ? [...text.matchAll(/\s(?:(?:href|src|srcset)="([^"]*)"|content="(https:[^"]*)")/g)]
+      : copies.includes(name) ? [...text.replace(/^```.*\n[\s\S]*?^```$/gm, '').matchAll(/\]\(([^)\s]+)\)/g)]
+        : [...text.matchAll(/(https:[^)<>"\s]+)/g)];
     for (const [, attribute, content] of found) {
       const link = attribute ?? content ?? '';
       const url = new URL(link.replaceAll('&amp;', '&'), ADDRESS + name.replace(/(?:index)?\.html$/, ''));
@@ -54,9 +57,18 @@ async function checkLinks() {
       links++;
       const target = fileFor(url.pathname.slice(BASE.length));
       if (!target) broken.push(`${name}: ${link}`);
-      else if (url.hash && !contents.get(target)?.includes(`id="${decodeURIComponent(url.hash.slice(1))}"`)) broken.push(`${name}: ${link} has no such heading`);
+      else if (url.hash && !contents.get(target.replace(/\.md$/, '.html'))?.includes(`id="${decodeURIComponent(url.hash.slice(1))}"`)) broken.push(`${name}: ${link} has no such heading`);
     }
   }
+  // The file with all pages lies elsewhere than they do, so its links have to be whole.
+  for (const [, link] of (contents.get('llms-full.txt') ?? '').replace(/^```.*\n[\s\S]*?^```$/gm, '').matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) broken.push(`llms-full.txt: ${link} is relative`);
+  // Search engines take the canonical address for the page's own.
+  const own = [...(contents.get('sitemap.xml') ?? '').matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, address = '']) => address);
+  for (const address of own) {
+    const page = contents.get(fileFor(address.slice(ADDRESS.length)) ?? '') ?? '';
+    for (const tag of [`<link rel="canonical" href="${address}">`, `<meta property="og:url" content="${address}">`]) if (!page.includes(tag)) broken.push(`${address} has no ${tag}`);
+  }
+  assert.equal(own.length, pages.length - 2, 'Every page but the one for errors and the previews belongs into the sitemap.');
   assert.deepEqual(broken, [], `Broken links in the site:\n${broken.join('\n')}`);
   assert(links > 100, 'The link check found too few links to be trusted.');
   console.log(`Site: ${pages.length} pages, ${links} internal links checked.`);
