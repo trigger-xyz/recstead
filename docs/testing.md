@@ -83,6 +83,8 @@ No check uses a physical microphone, answers a real permission prompt or observe
 
 Recstead fails with a typed error when the environment lacks the APIs it needs. It makes no promise beyond the engines in the table.
 
+See for yourself what your browser records, and what Recstead makes of it: open the [browser test](https://trigger-xyz.github.io/recstead/problems/browser-test). Once a week a [workflow of its own](https://github.com/trigger-xyz/recstead/actions/workflows/devices.yml) opens the same page in Safari, on a simulated iPhone and in Chrome on an emulated Android phone. The sound is a tone there, and no release waits for the result.
+
 ## Run the checks
 
 Use Node.js 22.22.2 or newer in the 22.x line, 24.15 or newer in the 24.x line, or 26 and newer.

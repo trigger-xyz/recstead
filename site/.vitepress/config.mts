@@ -30,6 +30,7 @@ const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string
     { text: 'Voice input for assistant-ui', link: '/recipes/assistant-ui' },
     { text: 'Stop on silence', link: '/recipes/stop-on-silence' },
     { text: 'Record WAV', link: '/recipes/wav' },
+    { text: 'Vue and Nuxt', link: '/recipes/vue' },
   ] },
   { text: 'Browser recording problems', items: [
     { text: 'Duration is Infinity', link: '/problems/no-duration' },
@@ -38,6 +39,7 @@ const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string
     { text: 'Microphone stays on', link: '/problems/microphone-stays-on' },
     { text: 'mediaDevices is undefined', link: '/problems/no-media-devices' },
     { text: 'NotAllowedError', link: '/problems/permission-errors' },
+    { text: 'Test your browser', link: '/problems/browser-test' },
   ] },
   { text: 'Other libraries', items: [
     { text: 'React recorders compared', link: '/compare/react-audio-recorders' },
@@ -115,7 +117,7 @@ async function writeLlmsFiles(outDir: string): Promise<void> {
       const [, frontmatter = '', body = ''] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(source) ?? [];
       const field = (name: string) => new RegExp(`^${name}: (.+)$`, 'm').exec(frontmatter)?.[1];
       // The site's own components are nothing to read.
-      const markdown = `${(await expandIncludes(body, dirname(join(site, link)))).replace(/^<(?:Component\w+|Record\w+) .*\/>\n\n/gm, '').trim()}\n`;
+      const markdown = `${(await expandIncludes(body, dirname(join(site, link)))).replace(/^<(?:Component|Record|Browser|Vue)\w+(?: .*)?\/>\n\n/gm, '').trim()}\n`;
       index.push(`- [${field('title')}](${address}${link.slice(1)}.md): ${field('description')}`);
       full.push(markdown);
       await writeFile(join(outDir, `${link}.md`), markdown);

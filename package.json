@@ -28,6 +28,7 @@
     "react-hooks",
     "react-voice-recorder",
     "recorder",
+    "shadcn",
     "speech-to-text",
     "transcription",
     "typescript",
@@ -35,6 +36,7 @@
     "voice-message",
     "voice-notes",
     "voice-recorder",
+    "vue",
     "wav",
     "webm",
     "webm-duration"
@@ -107,6 +109,7 @@
     "check:consumers": "node scripts/check-consumers.mjs",
     "check:site": "node scripts/check-site.mjs",
     "check:registry": "node scripts/check-registry.mjs",
+    "check:devices": "node scripts/check-devices.mjs",
     "compare": "node scripts/compare-recorders.mjs",
     "site": "npm run build && npm --prefix site run dev"
   },

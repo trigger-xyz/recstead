@@ -126,6 +126,8 @@ export const discard = () => recorder.cancel();
 export const close = () => recorder.dispose();
 ```
 
+For Vue and Nuxt, [one composable](https://trigger-xyz.github.io/recstead/recipes/vue) is all it takes.
+
 ## Fix or convert any recording
 
 Two functions also work on recordings from your own `MediaRecorder`, or on files that you have already stored. The first runs in Node.js too:

@@ -8,8 +8,12 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer
 const tracked = new Set(git('ls-files', '-z').split('\0').filter(Boolean));
 const candidates = new Set([...tracked, ...git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean)]);
 const forbidden = /^(?:\.private|work|outputs|m0|node_modules|\.artifacts)(?:\/|$)|(?:^|\/)\.env(?:\.|$)|(?:^|\/)\.npmrc$/;
+/** This file shows which settings there are. Each line is empty, a comment, or a name without a value. */
+const example = /(^|\/)\.env\.example$/;
+const harmless = /^\s*(?:#.*|(?:export\s+)?[\w.-]+\s*=\s*(?:""|''|``)?\s*(?:#.*)?)?$/;
 /** @param {string} name @param {string} text @param {string} location */
 function inspect(name, text, location) {
+  assert(!example.test(name) || text.split(/\r?\n/).every(line => harmless.test(line)), `A setting has a value in ${location}: ${name}`);
   // Home directories on macOS, Linux and Windows, the last also as written in JSON.
   assert(!/\/(?:Users|home)\/[^/\s]+\/|[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"']+\\/.test(text), `Personal absolute path in ${location}: ${name}`);
   assert(!/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/.test(text), `Private key in ${location}: ${name}`);
@@ -17,7 +21,7 @@ function inspect(name, text, location) {
 }
 const root = realpathSync('.');
 for (const name of candidates) {
-  assert(/(?:^|\/)\.env\.example$/.test(name) || !forbidden.test(name), `Private or generated material is visible to Git: ${name}`);
+  assert(!forbidden.test(name.replace(example, '$1example')), `Private or generated material is visible to Git: ${name}`);
   // Check the index too: a clean worktree file must not mask staged private data.
   if (tracked.has(name)) inspect(name, git('show', `:${name}`), 'Git index');
   if (!existsSync(name)) continue;

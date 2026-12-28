@@ -98,6 +98,9 @@ async function playTwice(page: Page, files: string[], preload?: 'auto' | 'none',
     const play = async (): Promise<Play> => {
       const events = new Set<string>();
       let promise = 'pending';
+      // Where it plays. After the first time the player still stands at the end.
+      let start = Infinity;
+      player.ontimeupdate = () => { start = Math.min(start, player.currentTime); };
       // A player pauses itself at the end, also when it then does not send "ended".
       const over = new Promise(done => {
         for (const name of ['pause', 'ended', 'error']) player.addEventListener(name, () => { events.add(name); done(name); }, { once: true });
@@ -106,7 +109,7 @@ async function playTwice(page: Page, files: string[], preload?: 'auto' | 'none',
       player.play().then(() => { promise = 'resolved'; }, (reason: Error) => { promise = reason.message; });
       await over;
       await new Promise(done => { setTimeout(done, 300); });
-      return { complete: player.currentTime > 4 && !player.error, toldTheEnd: events.has('ended'), promise, error: player.error?.message ?? '' };
+      return { complete: start < 1 && player.currentTime > 4 && !player.error, toldTheEnd: events.has('ended'), promise, error: player.error?.message ?? '' };
     };
     return { first: await play(), second: await play() };
   })), [files, preload, seconds] as const);

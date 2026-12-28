@@ -9,7 +9,7 @@ import { join } from 'node:path';
  */
 export function firefoxHome() {
   if (process.platform !== 'darwin') return {};
-  const home = join(tmpdir(), 'recstead-firefox');
+  const home = process.env.CFFIXED_USER_HOME ?? join(tmpdir(), 'recstead-firefox');
   mkdirSync(home, { recursive: true });
   return { env: { ...process.env, CFFIXED_USER_HOME: home } };
 }

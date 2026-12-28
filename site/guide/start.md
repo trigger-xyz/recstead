@@ -31,5 +31,6 @@ This gives your agent a short guide: which part to use for what, how the browser
 - [Record and transcribe](../recipes/transcribe.md): a Next.js route that turns speech into text
 - [Speech to text in the browser](../recipes/transcribe-in-browser.md): the same without a server, on the visitor's device
 - [Voice input for assistant-ui](../recipes/assistant-ui.md): an adapter that turns on its microphone button
+- [Vue and Nuxt](../recipes/vue.md): one composable, and a recorder made with it
 - [API reference](api.md): every option, command, state and error code
 - [Moving from another library](../compare/react-audio-recorders.md): how the React recorders compare, and replacements with the same interface

@@ -6,7 +6,8 @@ export default function Page() {
       <header>
         <h1 className="text-2xl font-semibold">Voice notes</h1>
         <p className="text-sm text-muted-foreground">
-          Say it, and read it later. Notes stay in this browser.
+          Say it, and read it later. Notes stay in this browser. Only their
+          sound goes to a speech model, to be written down.
         </p>
       </header>
       <Notes />

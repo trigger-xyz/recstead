@@ -16,6 +16,11 @@ body:
       description: Of Recstead, the browser, the operating system, and your framework if you use one
     validations:
       required: true
+  - type: textarea
+    id: browser
+    attributes:
+      label: Results of the browser test
+      description: Open https://trigger-xyz.github.io/recstead/problems/browser-test in the browser that has the problem, and paste what "Copy the results" gives you
   - type: input
     id: error
     attributes:

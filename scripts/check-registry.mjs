@@ -40,6 +40,9 @@ let abandoned = 0;
 let patience = Promise.resolve();
 /** Whether the speech service refuses. */
 let broken = false;
+/** Hold the gateway's answer back until this settles. */
+let gatewayWaits = Promise.resolve();
+let release = () => {};
 /** The keys that the gateway refuses. Each application there has one of its own. @type {Set<string | undefined>} */
 const refused = new Set();
 // One server for what is missing outside the applications. To them it is the speech service, and the AI Gateway. To npm it
@@ -66,6 +69,7 @@ const outside = createServer((request, response) => {
       const { audio, mediaType } = JSON.parse((await bodyOf(request)).toString());
       const { authorization } = request.headers;
       gateway.push({ type: mediaType, audio, model: request.headers['ai-model-id'], key: authorization });
+      if (authorization === 'Bearer notes-key') await gatewayWaits;
       response.writeHead(refused.has(authorization) ? 401 : 200, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify(refused.has(authorization) ? { error: { message: 'The key is wrong', type: 'authentication_error' } } : { text: `Recording ${sentWith(authorization).length}.`, segments: [], warnings: [] }));
     } else { response.writeHead(302, { Location: `https://registry.npmjs.org${request.url}` }); response.end(); }
@@ -230,13 +234,18 @@ try {
     const [password, key] = ['a stand-in: pässword', 'Bearer notes-key'];
     const { origin } = await serve(folder, { NOTES_PASSWORD: password, AI_GATEWAY_API_KEY: 'notes-key' });
     // Nobody without the password gets in, and least of all to the route that costs money.
-    for (const path of ['/', '/api/transcribe', '/anything']) for (const credentials of ['', 'me:wrong', `me:${password} `, password]) {
+    for (const path of ['/', '/api/transcribe', '/icon.svg/anything']) for (const credentials of ['', 'me:wrong', `me:${password} `, password]) {
       const headers = new Headers(credentials ? [['Authorization', `Basic ${Buffer.from(credentials).toString('base64')}`]] : []);
       assert.equal((await fetch(origin + path, { method: path.startsWith('/api') ? 'POST' : 'GET', headers })).status, 401, `${path} with "${credentials}"`);
     }
-    assert.equal((await fetch(`${origin}/manifest.webmanifest`)).status, 200);
+    for (const path of ['/manifest.webmanifest', '/icon.svg', '/apple-icon.png']) assert.equal((await fetch(origin + path)).status, 200, path);
+    // A browser adds the password also to what another site sends. During development there is none, and other sites are still refused.
+    const { origin: inDevelopment } = await serve(folder, { NOTES_PASSWORD: '' }, 'dev');
+    for (const [at, own] of /** @type {const} */ ([[origin, { Authorization: `Basic ${Buffer.from(`me:${password}`).toString('base64')}` }], [inDevelopment, {}]]))
+      for (const [from, status] of /** @type {const} */ ([['cross-site', 403], ['same-site', 403], ['', 403], ['same-origin', 413]]))
+        assert.equal((await fetch(`${at}/api/transcribe`, { method: 'POST', headers: { ...own, ...from && { 'Sec-Fetch-Site': from } } })).status, status, `A request from "${from}"`);
     const browser = await openBrowser();
-    const context = await browser.newContext({ httpCredentials: { username: 'me', password } });
+    const context = await browser.newContext({ httpCredentials: { username: 'me', password }, permissions: ['microphone', 'clipboard-read', 'clipboard-write'] });
     const page = await context.newPage();
     /** @type {string[]} */
     const problems = [];
@@ -244,6 +253,8 @@ try {
     page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
     page.on('dialog', dialog => dialog.accept());
     const button = (/** @type {string} */ name) => page.getByRole('button', { name, exact: true });
+    const [copy, remove] = [/^Copy the text of /, /^Delete the note of /].map(name => page.getByRole('button', { name }).first());
+    const notes = page.getByRole('listitem');
     const record = async () => {
       await button('Record').click();
       await button('Stop recording').waitFor();
@@ -254,6 +265,8 @@ try {
     await page.getByText('No notes yet.').waitFor();
     await record();
     await page.getByText('Recording 1.').waitFor();
+    await copy?.click();
+    await waitFor(async () => await page.evaluate(() => navigator.clipboard.readText()) === 'Recording 1.', 'The text must be copied.');
     // The note is there after a visit, and plays.
     await page.reload();
     await page.getByText('Recording 1.').waitFor();
@@ -272,12 +285,84 @@ try {
     refused.delete(key);
     await button('Write it down').click();
     await page.getByText('Recording 3.').waitFor();
+    for (const { audio, model } of sentWith(key)) assert.deepEqual([audio.length > 500, model], [true, 'openai/gpt-transcribe']);
     for (const left of [1, 0]) {
-      await button('Delete the note').first().click();
-      await waitFor(async () => await page.getByRole('listitem').count() === left, 'The note must go.');
+      const address = await notes.first().locator('audio').getAttribute('src') ?? '';
+      await remove?.click();
+      await waitFor(async () => await notes.count() === left, 'The note must go.');
+      assert.equal(await page.evaluate(address => fetch(address).then(() => 'kept', () => 'released'), address), 'released', 'The sound of a deleted note must be released.');
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Notes', 'The keyboard must keep its place.');
     }
-    await page.reload();
+    // Deleted in another tab while the text is on its way, it does not come back.
+    gatewayWaits = new Promise(done => { release = () => done(undefined); });
+    await record();
+    await waitFor(async () => sentWith(key).length === 4, 'The recording must be sent.');
+    /** @param {'clear' | 'count'} work */
+    const inStorage = work => page.evaluate(work => new Promise(done => {
+      const opening = indexedDB.open('voice-notes', 1);
+      opening.onsuccess = () => {
+        const transaction = opening.result.transaction('notes', 'readwrite');
+        const request = transaction.objectStore('notes')[work]();
+        transaction.oncomplete = () => { opening.result.close(); done(request.result); };
+      };
+    }), work);
+    await inStorage('clear');
+    release();
     await page.getByText('No notes yet.').waitFor();
+    assert.equal(await inStorage('count'), 0, 'A deleted note must not come back.');
+    // A text that cannot be stored is not shown as if it were, and people can try again.
+    /** @param {'get' | 'delete'} method What the storage refuses until the function that this returns is called. */
+    const refuse = async method => {
+      const native = await page.evaluateHandle(method => {
+        const native = IDBObjectStore.prototype[method];
+        IDBObjectStore.prototype[method] = () => { throw new DOMException('The storage refuses', 'UnknownError'); };
+        return native;
+      }, method);
+      return () => native.evaluate((native, method) => { Object.assign(IDBObjectStore.prototype, { [method]: native }); }, method);
+    };
+    const allowText = await refuse('get');
+    await record();
+    await button('Write it down').waitFor();
+    assert.equal(await page.getByRole('status').filter({ hasText: 'The note could not be written down.' }).count(), 1);
+    await allowText();
+    await button('Write it down').click();
+    await page.getByText('Recording 6.').waitFor();
+    await remove?.click();
+    await page.getByText('No notes yet.').waitFor();
+    // Discarded while it is being stored, a note is neither kept nor sent.
+    await page.evaluate(() => {
+      const { put } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.put = function (...given) {
+        // As long as somebody asks for something, a transaction stays open.
+        const end = performance.now() + 1_000;
+        const ask = () => { if (performance.now() < end) this.count().onsuccess = ask; };
+        ask();
+        document.body.dataset.storage = 'busy';
+        this.transaction.addEventListener('complete', () => { document.body.dataset.storage = 'done'; });
+        return put.apply(this, given);
+      };
+    });
+    const discard = async () => {
+      await record();
+      await page.locator('body[data-storage=busy]').waitFor();
+      await button('Discard recording').click();
+      await button('Record').waitFor();
+      await page.locator('body[data-storage=done]').waitFor();
+    };
+    await discard();
+    await waitFor(async () => await inStorage('count') === 0, 'What was discarded must not be kept.');
+    await page.getByText('No notes yet.').waitFor();
+    // If it cannot be deleted again, it is there for everyone to see.
+    const allowDeleting = await refuse('delete');
+    await discard();
+    const alert = page.getByRole('alert').filter({ hasText: 'The note could not be deleted.' });
+    await alert.waitFor();
+    assert.deepEqual([await notes.count(), await inStorage('count')], [1, 1]);
+    await allowDeleting();
+    await remove?.click();
+    await page.getByText('No notes yet.').waitFor();
+    assert.deepEqual([await alert.count(), await inStorage('count')], [0, 0]);
+    assert.equal(sentWith(key).length, 6, 'What was discarded must not be sent.');
     await browser.close();
   }
 
@@ -781,10 +866,10 @@ async function run(command, args, cwd) {
 }
 
 /** Start a Next.js application that has been built, and wait until it answers. `log` is what it has written. @param {string} folder @param {Record<string, string>} settings */
-async function serve(folder, settings = {}) {
+async function serve(folder, settings = {}, command = 'start') {
   assert(!over, 'Another part has failed.');
   const origin = `http://127.0.0.1:${await freePort()}`;
-  const server = spawn(process.execPath, [join(folder, 'node_modules/next/dist/bin/next'), 'start', '-H', '127.0.0.1', '-p', new URL(origin).port], { cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, ...settings } });
+  const server = spawn(process.execPath, [join(folder, 'node_modules/next/dist/bin/next'), command, '-H', '127.0.0.1', '-p', new URL(origin).port], { cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, ...settings } });
   servers.push(server);
   let written = '';
   for (const stream of [server.stdout, server.stderr]) stream.setEncoding('utf8').on('data', text => { written += text; process.stdout.write(text); });

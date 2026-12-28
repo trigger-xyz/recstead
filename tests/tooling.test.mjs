@@ -41,8 +41,18 @@ test('privacy check accepts ignored local records but rejects private files in t
   assert.equal(good.status, 0, good.stderr);
   // A starter shows which settings it needs. The settings themselves stay out.
   await mkdir(join(cwd, 'starter'));
-  await writeFile(join(cwd, 'starter/.env.example'), 'KEY=\n');
-  assert.equal(check().status, 0);
+  const example = join(cwd, 'starter/.env.example');
+  await writeFile(example, `# A key: https://example.com/?a=b\r\nKEY=\r\n\r\n  # Another.\nexport OTHER=\nQUOTED=""\nEMPTY = '' # one\nNOTED= # two\n`);
+  assert.equal(check().status, 0, check().stderr);
+  for (const line of ['PASSWORD = secret', 'export PASSWORD=secret', 'PASSWORD="secret"', 'PASSWORD= "a', 'PASSWORD: secret', 'secret', '""secret']) {
+    await writeFile(example, `KEY=\n${line}\n`);
+    assert.match(check().stderr, /A setting has a value in worktree: starter\/\.env\.example/, line);
+  }
+  // A clean file does not hide what is already on its way into a commit.
+  git('add', 'starter/.env.example');
+  await writeFile(example, 'KEY=\n');
+  assert.match(check().stderr, /A setting has a value in Git index: starter\/\.env\.example/);
+  git('rm', '--cached', '--force', '--quiet', 'starter/.env.example');
   await writeFile(join(cwd, 'starter/.env.local'), 'KEY=1\n');
   assert.match(check().stderr, /Private or generated material .*\.env\.local/);
   await rm(join(cwd, 'starter/.env.local'));

@@ -166,8 +166,9 @@ export async function observeCapture(page: Page, generated = false): Promise<voi
  * reports EMPTY_OUTPUT. So the tone must also have rendered that much audio.
  */
 export async function captureFor(page: Pick<Page, 'evaluate' | 'waitForTimeout'>, ms: number): Promise<void> {
-  const before = await page.evaluate(() => window.captureTest.audioSeconds());
-  await page.waitForTimeout(ms);
+  const { before, firefox } = await page.evaluate(() => ({ before: window.captureTest.audioSeconds(), firefox: navigator.userAgent.includes('Firefox') }));
+  // Firefox's own test microphone falls behind on a busy machine, by up to a quarter of the time.
+  await page.waitForTimeout(before === null && firefox ? ms + Math.min(ms / 2, 3_000) : ms);
   if (before === null) return;
   await expect.poll(() => page.evaluate(() => window.captureTest.audioSeconds()),
     { message: `The generated tone must render ${ms} ms of audio into the recording.`, timeout: 15_000, intervals: [25, 50, 100, 250] }).toBeGreaterThanOrEqual(before + ms / 1000);

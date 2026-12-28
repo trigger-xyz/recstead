@@ -1,6 +1,6 @@
 # Voice notes
 
-Record a note on your phone or computer, and read later what you said. The recordings and texts stay in your browser. Your server only passes the sound on to a speech model.
+Record a note on your phone or computer, and read later what you said. The notes stay in your browser. Their sound goes through your server to a speech model, to be written down.
 
 Built with [Next.js](https://nextjs.org), [shadcn/ui](https://ui.shadcn.com), the [AI SDK](https://ai-sdk.dev) and [Recstead](https://trigger-xyz.github.io/recstead/), which records.
 
@@ -12,7 +12,7 @@ Vercel copies the code into a repository of yours and asks for `NOTES_PASSWORD`.
 
 There is no API key to set up. The speech model, `gpt-transcribe`, is paid from your team's credit for the [AI Gateway](https://vercel.com/docs/ai-gateway/pricing). It cost USD 0.0045 per minute in December 2026.
 
-On a phone, "Add to Home Screen" turns the site into an app.
+On a phone, "Add to Home Screen" turns the site into an app. Do that before you record your first note: on an iPhone the app keeps its notes apart from Safari's.
 
 ## Run it on your computer
 
@@ -32,11 +32,11 @@ Put a [key for the AI Gateway](https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai%
 | `components/notes.tsx` | Keeps a recording first and has it transcribed then. If that fails, the note stays and people can try again |
 | `lib/notes.ts` | Stores the notes in the browser, in IndexedDB |
 | `app/api/transcribe/route.ts` | Gives the recording to the speech model. The key stays on the server |
-| `proxy.ts` | Asks for the password |
+| `proxy.ts` | Asks for the password, on every page and before the route |
 
-A note can be three minutes long. A Vercel function accepts 4.5 MB, and that is what Safari needs for three minutes.
+A note ends after three minutes, or after 4 MB. A Vercel function accepts little more in one request.
 
-The browser may delete stored notes when the device runs out of space, and Safari does it after seven days without a visit, unless the site is on the home screen. For notes that must last, store them on your server.
+A browser may delete stored notes when the device runs out of space. Safari also [deletes them](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/) after seven days on which you used Safari but not this site, unless it is on the home screen. For notes that must last, store them on your server: `saveNote`, `saveText`, `loadNotes` and `deleteNote` in `lib/notes.ts` are the places.
 
 ## Make it yours
 

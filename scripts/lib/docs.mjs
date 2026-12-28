@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 
 /** Languages whose blocks are compiled, and languages that are only displayed. Any other fence is a mistake. */
 const COMPILED = ['ts', 'tsx'];
-const DISPLAYED = ['sh', 'json', 'html', 'text', 'yaml'];
+const DISPLAYED = ['sh', 'json', 'html', 'text', 'vue', 'yaml'];
 const PRERELEASE = /-(?:alpha|beta|rc)\.\d+$/;
 /** A version that names this package: in code, in a file or package name, in a tag, or any prerelease. */
 const NAMED_VERSION = /(?:(?<=`v?|recstead[@-]|#v)\d+\.\d+\.\d+|(?<![\d.])\d+\.\d+\.\d+(?=-(?:alpha|beta|rc)\.))(?:-(?:alpha|beta|rc)\.\d+)?/g;

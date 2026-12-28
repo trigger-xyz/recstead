@@ -2,17 +2,15 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { extname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { codeBlocks } from './lib/docs.mjs';
 import { runNpm } from './lib/npm.mjs';
+import { BASE, fileFor, output, serveSite } from './lib/site.mjs';
 import { browserWorkers } from './lib/workers.mjs';
 
 // Build the documentation site, check its links and its code blocks, and test it in the browsers.
 // Usage: check-site.mjs [playwright arguments]
-const BASE = '/recstead/';
 const ADDRESS = `https://trigger-xyz.github.io${BASE}`;
-const output = resolve('site/.vitepress/dist');
 
 runNpm(['run', 'build'], { stdio: 'inherit' });
 if (!existsSync('site/node_modules')) runNpm(['ci', '--no-audit', '--no-fund'], { cwd: 'site', stdio: 'inherit' });
@@ -21,34 +19,15 @@ runNpm(['run', 'build'], { cwd: 'site', stdio: 'inherit' });
 await checkLinks();
 await checkCode();
 
-const server = createServer((request, response) => { void serve(request.url ?? '/', response); });
-await new Promise(done => { server.listen(0, '127.0.0.1', () => done(undefined)); });
-const address = server.address();
-assert(address && typeof address === 'object');
+const site = await serveSite();
 // The pages keep no state on the server, so every parallel worker can use the same one.
-const urls = Array.from({ length: browserWorkers }, () => `http://127.0.0.1:${address.port}${BASE}`);
+const urls = Array.from({ length: browserWorkers }, () => site.url);
 const child = spawn(process.execPath, [resolve('node_modules/@playwright/test/cli.js'), 'test', '--config=playwright.site.config.ts', ...process.argv.slice(2)],
   { stdio: 'inherit', env: { ...process.env, RECSTEAD_TEST_URL: urls.join(' ') } });
 process.exitCode = await new Promise(/** @param {(code: number) => void} done */ (done, reject) => {
   child.once('error', reject); child.once('exit', code => done(code ?? 1));
 });
-server.closeAllConnections();
-server.close();
-
-/** The file that GitHub Pages serves for an address inside the site, or null. @param {string} path */
-function fileFor(path) {
-  const name = path === '' || path.endsWith('/') ? `${path}index.html` : path;
-  return [name, `${name}.html`].find(candidate => extname(candidate) && existsSync(join(output, candidate))) ?? null;
-}
-
-/** @param {string} url @param {import('node:http').ServerResponse} response */
-async function serve(url, response) {
-  const path = decodeURIComponent(new URL(url, 'http://localhost').pathname);
-  const file = path.startsWith(BASE) && !path.includes('..') ? fileFor(path.slice(BASE.length)) : null;
-  const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.json': 'application/json', '.xml': 'application/xml' }[extname(file ?? '.html')];
-  response.writeHead(file ? 200 : 404, { 'Content-Type': `${type ?? 'text/plain'}; charset=utf-8` });
-  response.end(await readFile(join(output, file ?? '404.html')));
-}
+site.close();
 
 /** VitePress checks Markdown links between pages. This also checks anchors, HTML links, assets and the text files. */
 async function checkLinks() {

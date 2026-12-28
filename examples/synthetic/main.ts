@@ -112,20 +112,26 @@ async function runCase(scenario: Scenario): Promise<CaseReport> {
     });
     await context.resume();
     oscillator.start();
+    // Go by the clock of the sound. On a busy machine it falls behind the clock on the wall, and a recording is only as long as its sound.
+    const sound = context;
+    const rendered = async (ms: number): Promise<void> => {
+      const end = sound.currentTime + ms / 1_000;
+      for (let waited = 0; sound.currentTime < end && waited < 10_000; waited += 10) await delay(10);
+    };
     // The first sound of a page can take a quarter of a second, until the computer's sound output has started.
-    for (let waited = 0; context.currentTime < 0.1 && waited < 5_000; waited += 10) await delay(10);
+    await rendered(100);
     await recorder.start();
     if (scenario === 'final-only') {
       // Finish before the core's first requested timeslice, so stop supplies the
       // recording's only data event. The chunk checks verify this actually ran.
-      await delay(400);
+      await rendered(500);
     } else {
-      await delay(450);
+      await rendered(450);
       await recorder.pause();
-      await delay(120);
       oscillator.frequency.value = 880;
+      await rendered(120);
       await recorder.resume();
-      await delay(1_300);
+      await rendered(1_300);
     }
     const result = await recorder.stop();
     if (!result) throw new Error('Recording did not produce a result.');

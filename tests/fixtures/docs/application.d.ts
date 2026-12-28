@@ -27,6 +27,15 @@ declare module '@/components/recorder' {
   import type { JSX } from 'react';
   export default function Recorder(): JSX.Element;
 }
+declare module 'vue' {
+  interface ShallowRef<Value> { value: Value }
+  export function shallowRef<Value>(value: Value): ShallowRef<Value>;
+  export function shallowRef<Value>(): ShallowRef<Value | undefined>;
+  export function watch<Value>(source: () => Value, react: (value: Value, before: Value | undefined, onCleanup: (clean: () => void) => void) => void): () => void;
+  export function onScopeDispose(clean: () => void): void;
+  export function onDeactivated(hook: () => void): void;
+  export function getCurrentInstance(): object | null;
+}
 declare module 'next/dynamic' {
   import type { ComponentType } from 'react';
   export default function dynamic<Props>(load: () => Promise<{ default: ComponentType<Props> }>, options: { ssr: false }): ComponentType<Props>;
