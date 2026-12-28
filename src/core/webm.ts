@@ -130,7 +130,7 @@ async function scan(recording: Blob, wanted: () => boolean, measuredMs: number) 
   const tracks = new Map<number, Track>();
   let lead: Track | undefined; // The track that players seek by.
   let firstCluster: Element | null = null;
-  let broken = false; // The recording ends in the middle of something.
+  let broken = (segment.end ?? 0) > recording.size; // The recording ends in the middle of something.
   let cluster = 0;
   let clusterTime: number | null = null;
   let group = Infinity;
@@ -234,13 +234,19 @@ async function scan(recording: Blob, wanted: () => boolean, measuredMs: number) 
   // less than five seconds starts 15 seconds late from a blob: address. So the last packet counts only as far as that.
   duration = Math.min(duration, latest + Math.max(0, gap - first)) || duration;
   // Browsers store no picture while nothing moves. Without sound, only a clock knows how long the last one was there:
-  // the one behind the length in the file, or else the application's. Within a second, it only shows how long the recorder
-  // took to start and to stop.
-  if (!broken && [...tracks.values()].every(track => track.video)) {
-    const length = stated > 1 && stated < Infinity ? stated : measuredMs * (1_000_000 / scale);
-    if ((length - duration) * scale >= 1_000_000_000 && length < Infinity) duration = length;
+  // the one behind the length in the file, or else the application's. That one counts from a second more, because within
+  // a second it only shows how long the recorder took to start and to stop. Pictures that end within five seconds would pay
+  // for it with the 15 seconds above, unless there is only one.
+  if (!broken && (duration === 0 || duration * scale >= 5_000_000_000) && [...tracks.values()].every(track => track.video)) {
+    const known = stated > 1 && stated < Infinity;
+    const clock = known ? stated : measuredMs * (1_000_000 / scale);
+    // It has to fit into the four bytes that Chromium keeps for it.
+    if ((clock - duration) * scale >= (known ? 0 : 1_000_000_000) && Math.fround(clock) < Infinity) duration = clock;
   }
   if (duration === 0 || duration === Infinity || (points.length === 0 && stated === duration)) return null;
+  // Chromium ignores an index with a single entry. It finds a picture without one, but not Firefox's sound.
+  const [only] = points;
+  if (only && points.length === 1 && !only.track.video) points.push(only);
   // As a browser streams it, without the sizes of the segment and the first cluster. The segment grows. And the package
   // fix-webm-duration writes a size for that cluster which reaches to the end of the file, or far beyond if the file is
   // large. The others then lie inside it, and WebKit does not play that.
@@ -270,9 +276,10 @@ const encode = (id: number, body: number[]): number[] =>
 /**
  * Return the recording with its duration in the header and an index behind it. The duration is where the
  * last packet of sound ends or the last picture starts, whichever is later, less up to the length of that
- * packet for Firefox's sake. Without sound, it is what the header or `measuredMs` says, if that is at least
- * a second longer. Rejects with a RangeError, or resolves to null, unless the recording is one that a
- * browser has streamed, with everything in it known here. Leaves out the index if only that exceeds `maxBytes`.
+ * packet for Firefox's sake. Without sound, a longer time in the header counts too, and `measuredMs` if it is
+ * at least a second longer, but not below five seconds. Rejects with a RangeError, or resolves to null, unless
+ * the recording is one that a browser has streamed, with everything in it known here. Leaves out the index if
+ * only that exceeds `maxBytes`.
  */
 export async function completeWebm(recording: Blob, maxBytes: number, wanted: () => boolean, measuredMs = 0): Promise<Blob | null> {
   const found = await scan(recording, wanted, measuredMs);

@@ -3,6 +3,9 @@ title: MediaRecorder duration is Infinity, and how to fix it
 description: A recording made with MediaRecorder shows no length, or 0.001 seconds, and does not seek. Why that is, and four fixes, with and without a library.
 ---
 
+<!-- The heading of the first version, which other pages may link to. -->
+<div id="mediarecorder-audio-has-no-duration-in-chrome"></div>
+
 # MediaRecorder duration is Infinity, and how to fix it
 
 You record with `MediaRecorder`, play the result, and `audio.duration` is `Infinity`, or `0.001` if your code calls `requestData()`. The player shows no total time, and its seek bar does not work until the recording has played to the end. Video has the same problem.
@@ -104,8 +107,8 @@ This fix also helps everyone who receives the file. `fixWebmDuration` takes the 
 
 - It finds the length in the recording. You do not have to measure the time, and a pause cannot make it wrong. It also corrects the 0.001 seconds that `requestData()` leaves behind.
 - It takes what Chromium, Firefox and WebKit record as WebM, sound and video. That includes H.264 from Chrome, which is stored as Matroska, and sound that is not compressed. No frame is changed or encoded again.
-- A video without sound counts up to the start of its last picture. Browsers store no new one while nothing moves, so a recording that ends on a still picture gets too short a length. If yours can do that, measure the time without its pauses and pass it: `fixWebmDuration(recording, milliseconds)`. It counts if it is at least a second longer. Chrome and Firefox then show it, although they still stop playing after the last picture that was stored. WebKit goes by the pictures alone.
-- The length can be up to 60 milliseconds shorter than the sound. If a file says even a little more than Firefox can find out from its frames, a short recording [starts 15 seconds late](../compare/fix-webm-duration.md#why-firefox-starts-late) there.
+- A video without sound counts up to the start of its last picture. Browsers store no new one while nothing moves, so a recording that ends on a still picture gets too short a length. If yours can do that, measure the time without its pauses and pass it: `fixWebmDuration(recording, milliseconds)`. It counts if it is at least a second longer, and if the last picture comes after five seconds or more. In a shorter video, Firefox would [start 15 seconds late](../compare/fix-webm-duration.md#why-firefox-starts-late). Chrome and Firefox then show your time, although they still stop playing after the last picture that was stored. WebKit goes by the pictures alone.
+- The length can be up to 60 milliseconds shorter than the sound. If a file says even a little more than Firefox can find out from its frames, a short recording starts late there, too.
 - It returns the same object when nothing is missing, or when it does not know the layout, so you can call it on every recording.
 - It reads the recording in pieces, so a video of several gigabytes needs little memory.
 - It has no dependencies, and adds about 3 KB to your page once minified and compressed.

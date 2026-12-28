@@ -63,7 +63,7 @@ export async function fixLongRecording(
 
 Take the newer package for this, `@fix-webm-duration/fix`. The older one also writes a size for the file as a whole, and that would end in front of the sound.
 
-A recording of 2.3 GB takes a few milliseconds, and WebKit plays it. The last two limits from above stay. There is still no index, so it can take long to jump to another place, and Firefox may not do it at all. And [recordings from Firefox](../problems/firefox-webm.md) still do not play in Chrome.
+This takes a few milliseconds, even for a recording of 2.3 GB, and WebKit plays the result. We tried that with small recordings: from a `blob:` address, Playwright's WebKit opens nothing above about 100 MB, repaired or not. The last two limits from above stay. There is still no index, so it can take long to jump to another place, and Firefox may not do it at all. And [recordings from Firefox](../problems/firefox-webm.md) still do not play in Chrome.
 
 ## Fix 2: change the import
 
@@ -93,10 +93,12 @@ export async function finish(recording: Blob, upload: (repaired: Blob) => void) 
 }
 ```
 
+If the browser cannot read the recording, the promise rejects. The package gives you the recording back as it was. `.catch(() => recording)` behind the call does the same.
+
 The function does more than the package:
 
 - It reads the recording in pieces of 256 KB, so any size works, and with little memory.
-- It finds the length in the recording, so a pause cannot make it wrong, and Firefox does not wait. Your own measurement counts only for a video without sound, and only if it is at least a second longer. Such a video can end on a still picture, and browsers store no new one while nothing moves. There it is up to you to leave out the pauses.
+- It finds the length in the recording, so a pause cannot make it wrong, and Firefox does not wait. Your own measurement counts only for a video without sound, because that can end on a still picture, and browsers store no new one while nothing moves. It has to be at least a second longer, and the last picture has to come after five seconds or more, or Firefox would start late. There it is up to you to leave out the pauses.
 - It corrects the one millisecond after `requestData()`.
 - It adds an index, which players need [to jump to another place quickly](../problems/no-duration.md#fix-4-write-the-length-into-the-file).
 - It makes [recordings from Firefox play in Chrome](../problems/firefox-webm.md), because of that index.

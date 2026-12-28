@@ -428,7 +428,15 @@ export function createRecorder(defaults: RecorderOptions = {}): Recorder {
         primary(session, failure('RECORDING_FAILED', 'record', { sessionId: session.id, cause }));
         terminate(session, 'recorder-error');
       });
-      listen(session, recorder, 'stop', () => { rejectControls(session); finish(session); });
+      listen(session, recorder, 'stop', () => {
+        if (!session.stopping) {
+          // Nobody has asked for this. If another script has stopped the track, there was no event for that.
+          if (track.readyState === 'ended') primary(session, failure('SOURCE_ENDED', 'record', { sessionId: session.id }));
+          else session.reason = 'recorder-stopped';
+        }
+        rejectControls(session);
+        finish(session);
+      });
       listen(session, recorder, 'pause', () => controlEvent(session, 'pause'));
       listen(session, recorder, 'resume', () => controlEvent(session, 'resume'));
       session.initializationTimer = setTimeout(() => {

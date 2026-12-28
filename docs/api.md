@@ -126,7 +126,7 @@ Notifications are not emitted on every audio chunk or timer tick. A refused or c
 
 ## Listen while recording
 
-`getAnalysisStream()` returns the live microphone as a `MediaStream`, for a level meter, a waveform or speech detection. It returns `null` unless the status is `recording` or `paused`, and also when the browser cannot copy the track. It never asks for permission.
+`getAnalysisStream()` returns the live microphone as a `MediaStream`, for a level meter, a waveform or speech detection. It returns `null` unless the status is `recording` or `paused`, and also when the track has ended or the browser cannot copy it. It never asks for permission.
 
 ```ts
 const stream = recorder.getAnalysisStream();
@@ -165,9 +165,10 @@ A successful result includes:
 
 | `reason` | The recording ended because | `completion` |
 | --- | --- | --- |
-| `user` | `stop()` was called. Also reported when the browser stops the recorder on its own without an error | `complete` |
+| `user` | `stop()` was called | `complete` |
 | `duration-limit` | `maxActiveMs` was reached | `complete` |
-| `source-ended` | The microphone track ended | `partial` |
+| `recorder-stopped` | The browser stopped the recorder on its own, without an error | `complete` |
+| `source-ended` | The microphone track ended: the device is gone, the user took back the permission, or another script stopped the track | `partial` |
 | `byte-limit` | A chunk would have exceeded `maxBytes` | `partial` |
 | `recorder-error` | The native recorder reported an error, did not confirm a pause or resume in time, or delivered conflicting formats | `partial` |
 | `finalization-timeout` | The native recorder did not finish within `finalizationTimeoutMs` | `partial` |
@@ -278,16 +279,16 @@ export async function finish(chunks: Blob[]) {
 }
 ```
 
-- It finds the length in the recording, so you do not have to measure it. The exception is a video without sound that can end on a still picture. Browsers store no new picture while nothing moves, so the recording does not say how long the last one was there. Pass how many milliseconds you recorded. The number counts only without sound, and only if it is at least a second longer than what the recording shows.
+- It finds the length in the recording, so you do not have to measure it. The exception is a video without sound that can end on a still picture. Browsers store no new picture while nothing moves, so the recording does not say how long the last one was there. Pass how many milliseconds you recorded. The number counts only without sound, and only if it is at least a second longer than what the recording shows. It does not count if there are several pictures and the last one comes within the first five seconds, because Firefox would then [start 15 seconds late](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration#why-firefox-starts-late).
 - It takes sound and video, as Chromium, Firefox and WebKit record them. That includes H.264 from Chrome, whose recordings are Matroska, WebM's parent format, and sound that is not compressed. No frame is changed or re-encoded.
 - It also corrects the length of one millisecond that Chromium leaves in a file [after `requestData()`](https://trigger-xyz.github.io/recstead/problems/no-duration#why-it-happens).
-- The length can be up to 60 milliseconds shorter than the sound. If it says even a little more than Firefox can find out from the frames, a short recording [starts 15 seconds late](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration#why-firefox-starts-late) there.
+- The length can be up to 60 milliseconds shorter than the sound. If it says even a little more than Firefox can find out from the frames, a short recording starts 15 seconds late there.
 - It reads the recording in pieces of 256 KB, so the size does not matter. Above 2 GB, browsers cannot read a recording as a whole. The index covers the first two days.
 - It also repairs recordings that the packages `fix-webm-duration` and `@fix-webm-duration/fix` [have made unplayable in WebKit](https://trigger-xyz.github.io/recstead/compare/fix-webm-duration). A recording that has been given its length, and no index, gets the index.
 - A `File` comes back as a `File` with the same name, a `Blob` as a `Blob`.
 - You get the same object back if nothing is missing, and for any file that is not built the way these browsers build one: another format, for example, or the output of most other software.
-- A recording that breaks off, such as `error.partial.blob`, keeps its sound and picture and gets the length of its complete part.
-- It rejects only if the recording cannot be read.
+- A recording that breaks off, such as `error.partial.blob`, keeps its sound and picture and gets the length of its complete part. A file that had an index before it was cut comes back as it is.
+- It rejects only if the recording cannot be read. With `.catch(() => recording)` behind the call, your code goes on with the recording as it was.
 - It also works in Node.js, for files you have already stored. There, `openAsBlob()` from `node:fs` opens a file without loading all of it.
 
 ## Convert to WAV or samples

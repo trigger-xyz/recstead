@@ -427,13 +427,18 @@ test('denied microphone can be retried and closing an active composer releases c
 
 test('partial native output cannot be sent as a completed message', async ({ page }) => {
   await page.goto('/react/'); await page.getByRole('button', { name: 'New voice message' }).click();
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
-  await captureFor(page, 400);
-  await page.evaluate(() => window.captureTest.fail());
-  await expect(page.getByText('This recording is incomplete and cannot be sent. Discard it and try again.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send voice message', exact: true })).toBeDisabled();
-  await assertReleased(page);
+  // The recorder fails, or another script stops the track. Then the browser ends the recorder without any other sign,
+  // and WebKit loses the sound since its last chunk, which is up to a second old.
+  for (const cause of ['recorder', 'track']) {
+    await page.getByRole('button', { name: 'Record', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await captureFor(page, 1_300);
+    await page.evaluate(cause => { if (cause === 'recorder') window.captureTest.fail(); else window.captureTest.tracks.at(-1)?.stop(); }, cause);
+    await expect(page.getByText('This recording is incomplete and cannot be sent. Discard it and try again.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send voice message', exact: true })).toBeDisabled();
+    await assertReleased(page);
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  }
 });
 
 test('notes survive reload, navigate during recording, and delete all owned playback URLs', async ({ page }) => {

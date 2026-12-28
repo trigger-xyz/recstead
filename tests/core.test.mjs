@@ -735,7 +735,30 @@ test('unsolicited native stop makes reentrant start during finalizing reject BUS
   native.state = 'inactive';
   await env.event(native, 'stop');
   await rejects(attempted, 'BUSY');
-  assert.equal((await recorder.stop()).completion, 'complete');
+  const { completion, reason } = await recorder.stop();
+  assert.deepEqual([completion, reason], ['complete', 'recorder-stopped']);
+});
+
+test('a track that another script has stopped ends the recording like a lost microphone, and only without a call of stop()', async t => {
+  for (const asked of [false, true]) {
+    const env = environment(t);
+    const recorder = env.create();
+    const { native, input } = await env.begin(recorder);
+    await env.data(native, 'audio');
+    // The copy for a level meter goes on for a moment.
+    assert(recorder.getAnalysisStream());
+    // This raises no event on the track. The browser then stops the recorder.
+    input.getTracks()[0].readyState = 'ended';
+    const stopping = asked ? recorder.stop() : null;
+    native.state = 'inactive';
+    await env.event(native, 'stop');
+    if (stopping) assert.equal((await stopping).reason, 'user');
+    else {
+      await rejects(recorder.stop(), 'SOURCE_ENDED');
+      const { status, result, error } = recorder.getSnapshot();
+      assert.deepEqual([status, result.reason, result.completion, await result.blob.text(), error.partial === result], ['failed', 'source-ended', 'partial', 'audio', true]);
+    }
+  }
 });
 
 test('warning callbacks cannot emit an earlier recording or paused state after stopping', async t => {

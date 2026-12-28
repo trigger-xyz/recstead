@@ -8,7 +8,9 @@ import { completeWebm } from './core/webm.js';
  *
  * Browsers store no picture while nothing moves, so a video without sound does not say how long its last
  * picture was there. Pass how many milliseconds you recorded if you know it. The number counts if it is at
- * least a second longer than the pictures. With sound it has no effect, because sound says it more precisely.
+ * least a second longer than the pictures, and if the last one comes after five seconds or is the only one:
+ * in a shorter video, Firefox would start 15 seconds late. With sound it has no effect, because sound says it
+ * more precisely.
  *
  * Resolves to the same object if nothing is missing, or if the file is not built the way browsers build one.
  * Rejects only if the recording cannot be read. Also works in Node.js.

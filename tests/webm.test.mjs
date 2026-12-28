@@ -326,6 +326,13 @@ test('a recording streamed by Firefox has its zero duration filled in, in place,
   for (const fields of [[zero(0)], [zero(3)], [zero(10)], [zero(8), zero(8)]]) assert.equal(await complete(recording({ info: element('1549a966', SCALE, ...fields) })), null);
 });
 
+test('a recording of a single packet gets an index with two entries, because Chromium ignores one with a single entry', async () => {
+  const short = recording({ clusters: [cluster(6, block(0, PACKET_20_MS, 0))] });
+  assert.deepEqual(await complete(short), { duration: 26, points: [[6, 1], [6, 1]] });
+  // It finds a picture without that.
+  assert.deepEqual(await complete(recording({ tracks: element('1654ae6b', track('V_VP9')), clusters: [cluster(0, picture(0, true), picture(50))] })), { duration: 50, points: [[0, 1]] });
+});
+
 test('the length is never more than what Firefox derives from the times of the frames', async () => {
   // Firefox takes the last frame to be as long as the one before, and starts to count at the first. If the file says more,
   // it waits 15 seconds for the rest before it plays a recording of two to five seconds from a blob: address.
@@ -438,39 +445,50 @@ test('a video is indexed at its key frames, and its first entry serves every tra
 test('only a clock knows how long a still picture was there, and it counts where no sound does', async () => {
   const silent = element('1654ae6b', track('V_VP9'));
   const stated = (/** @type {number} */ length, scale = SCALE) => { const field = Buffer.alloc(8); field.writeDoubleBE(length); return element('1549a966', scale, element('4489', field)); };
-  const moving = recording({ tracks: silent, clusters: [cluster(0, picture(0, true), picture(50))] });
-  assert.deepEqual(await complete(moving, 8000), { duration: 8000, points: [[0, 1]] });
+  const pictures = [cluster(0, picture(0, true), picture(50)), cluster(5000, picture(0, true))];
+  const moving = recording({ tracks: silent, clusters: pictures });
+  assert.deepEqual(await complete(moving, 8000), { duration: 8000, points: [[0, 1], [5000, 1]] });
   // Nothing in here says how long this picture was there.
   const still = recording({ tracks: silent, clusters: [cluster(0, transparent(0, true))] });
   assert.deepEqual(await complete(still, 4999.5), { duration: 4999.5, points: [[0, 1]] });
   // Within a second, a clock only shows that a recorder takes some time to start and to stop.
-  for (const useless of [undefined, 0, -1, NaN, Infinity, 49, 1049]) assert.deepEqual(await complete(moving, useless), { duration: 50, points: [[0, 1]] }, String(useless));
+  for (const useless of [undefined, 0, -1, NaN, Infinity, 4999, 5999]) assert.deepEqual(await complete(moving, useless), { duration: 5000, points: [[0, 1], [5000, 1]] }, String(useless));
   for (const useless of [undefined, 0, -1, NaN, Infinity, 999]) assert.equal(await complete(still, useless), null, String(useless));
+  // If the pictures end within five seconds, Firefox waits for 15 as soon as the file says more. Whoever has said it.
+  const brief = [cluster(0, picture(0, true), picture(50)), cluster(4999, picture(0, true))];
+  for (const info of [undefined, stated(8000)]) assert.equal((await complete(recording({ info, tracks: silent, clusters: brief }), 8000))?.duration, 4999);
   const tenths = element('2ad7b1', Buffer.from('0186a0', 'hex'));
   const fine = recording({ info: element('1549a966', tenths), tracks: silent, clusters: [cluster(0, picture(0, true))] });
   assert.equal((await complete(fine, 1200))?.duration, 12_000, 'in units of 0.1 ms');
+  assert.equal((await complete(recording({ info: element('1549a966', tenths), tracks: silent, clusters: [cluster(0, picture(0, true)), cluster(49_999, picture(0, true))] }), 8000))?.duration, 49_999, 'five seconds too');
   // The second one is more than the file can say.
   for (const useless of [999, Number.MAX_VALUE]) assert.equal(await complete(fine, useless), null, String(useless));
   // Sound goes on when nothing moves, and it knows nothing of a pause that somebody forgot to subtract.
-  for (const [tracks, frames, duration] of /** @type {const} */ ([[TRACKS, [block(0), block(20)], 40], [PICTURE_AND_SOUND, [picture(0, true), sound(0), sound(20)], 40]])) {
-    assert.equal((await complete(recording({ tracks, clusters: [cluster(0, ...frames)] }), 8000))?.duration, duration);
+  for (const [tracks, frames] of /** @type {const} */ ([[TRACKS, [block(0), block(20)]], [PICTURE_AND_SOUND, [picture(0, true), sound(0), sound(20)]]])) {
+    assert.equal((await complete(recording({ tracks, clusters: [cluster(0, ...frames), cluster(5000, ...frames)] }), 8000))?.duration, 5040);
   }
   assert.equal(await complete(recording({ tracks: silent, clusters: [cluster(0)] }), 8000), null, 'without a picture there is nothing to show');
-  // Another tool may have written the measured length already. It counts the same way, and before the application's.
-  for (const [length, expected] of [[8000, 8000], [20, 50], [1049, 50], [NaN, 50], [Infinity, 50]]) {
-    const known = recording({ info: stated(length), tracks: silent, clusters: [cluster(0, picture(0, true), picture(50))] });
+  // Another tool may have written the measured length already. That one counts before the application's, to the millisecond.
+  for (const [length, expected] of [[8000, 8000], [5551, 5551], [20, 5000], [NaN, 5000], [Infinity, 5000]]) {
+    const known = recording({ info: stated(length), tracks: silent, clusters: pictures });
     assert.equal(await lengthOf(known), expected, `${length} in the file`);
     assert.equal((await complete(known, 9000))?.duration, length > 1 && length < Infinity ? expected : 9000, `${length} in the file, and 9000 measured`);
     assert.equal(await lengthOf(recording({ info: stated(length), tracks: PICTURE_AND_SOUND, clusters: [cluster(0, picture(0, true), sound(0), sound(20))] })), 40);
   }
-  // Chromium writes 1 ms to keep the place, so there the application's counts.
+  // Chromium writes 1 ms to keep the place, so there the application's counts, if it fits into four bytes.
   const one = Buffer.alloc(4);
   one.writeFloatBE(1);
-  assert.deepEqual(await complete(recording({ info: element('1549a966', SCALE, element('4489', one)), tracks: silent, clusters: [cluster(0, picture(0, true), picture(50))] }), 8000), { duration: 8000, points: [[0, 1]] });
+  for (const [measured, duration] of [[8000, 8000], [Number.MAX_VALUE, 5000]]) {
+    assert.equal((await complete(recording({ info: element('1549a966', SCALE, element('4489', one)), tracks: silent, clusters: pictures }), measured))?.duration, duration);
+  }
   // What a clock says about a recording is not true for the part of it that is left.
-  const whole = recording({ info: stated(8000), tracks: silent, clusters: [cluster(0, picture(0, true), picture(50)), cluster(7000, picture(0, true))] });
-  assert.equal(await lengthOf(whole), 8000);
-  for (const lost of [1, 14, 16, 25, 27]) assert.deepEqual(await complete(whole.subarray(0, -lost), 8000), { duration: 50, points: [[0, 1]] }, `without its last ${lost} bytes`);
+  const whole = recording({ info: stated(9000), tracks: silent, clusters: [...pictures, cluster(7000, picture(0, true))] });
+  assert.equal(await lengthOf(whole), 9000);
+  for (const lost of [1, 14, 16, 25, 27]) assert.deepEqual(await complete(whole.subarray(0, -lost), 9000), { duration: 5000, points: [[0, 1], [5000, 1]] }, `without its last ${lost} bytes`);
+  // It can also break off between two pictures. Only the size of the segment knows it then.
+  const closed = Buffer.concat([EBML, element('18538067', stated(9000), silent, ...pictures, cluster(7000, picture(0, true)))]);
+  assert.equal(await lengthOf(closed), 9000);
+  assert.equal(await lengthOf(closed.subarray(0, -cluster(7000, picture(0, true)).length)), 5000);
 });
 
 test('pictures with transparency are indexed where a frame needs no earlier one', async () => {

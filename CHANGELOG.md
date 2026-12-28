@@ -29,6 +29,7 @@ Core and React:
 - New `useRecordingTime()` hook: a clock for the recording that leaves out pauses, and renders only when the time it shows changes.
 - A complete WebM recording now has an index as well as its length, so players seek at once and can always play it. Before, Chrome loaded everything up to the place you chose, and did not play WebM from Firefox in an ordinary player. This also covers the WebM that WebKit records on request. `bytes` is larger than `receivedBytes` by about 70, and by 27 more for every two seconds.
 - Firefox plays short WebM recordings at once. Before, it could wait 15 seconds before it started one of two to five seconds, because the length in the file was a few milliseconds more than Firefox finds out from the frames. This happened only if your application asked for WebM there. The length can now be up to 60 milliseconds less than the sound.
+- `result.reason` is `user` only if your code called `stop()`. A recorder that the browser stops on its own has the new reason `recorder-stopped`. If another script has stopped the microphone track, the recording fails with `SOURCE_ENDED` and keeps its partial output, as when the device is gone. Before, both counted as `user` and as complete, although WebKit then loses up to a second of sound.
 - Disposal is announced like every other change: one last call of the `subscribe` listeners and one last `state` event, with the status `disposed`. Before, a component that showed a recorder it did not own went on showing it as recording.
 
 For recordings made without Recstead:

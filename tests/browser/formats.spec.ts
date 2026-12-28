@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import { longRecording } from '../helpers/long-recording.mjs';
+import { elements } from '../helpers/webm.mjs';
 import { captureFor, observeCapture, playback, usesGeneratedSource, lacksNativeRecorder, type Playback } from './capture.js';
 
 // A recording has to work for the person who receives it, whatever browser each of them has. These hold 4.3 s
@@ -51,7 +52,7 @@ test('fixWebmDuration makes recordings from every browser show their length, see
 
 test('a repaired recording starts at once when somebody presses play some time after it was loaded', async ({ page }) => {
   // Firefox waits 15 seconds if the file says a millisecond more than what it can derive from the frames. It does not with
-  // preload="auto", which most pages leave out.
+  // preload="auto", which most pages leave out. So a measured length, which comes along here, does not count for these.
   const names = [...ENGINES.flatMap(engine => ['sound', 'video', 'canvas'].map(kind => `${engine}-${kind}.webm`)),
     ...['sound', 'video', 'canvas'].map(kind => `chromium-${kind}.request-data.webm`), 'firefox-sound-short.fix-webm-duration.webm'];
   const waited = await page.evaluate(async ([entry, names]) => {
@@ -59,7 +60,7 @@ test('a repaired recording starts at once when somebody presses play some time a
     const players = await Promise.all(names.map(async name => {
       const player = document.body.appendChild(Object.assign(document.createElement('video'), { muted: true, controls: true }));
       const loaded = new Promise((done, fail) => { player.addEventListener('loadeddata', done, { once: true }); player.onerror = () => { fail(new Error(`${name}: ${player.error?.message}`)); }; });
-      player.src = URL.createObjectURL(await fixWebmDuration(await (await fetch(`/recordings/${name}`)).blob()));
+      player.src = URL.createObjectURL(await fixWebmDuration(await (await fetch(`/recordings/${name}`)).blob(), 8_000));
       await loaded;
       return { name, player };
     }));
@@ -108,28 +109,62 @@ test('a recording whose data the application requested in between gains its leng
 });
 
 test('a video without sound shows the length that the application measured, and one with sound its own', async ({ page, browserName }) => {
-  const seen = await page.evaluate(async ([entry, engines]) => {
+  // Eight seconds of pictures: a recording from WebKit without its index, and its second cluster once more, from 6 s on.
+  const short = await readFile('tests/fixtures/recordings/webkit-canvas.webm');
+  const parts = [...elements(short)];
+  const [, second, third] = parts.filter(({ id }) => id === '1f43b675');
+  const again = Buffer.from(short.subarray(second?.at, third?.at));
+  again.writeUInt16BE(6_000, parts.filter(({ id }) => id === 'e7')[1].body - second.at);
+  const silent = Buffer.concat([short.subarray(0, parts.find(({ id }) => id === '1c53bb6b')?.at), again]).toString('base64');
+  const seen = await page.evaluate(async ([entry, engines, silent]) => {
     const { fixWebmDuration }: typeof import('recstead/webm') = await import(entry);
-    return Promise.all(engines.flatMap(engine => ['canvas', 'video'].map(async kind => {
+    const sources = [['silent', `data:video/webm;base64,${silent}`], ...engines.map(engine => [`${engine}-video`, `/recordings/${engine}-video.webm`])] as const;
+    return Promise.all(sources.map(async ([name, source]) => {
       // Outside the page, WebKit sometimes stops loading a player.
-      const player = document.body.appendChild(document.createElement('video'));
+      const player = document.body.appendChild(Object.assign(document.createElement('video'), { muted: true }));
       const heard = (type: string) => new Promise((done, fail) => { player.addEventListener(type, done, { once: true }); player.onerror = () => { fail(new Error(player.error?.message)); }; });
       const loaded = heard('loadeddata');
-      player.src = URL.createObjectURL(await fixWebmDuration(await (await fetch(`/recordings/${engine}-${kind}.webm`)).blob(), 8_000));
+      player.src = URL.createObjectURL(await fixWebmDuration(await (await fetch(source)).blob(), 12_000));
       await loaded;
       const { duration } = player;
+      await new Promise(done => { setTimeout(done, 500); });
+      const pressed = performance.now();
+      void player.play().catch(() => {});
+      while (player.currentTime < 0.05 && performance.now() - pressed < 10_000) await new Promise(done => { setTimeout(done, 20); });
+      const waited = (performance.now() - pressed) / 1_000;
+      player.pause();
       const moved = heard('seeked');
-      player.currentTime = 7;
+      player.currentTime = 11;
       await moved;
-      return { name: `${engine}-${kind}`, duration, at: player.currentTime };
-    })));
-  }, ['/@id/recstead/webm', ENGINES] as const);
-  for (const { name, duration, at } of seen) {
+      return { name, duration, waited, at: player.currentTime };
+    }));
+  }, ['/@id/recstead/webm', ENGINES, silent] as const);
+  for (const { name, duration, waited, at } of seen) {
+    expect(waited, `${name} starts after ${waited} s`).toBeLessThan(6);
     // WebKit goes by the pictures as soon as it has read them all, whatever the file says.
-    if (name.endsWith('canvas') && browserName !== 'webkit') expect({ name, duration, at }).toEqual({ name, duration: 8, at: 7 });
-    else if (name.endsWith('video')) expect(Math.abs(duration - SECONDS), `${name} shows ${duration} s`).toBeLessThan(0.2);
-    else expect(duration, name).toBeGreaterThan(SECONDS - 0.2);
+    if (name !== 'silent') expect(Math.abs(duration - SECONDS), `${name} shows ${duration} s`).toBeLessThan(0.2);
+    else if (browserName === 'webkit') expect(duration).toBeGreaterThan(7.5);
+    else expect({ duration, at }).toEqual({ duration: 12, at: 11 });
   }
+});
+
+test('a recording of a single packet, from Firefox, plays twice', async ({ page }) => {
+  // Somebody pressed Stop at once. Without an index of two entries, Chrome plays nothing of it.
+  const whole = await readFile('tests/fixtures/recordings/firefox-sound.webm');
+  const packet = whole.subarray(0, [...elements(whole)].find(({ id }) => id === 'a3')?.end).toString('base64');
+  await page.evaluate(async ([entry, packet]) => {
+    const { fixWebmDuration }: typeof import('recstead/webm') = await import(entry);
+    const player = Object.assign(document.createElement('audio'), { ariaLabel: 'packet', muted: true });
+    player.src = URL.createObjectURL(await fixWebmDuration(await (await fetch(`data:audio/webm;base64,${packet}`)).blob()));
+    document.body.append(player);
+    for (let time = 0; time < 2; time++) {
+      player.currentTime = 0;
+      await player.play();
+      while (!player.ended) await new Promise(done => { setTimeout(done, 20); });
+      // WebKit sometimes sends no event for the end of so short a sound. It then still counts as playing.
+      player.pause();
+    }
+  }, ['/@id/recstead/webm', packet] as const);
 });
 
 test('fixWebmDuration completes a recording of more than 2 GB, which no browser reads as a whole', async ({ page, browserName }) => {

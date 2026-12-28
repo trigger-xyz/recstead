@@ -76,7 +76,7 @@ exactly<Same<RecorderErrorCode, 'UNSUPPORTED_ENVIRONMENT' | 'INSECURE_CONTEXT' |
   'CONSTRAINTS_UNSATISFIED' | 'UNSUPPORTED_FORMAT' | 'INVALID_SOURCE' | 'SOURCE_ENDED' | 'RECORDING_FAILED' | 'INITIALIZATION_TIMEOUT' |
   'FINALIZATION_TIMEOUT' | 'BUFFER_LIMIT' | 'EMPTY_OUTPUT' | 'MIME_MISMATCH' | 'BUSY' | 'INVALID_STATE' | 'INVALID_OPTIONS' | 'NOT_READY' | 'CANCELLED' |
   'ACQUISITION_PENDING' | 'DISPOSED'>>();
-exactly<Same<StopReason, 'user' | 'duration-limit' | 'source-ended' | 'byte-limit' | 'recorder-error' | 'finalization-timeout'>>();
+exactly<Same<StopReason, 'user' | 'duration-limit' | 'source-ended' | 'byte-limit' | 'recorder-stopped' | 'recorder-error' | 'finalization-timeout'>>();
 exactly<Same<WarningCode, 'track-muted' | 'track-unmuted' | 'track-disabled' | 'page-hidden' | 'mime-unknown' | 'mime-disagreement'>>();
 exactly<Same<RecordingResult['completion'], 'complete' | 'partial'>>();
 exactly<Same<RecordingResult['mimeSource'], 'chunk' | 'recorder' | 'unknown'>>();

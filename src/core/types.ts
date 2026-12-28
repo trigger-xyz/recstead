@@ -25,7 +25,7 @@ export interface SessionInfo {
   readonly recorderMimeType: string;
 }
 export type StopReason = 'user' | 'duration-limit' | 'source-ended' |
-  'byte-limit' | 'recorder-error' | 'finalization-timeout';
+  'byte-limit' | 'recorder-stopped' | 'recorder-error' | 'finalization-timeout';
 export type WarningCode = 'track-muted' | 'track-unmuted' | 'track-disabled' |
   'page-hidden' | 'mime-unknown' | 'mime-disagreement';
 export interface RecordingWarning {
