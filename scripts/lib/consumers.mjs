@@ -14,5 +14,9 @@ export const TYPESCRIPT = /** @type {const} */ ([
   { typescript: '7.0.2', moduleResolution: 'NodeNext', module: 'NodeNext' },
 ]);
 
-/** Jest 27 does not read "exports" in a package.json. Create React App has it. */
-export const JEST = /** @type {const} */ ([{ jest: '27.5.1', react: '18.2.0' }, { jest: '30.5.2', react: '18.2.0' }]);
+/** Projects that test a component without a browser. Jest 27 does not read "exports" in a package.json. Create React App has it. */
+export const EXISTING = /** @type {const} */ ([
+  { runner: 'jest', version: '27.5.1', react: '18.2.0' },
+  { runner: 'jest', version: '30.5.2', react: '18.2.0' },
+  { runner: 'vitest', version: '5.1.2', react: '19.3.1' },
+]);

@@ -31,6 +31,7 @@ const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string
     { text: 'Stop on silence', link: '/recipes/stop-on-silence' },
     { text: 'Record WAV', link: '/recipes/wav' },
     { text: 'Vue and Nuxt', link: '/recipes/vue' },
+    { text: 'Test with a microphone', link: '/recipes/testing' },
   ] },
   { text: 'Browser recording problems', items: [
     { text: 'Duration is Infinity', link: '/problems/no-duration' },

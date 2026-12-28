@@ -134,7 +134,7 @@ const browser = await chromium.launch({
 });
 ```
 
-To see what a refusal looks like, use `--use-fake-ui-for-media-stream=deny`.
+To see what a refusal looks like, use `--use-fake-ui-for-media-stream=deny`. [The page about testing](https://trigger-xyz.github.io/recstead/recipes/testing.md) has the same for Firefox and WebKit, and stand-ins for Jest and Vitest.
 
 ## More
 

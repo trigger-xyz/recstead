@@ -49,6 +49,7 @@ Documentation:
 - The integration guide has a complete level meter, with the two calls that WebKit needs.
 - Problem pages repair a WebM recording that you choose, and the WAV page converts one. The file stays in the browser.
 - New page about [recording in Vue and Nuxt](https://trigger-xyz.github.io/recstead/recipes/vue), with a recorder that runs on it.
+- New page about [testing code that uses the microphone](https://trigger-xyz.github.io/recstead/recipes/testing), with Playwright in three engines, Jest and Vitest.
 - New page that [tests how your browser records](https://trigger-xyz.github.io/recstead/problems/browser-test), on a phone too. A workflow of its own opens it in Safari, on a simulated iPhone and on an emulated Android phone.
 - New pages on the site: [WebM from Firefox does not play in Chrome](https://trigger-xyz.github.io/recstead/problems/firefox-webm), [`navigator.mediaDevices` is undefined](https://trigger-xyz.github.io/recstead/problems/no-media-devices), [who can refuse the microphone](https://trigger-xyz.github.io/recstead/problems/permission-errors), and [how to record WAV](https://trigger-xyz.github.io/recstead/recipes/wav). The page about [missing lengths](https://trigger-xyz.github.io/recstead/problems/no-duration) measures what each fix does, and the one about [formats](https://trigger-xyz.github.io/recstead/problems/recording-formats) says which browser plays what.
 

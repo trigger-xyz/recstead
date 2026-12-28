@@ -8,13 +8,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
-import { JEST, TYPESCRIPT } from './lib/consumers.mjs';
+import { EXISTING, TYPESCRIPT } from './lib/consumers.mjs';
 import { codeBlocks } from './lib/docs.mjs';
 import { runNpm } from './lib/npm.mjs';
 
 // Install the packed tarball into independent consumers:
 //   1. a type-only project compiled by the oldest and newest supported TypeScript;
-//   2. two existing projects with React 18.2 and Jest: 27, which does not read "exports", and the newest;
+//   2. existing projects that test components in Jest 27, which does not read "exports", the newest Jest, and Vitest;
 //   3. a Next.js application: production build, server render, hydration,
 //      a recording through the hooks, and cleanup when the route changes.
 //      It also builds the README's React example and the site's transcription recipe
@@ -69,20 +69,31 @@ try {
   console.log(`Types: consumer compiled with TypeScript ${compilers.join(', ')}.`);
 
   // 2. Existing projects. npm refuses the package if React 18.2.0 is outside the peer range, and Jest loads CommonJS only.
-  const existing = await Promise.all(JEST.map(async ({ jest, react }) => {
-    const project = join(temp, `jest-${jest}`);
+  // They also run the component, its test and the stand-ins from the site's page about testing, next to its tests for
+  // Playwright, which neither runner may pick up.
+  const tested = codeBlocks((await readFile('site/recipes/testing.md', 'utf8')).replaceAll('\r\n', '\n'))
+    .flatMap(({ code }) => { const path = /^\/\/ ((?:src|e2e)\/\S+|vitest\.config\.ts)$/m.exec(code.split('\n')[0] ?? '')?.[1]; return path ? [{ path, code }] : []; });
+  assert.deepEqual(tested.map(({ path }) => path), ['e2e/microphone.ts', 'e2e/recorder.spec.ts', 'src/test/microphone.ts', 'src/voice-recorder.test.tsx', 'vitest.config.ts', 'src/voice-recorder.tsx'],
+    'The page about testing must hold its tests for Playwright, its stand-ins, its test, its settings and its component.');
+  const existing = await Promise.all(EXISTING.map(async ({ runner, version, react }) => {
+    const project = join(temp, `${runner}-${version}`);
     // Jest has had its browser environment in a package of its own since version 28.
-    const versions = { ...BABEL, react, 'react-dom': react, jest, ...(jest.startsWith('27.') ? {} : { 'jest-environment-jsdom': jest }) };
-    await cp('tests/fixtures/existing', project, { recursive: true });
-    await writeFile(join(project, 'package.json'), JSON.stringify({ private: true, jest: { testEnvironment: 'jsdom' },
+    const versions = { react, 'react-dom': react, '@testing-library/react': '16.3.3', '@testing-library/dom': '10.4.2', [runner]: version,
+      ...(runner === 'vitest' ? { jsdom: '31.3.0' } : { ...BABEL, ...(version.startsWith('27.') ? {} : { 'jest-environment-jsdom': version }) }) };
+    await cp('tests/fixtures/existing', join(project, 'src'), { recursive: true });
+    for (const { path, code } of tested) {
+      await mkdir(dirname(join(project, path)), { recursive: true });
+      await writeFile(join(project, path), code);
+    }
+    await writeFile(join(project, 'package.json'), JSON.stringify({ private: true, jest: { roots: ['<rootDir>/src'], testEnvironment: 'jsdom' },
       babel: { presets: [['@babel/preset-env', { targets: { node: 'current' } }], ['@babel/preset-react', { runtime: 'automatic' }], '@babel/preset-typescript'] } }));
-    const run = (/** @type {string[]} */ args) => promisify(execFile)(process.execPath, args, { cwd: project });
-    await run([/** @type {string} */ (process.env.npm_execpath), ...install, tarball, ...Object.entries(versions).map(([name, version]) => `${name}@${version}`)]);
-    const { stderr } = await run(['node_modules/jest/bin/jest.js']);
-    assert.match(stderr, /Tests: +2 passed, 2 total/);
-    return { jest, react, recorded: true };
+    const run = (/** @type {string[]} */ args) => promisify(execFile)(process.execPath, args, { cwd: project, env: { ...process.env, NO_COLOR: '1' } });
+    await run([/** @type {string} */ (process.env.npm_execpath), ...install, tarball, ...Object.entries(versions).map(([name, wanted]) => `${name}@${wanted}`)]);
+    const { stdout, stderr } = await run(runner === 'vitest' ? ['node_modules/vitest/vitest.mjs', 'run'] : ['node_modules/jest/bin/jest.js']);
+    assert.match(stdout + stderr, /Tests:? +4 passed/);
+    return { runner, version, react, recorded: true };
   }));
-  console.log(`Existing projects: a component recorded in ${JEST.map(({ jest, react }) => `Jest ${jest} with React ${react}`).join(' and ')}.`);
+  console.log(`Existing projects: components recorded in ${EXISTING.map(({ runner, version, react }) => `${runner} ${version} with React ${react}`).join(', ')}.`);
 
   // 3. Next.js production application.
   const app = join(temp, 'next');

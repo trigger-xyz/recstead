@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
-import { JEST, TYPESCRIPT } from './lib/consumers.mjs';
+import { EXISTING, TYPESCRIPT } from './lib/consumers.mjs';
 import { FIRST_TAG } from './lib/release.mjs';
 
 // Bind every piece of release evidence to one tarball. Nothing here publishes.
@@ -91,7 +91,7 @@ const consumers = JSON.parse(await readFile('.artifacts/consumer-check.json', 'u
 assert.equal(consumers.version, manifest.version, 'Consumer fixtures checked a different package version.');
 assert.equal(consumers.tarballSha256, hash, 'Consumer fixtures checked a different tarball.');
 assert.deepEqual(consumers.typeChecks, TYPESCRIPT, 'Consumer fixtures did not record every TypeScript check.');
-assert.deepEqual(consumers.existing, JEST.map(versions => ({ ...versions, recorded: true })), 'Consumer fixtures did not record in every existing project.');
+assert.deepEqual(consumers.existing, EXISTING.map(project => ({ ...project, recorded: true })), 'Consumer fixtures did not record in every existing project.');
 completed(consumers.next, ['productionBuild', 'serverRendered', 'recordedThroughHooks', 'routeChangeReleasedCapture', 'readmeExampleRecorded'], 'The Next.js consumer');
 assert.equal(consumers.next?.hydrationErrors, 0, 'The Next.js consumer recorded hydration errors.');
 

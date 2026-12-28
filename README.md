@@ -162,7 +162,7 @@ The first takes sound and video of any size. It replaces `fix-webm-duration`, wh
 - **Recordings have limits.** The defaults are 16 MiB and five minutes. You can change both.
 - **Server rendering and StrictMode work.** Nothing touches a browser API until you call `start()`.
 
-The core has no dependencies and no React. The hooks need React 18 or 19. Both work in Jest without settings.
+The core has no dependencies and no React. The hooks need React 18 or 19. Both work in Jest and Vitest without settings, and [a page](https://trigger-xyz.github.io/recstead/recipes/testing) shows how to test code that uses the microphone.
 
 ## What it leaves to you
 

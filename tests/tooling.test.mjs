@@ -6,7 +6,7 @@ import { cp, mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm } from '
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import { JEST, TYPESCRIPT } from '../scripts/lib/consumers.mjs';
+import { EXISTING, TYPESCRIPT } from '../scripts/lib/consumers.mjs';
 import { changelogSection, codeBlocks, publicUnions, undefinedUnions, wrongVersions } from '../scripts/lib/docs.mjs';
 import { packedPackage } from '../scripts/lib/npm.mjs';
 
@@ -136,7 +136,7 @@ test('release preparation binds engine and consumer evidence to one tarball and 
     browserGlobalsForbiddenOnImportAndConstruction: true, typesAndExampleSources: true, installedTarballExampleBuilds: ['vanilla', 'react', 'synthetic'],
     reactClientDirective: true, reactSharesCore: true, commonJsRequire: true, docsMatchPackage: true };
   const consumers = { version, tarballSha256: hash,
-    typeChecks: [...TYPESCRIPT], existing: JEST.map(versions => ({ ...versions, recorded: true })),
+    typeChecks: [...TYPESCRIPT], existing: EXISTING.map(project => ({ ...project, recorded: true })),
     next: { productionBuild: true, serverRendered: true, hydrationErrors: 0, recordedThroughHooks: true, routeChangeReleasedCapture: true, readmeExampleRecorded: true } };
   const workflows = ['engine identity', 'messages record native audio', 'a finished recording shows its real length'];
   const engine = (/** @type {boolean} */ nativeRecorder) => ({ version: '1', nativeRecorder, mimeType: nativeRecorder ? 'audio/webm' : null,

@@ -252,6 +252,10 @@ const canRecord = mediaRecorder && microphone && secureContext !== false;
 
 It reports which APIs exist. It does not report permission. In Chrome a `Permissions-Policy: microphone=()` header, which is part of many security presets, ends in `PERMISSION_DENIED` although the user allowed the microphone. The site explains [who can refuse the microphone](https://trigger-xyz.github.io/recstead/problems/permission-errors), and why `microphone` can be [missing](https://trigger-xyz.github.io/recstead/problems/no-media-devices).
 
+## Test it
+
+A browser with a test microphone shows whether recording works, and stand-ins for jsdom show what a component does with a refusal. [Test code that uses the microphone](https://trigger-xyz.github.io/recstead/recipes/testing) has both, ready to copy.
+
 ## Set limits deliberately
 
 The defaults are 16 MiB of retained audio and 300,000 milliseconds of active recording. Set `maxBytes` to what your server or storage accepts and `maxActiveMs` to what your product allows. When the duration limit is reached, the recording stops by itself and completes normally with `reason: 'duration-limit'`. When the byte limit is reached, recording fails with `BUFFER_LIMIT`.

@@ -164,22 +164,25 @@ export async function checkDocs({ root, project, version }) {
   // of an application, and compiles against the names the surrounding text introduces.
   const sources = join(project, 'docs-blocks');
   const packages = ['application.d.ts', 'packages.d.ts'];
-  const compiled = { standalone: [...packages], fragments: [...packages, 'context.d.ts'] };
+  /** @type {Record<'standalone' | 'fragments' | 'tests', string[]>} */
+  const compiled = { standalone: [...packages], fragments: [...packages, 'context.d.ts'], tests: ['tests.d.ts'] };
   for (const file of files) {
     const text = await readText(join(root, file));
     problems.push(...wrongVersions(text, version).map(problem => `${file}: ${problem}`));
     for (const { language, line, code } of codeBlocks(text)) {
       if (!COMPILED.includes(language)) continue;
       const standalone = /\bfrom 'recstead(?:\/\w+)?'/.test(code);
-      const path = `${file}.${line}.${language}`;
+      // The files of the page about testing import each other, so they lie where their first line says.
+      const place = /^\/\/ ((?:(?:playwright|vitest)\.config|(?:src|e2e)\/\S+)\.tsx?)$/.exec(code.split('\n')[0] ?? '')?.[1];
+      const path = place ? `${file}.files/${place}` : `${file}.${line}.${language}`;
       await mkdir(dirname(join(sources, path)), { recursive: true });
       // Blank lines put the code on its own line number, so a compiler error points into the document.
       await writeFile(join(sources, path), '\n'.repeat(line - 1) + code + (standalone ? '\n' : '\nexport {};\n'));
-      compiled[standalone ? 'standalone' : 'fragments'].push(path);
+      compiled[place ? 'tests' : standalone ? 'standalone' : 'fragments'].push(path);
     }
   }
   assert.equal(problems.length, 0, `The documentation does not match the package:\n${problems.join('\n')}`);
-  const blocks = compiled.standalone.length + compiled.fragments.length - 2 * packages.length - 1;
+  const blocks = compiled.standalone.length + compiled.fragments.length + compiled.tests.length - 2 * packages.length - 2;
   assert(compiled.standalone.length > packages.length && compiled.fragments.length > packages.length + 1, 'No TypeScript block was found in the documentation.');
 
   await cp(join(root, 'tests/fixtures/docs'), sources, { recursive: true });
@@ -192,8 +195,10 @@ export async function checkDocs({ root, project, version }) {
     .map(({ path, type }) => [`@/${folders[/** @type {keyof typeof folders} */ (type)]}/${path.replace(/^registry\/|\.tsx?$/g, '')}`, [`./${path}`]]));
   for (const [name, files] of Object.entries(compiled)) {
     const config = join(sources, `tsconfig.${name}.json`);
+    // Playwright's own types are here, and need those of Node.js.
+    const real = name === 'tests' && { types: ['node'], typeRoots: [join(root, 'node_modules/@types')], skipLibCheck: true, paths: { '@playwright/test': [join(root, 'node_modules/@playwright/test/index.d.ts')] } };
     await writeFile(config, JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', jsx: 'react-jsx',
-      lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [], strict: true, exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true, noEmit: true, skipLibCheck: false, paths }, files }));
+      lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [], strict: true, exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true, noEmit: true, skipLibCheck: false, paths, ...real }, files }));
     execFileSync(process.execPath, [join(root, 'node_modules/typescript-7/bin/tsc'), '-p', config], { cwd: sources, stdio: 'inherit' });
   }
   return { files: files.length, unions: unions.length, blocks };
