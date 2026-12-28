@@ -1,19 +1,29 @@
 ---
-title: A Firefox recording plays only once in Chrome
-description: WebM from MediaRecorder in Firefox fails elsewhere. Chrome plays it once, then stops with "demuxer seek failed". Safari's engine shows no length. The cause, and three fixes.
+title: WebM from Firefox does not play in Chrome
+description: Chrome cannot play a WebM recording from Firefox in an ordinary audio element. It stops with "demuxer seek failed". The cause, and three fixes.
 ---
 
-# A Firefox recording plays only once in Chrome
+# WebM from Firefox does not play in Chrome
 
-Someone records in Firefox, and someone else plays the recording in Chrome. It plays. Then they press play again, or move the seek bar, and nothing happens. `audio.error` says:
+Someone records in Firefox, and someone else opens the recording in Chrome. They press play, and nothing happens. `audio.error` says:
 
 ```text
 PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: demuxer seek failed
 ```
 
-`audio.play()` neither resolves nor rejects, so code that waits for it waits forever.
+Chrome cannot go back to the beginning of such a file. When it has to do that depends on how your page loads the recording:
 
-In WebKit, the engine of Safari, the same recording has a length of zero at first. If your page sets `src` and calls `play()` in one step, the player can send `ended` at once and play nothing. That happened in 35 of 36 tries with a recording of 70 seconds, and in 15 of 36 with one of 3 seconds.
+| In your page | In Chrome |
+| --- | --- |
+| `<audio controls>`, as usual | It does not play |
+| `preload="auto"` | It plays once, if people press play soon, within about 15 seconds |
+| `preload="none"`, or `play()` right after you have set `src` | It plays once |
+
+This is why it can work in a short test and fail for your users.
+
+Do not rely on `play()` to notice it. Where the recording does not play at all, `play()` resolves nevertheless. Where it has played once, the next `play()` rejects with "The play() request was interrupted by a call to pause()", although nobody has called `pause()`. If the player is not in the page, it never answers. Look at `audio.error` instead.
+
+In WebKit, the engine of Safari, the same recording has a length of zero at first. If your page sets `src` and calls `play()` in one step, the player can end at once and play nothing. That happened in 35 of 36 tries with a recording of 70 seconds, and in 15 of 36 with one of 3 seconds. An ordinary player plays the recording, but the first time it often does not send `ended`.
 
 We saw this with Firefox 159, Chrome 158 and WebKit 27.2, in every WebM recording with sound. That is **every video with sound that Firefox records**, and a sound recording if your code asks for `audio/webm`. Firefox plays its own recordings, so you will not notice it there.
 
@@ -23,9 +33,9 @@ We saw this with Firefox 159, Chrome 158 and WebKit 27.2, in every WebM recordin
 
 - **It writes a length of zero.** A missing length would tell a player to look for it. WebKit believes the zero.
 - **It writes no index.** Without one, a player has to search for a place where it can start decoding.
-- **It does not mark sound as a starting point.** A decoder can start at any packet of Opus sound, but the file does not say so. Chrome finds no place to go back to, and gives up.
+- **It does not mark sound as a starting point.** A decoder can start at any packet of Opus sound, and Chromium and WebKit mark each of them. Firefox marks none. Chrome then finds no place to go back to, and gives up.
 
-Marking the packets, or adding an index, is enough for Chrome to play the recording again. We tried each on its own. Mozilla has an [open request for the index](https://bugzilla.mozilla.org/show_bug.cgi?id=1283464).
+Marking the packets, or adding an index, is enough for Chrome to play the recording, as often as people like. We tried each on its own. Mozilla has an [open request for the index](https://bugzilla.mozilla.org/show_bug.cgi?id=1283464).
 
 ## Fix 1: let Firefox record Ogg
 

@@ -1,6 +1,6 @@
 ---
 name: recstead
-description: Record the microphone in a web app with Recstead. Voice input for chat boxes and text fields, voice messages and notes, speech to text in React and Next.js, WAV conversion, and repair of WebM files. Use for tasks about MediaRecorder, getUserMedia, dictation or audio uploads, and when a recording has no length, plays only once, is refused by a server, or leaves the microphone on.
+description: Record the microphone in a web app with Recstead. Voice input for chat boxes and text fields, voice messages and notes, speech to text in React and Next.js, WAV conversion, and repair of WebM files. Use for tasks about MediaRecorder, getUserMedia, dictation or audio uploads, and when a recording has no length, does not play in Chrome, is refused by a server, or leaves the microphone on.
 license: MIT
 ---
 
@@ -10,14 +10,16 @@ license: MIT
 
 | The task | Use |
 | --- | --- |
-| Speech into a text field or a chat box, with shadcn/ui | The component `voice-input`, and `transcribe-route` in Next.js |
+| Speech into a text field or a chat box, with shadcn/ui | The component `voice-input`, and in Next.js `transcribe-route`, or `transcribe-route-ai-sdk` if the app uses the AI SDK |
+| Voice input in shadcn's Prompt Input or chatbot template, or in place of `SpeechInput` of AI Elements | The same two, as [this page](https://trigger-xyz.github.io/recstead/recipes/shadcn-chat.md) shows |
 | Speech to text without a server or an API key | `transcribe-in-browser`, a model of 80 MB that runs on the device |
 | Voice input in assistant-ui | `assistant-ui-dictation`, an adapter for its own microphone button |
 | Voice messages, notes or a form field, with shadcn/ui | The component `voice-recorder` |
+| A whole app for voice notes, with Next.js | `npx create-next-app@latest <name> --example https://github.com/trigger-xyz/recstead/tree/main/templates/voice-notes` |
 | An interface of your own in React | `useRecorder` from `recstead/react` |
 | No React | `createRecorder` from `recstead` |
 | A service or a model that takes only WAV or samples | `toWav`, `toSamples` from `recstead/wav` |
-| A WebM file from any recorder that shows no length, does not seek or plays only once | `fixWebmDuration` from `recstead/webm` |
+| A WebM file from any recorder that shows no length, does not seek, or was made in Firefox and does not play in Chrome | `fixWebmDuration` from `recstead/webm` |
 
 It records sound only. It does not record a camera or a screen, encode MP3, or upload.
 
@@ -28,6 +30,7 @@ They need a project with [shadcn/ui](https://ui.shadcn.com/docs/installation). E
 ```sh
 npx shadcn@latest add trigger-xyz/recstead/voice-input
 npx shadcn@latest add trigger-xyz/recstead/transcribe-route
+npx shadcn@latest add trigger-xyz/recstead/transcribe-route-ai-sdk
 npx shadcn@latest add trigger-xyz/recstead/voice-recorder
 npx shadcn@latest add trigger-xyz/recstead/transcribe-in-browser
 npx shadcn@latest add trigger-xyz/recstead/assistant-ui-dictation
@@ -54,7 +57,7 @@ npx shadcn@latest add trigger-xyz/recstead/assistant-ui-dictation
 ```
 
 - `VoiceInput` posts the recording to `/api/transcribe`. Pass `transcribe` for another server.
-- `transcribe-route` needs `OPENAI_API_KEY` on the server.
+- `transcribe-route` needs `OPENAI_API_KEY` on the server. `transcribe-route-ai-sdk` needs `ai` 7.0.128 or newer and, outside Vercel, `AI_GATEWAY_API_KEY`. Both are the same file in the project, `app/api/transcribe/route.ts`: add one of them, and check there who may call it.
 - `transcribe-in-browser` needs no server: `<VoiceInput transcribe={transcribeInBrowser} onTranscript={insert} />`. Tell people about the download first. For languages other than English, [take the larger model](https://trigger-xyz.github.io/recstead/recipes/transcribe-in-browser.md).
 - For assistant-ui, give the runtime `adapters: { dictation: createDictationAdapter() }`. It takes the same `transcribe` functions as `VoiceInput`, and [its page](https://trigger-xyz.github.io/recstead/recipes/assistant-ui.md) shows how to display failures.
 - `VoiceRecorder` keeps the recording if `onSave` rejects, so the user can try again.

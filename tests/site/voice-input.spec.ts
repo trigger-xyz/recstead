@@ -422,14 +422,34 @@ test.describe('voice input', () => {
     expect(still.highest).toBeLessThan(0.6);
   });
 
+  const place = async (control: Locator) => {
+    const box = await control.boundingBox();
+    if (!box) throw new Error('Not on the page');
+    return { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height };
+  };
+
   test('every step fits a narrow chat box, in light and dark, and never submits the form around it', async ({ page, app }) => {
-    await page.setViewportSize({ width: 320, height: 480 });
     const { button, alert, group } = parts(page);
+    const time = group.getByText(/^\d:\d\d$/);
     const fits = async (step: string) => {
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), step).toBe(0);
-      for (const control of await group.getByRole('button').all()) {
-        const box = await control.boundingBox();
-        expect(box && box.x >= 0 && box.x + box.width <= 320 && box.width >= 32 && box.height >= 32, step).toBe(true);
+      // From a small phone to a row so full that the Send button has to go below.
+      for (const width of [320, 280, 180, 160]) {
+        const where = `${step} at ${width}`;
+        await page.setViewportSize({ width, height: 480 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), where).toBe(0);
+        const own = await Promise.all((await group.getByRole('button').all()).map(place));
+        const buttons = [...own, await place(page.getByRole('button', { name: 'Send' }))];
+        const [messages, times, box] = [await Promise.all((await alert.all()).map(place)), await Promise.all((await time.all()).map(place)), await place(page.locator('form'))];
+        expect(new Set(own.map(({ top }) => top)).size, `${where}: one line of buttons`).toBe(1);
+        for (const { bottom } of messages) expect(bottom > (own[0]?.top ?? 0), `${where}: the message is beside the buttons where there is room, and above them otherwise`).toBe(width >= 280);
+        // The time shows all of itself, or nothing.
+        const shown = await time.evaluateAll(times => times.filter(time => { const { left, top, height } = time.getBoundingClientRect(); return document.elementFromPoint(left + 6, top + height / 2) === time; }).length);
+        const all = [...buttons, ...messages, ...shown ? times : []];
+        for (const { left, right } of all) expect(left >= box.left && right <= box.right, `${where}: inside the chat box`).toBe(true);
+        for (const { left, right, top, bottom } of buttons) expect(Math.min(right - left, bottom - top), `${where}: large enough for a finger`).toBeGreaterThanOrEqual(32);
+        for (const [index, one] of all.entries()) for (const other of all.slice(index + 1)) {
+          expect(one.right <= other.left || other.right <= one.left || one.bottom <= other.top || other.bottom <= one.top, `${where}: nothing covers anything`).toBe(true);
+        }
       }
       await expect(group.locator('button:not([type=button])'), step).toHaveCount(0);
     };
@@ -443,7 +463,24 @@ test.describe('voice input', () => {
       await page.evaluate(() => window.captureTest.report('ended'));
       await expect(alert).toBeVisible();
       await fits('message');
+      // As a translation may have one.
+      await alert.evaluate(message => { message.textContent = 'Mikrofonzugriffsberechtigungsfehler'.repeat(2); });
+      await fits('a word that is longer than the row');
       await button('Cancel voice input').click();
+    }
+  });
+
+  test('a row that is only as wide as its content has room for the waveform and the time', async ({ page, app }) => {
+    await page.goto(app.preview('voice-input'));
+    const { group } = parts(page);
+    await speak(page);
+    for (const row of ['display: inline-flex', 'display: grid; grid-template-columns: auto auto; justify-content: end']) {
+      await group.evaluate((element, row) => { element.parentElement?.setAttribute('style', row); }, row);
+      const [around, waveform, time] = await Promise.all([group, group.locator('canvas'), group.getByText(/^\d:\d\d$/)].map(place));
+      expect(waveform.right - waveform.left, row).toBeGreaterThan(40);
+      expect(time.top >= around.top && time.bottom <= around.bottom, `${row}: the time is in sight`).toBe(true);
+      const paint = await group.locator('canvas').evaluate(canvas => { let paint = 1; for (let part: Element | null = canvas; part; part = part.parentElement) paint *= Number(getComputedStyle(part).opacity); return paint; });
+      expect(paint, `${row}: nothing is see-through`).toBe(1);
     }
   });
 

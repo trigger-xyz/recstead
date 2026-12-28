@@ -23,7 +23,7 @@ npx shadcn@latest add trigger-xyz/recstead/voice-input
 npx shadcn@latest add trigger-xyz/recstead/transcribe-route
 ```
 
-The files land in your project and are yours to change. [How to use it](https://trigger-xyz.github.io/recstead/components/voice-input), also in an AI SDK chat, in [assistant-ui](https://trigger-xyz.github.io/recstead/recipes/assistant-ui) or with your own server.
+The files land in your project and are yours to change. [How to use it](https://trigger-xyz.github.io/recstead/components/voice-input), also in [shadcn's Prompt Input and chatbot template](https://trigger-xyz.github.io/recstead/recipes/shadcn-chat), with the AI SDK, in [assistant-ui](https://trigger-xyz.github.io/recstead/recipes/assistant-ui) or with your own server.
 
 To do without a server and an API key, take a speech model that runs in the browser instead of the route. The recording then [never leaves the device](https://trigger-xyz.github.io/recstead/recipes/transcribe-in-browser). Add the model, and give it to the button:
 
@@ -40,6 +40,8 @@ For voice messages and notes there is a [voice recorder](https://trigger-xyz.git
 ```sh
 npx shadcn@latest add trigger-xyz/recstead/voice-recorder
 ```
+
+Or start from a complete app: [voice notes](https://trigger-xyz.github.io/recstead/recipes/voice-notes) with Next.js, which writes down what was said. You can put it on Vercel in a few minutes, without an API key.
 
 To build your own interface instead, install the library:
 
@@ -149,7 +151,7 @@ Recstead already does the first for its own recordings.
 
 - **The microphone is released** after stop, discard, failure and unmount. That includes a permission the user grants after giving up.
 - **You get the whole file.** `stop()` waits for the last audio data. A recording that was cut short is marked `partial`, never passed off as complete.
-- **Players show the length and can seek.** Browsers leave the duration and the index out of the WebM they record in chunks. Players then show `--:--`, and some [play the recording only once](https://trigger-xyz.github.io/recstead/problems/firefox-webm). Recstead adds both.
+- **Players show the length and can seek.** Browsers leave the duration and the index out of the WebM they record in chunks. Players then show `--:--`, and Chrome [does not play the one from Firefox](https://trigger-xyz.github.io/recstead/problems/firefox-webm). Recstead adds both.
 - **The format is the real one.** You get the MIME type and the file name of what the browser recorded, not a hopeful `.mp3`.
 - **Every failure has a code**, such as `PERMISSION_DENIED`, `DEVICE_NOT_FOUND` or `INSECURE_CONTEXT`, so you can tell the user what to do.
 - **You can listen in.** `getAnalysisStream()` gives you the live sound for a level meter or a waveform, and nothing you do to it can harm the recording.

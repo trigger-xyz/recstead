@@ -33,18 +33,16 @@ export async function POST(request: Request) {
   const type = request.headers.get('content-type')?.split(';')[0]?.trim() ?? '';
   const extension = EXTENSIONS[type];
   if (!extension) return refuse(415, 'Unsupported audio format');
-  const length = request.headers.get('content-length');
-  if (!length) return refuse(411, 'The request does not say how long it is');
-  if (!(Number(length) > 0 && Number(length) <= MAX_BYTES))
-    return refuse(413, 'Empty or too large');
 
-  const form = new FormData();
-  form.append(
-    'file',
-    new File([await request.arrayBuffer()], `recording.${extension}`, { type }),
-  );
-  form.append('model', MODEL);
   try {
+    const recording = await readRecording(request);
+    if (!recording) return refuse(413, 'Empty or too large');
+    const form = new FormData();
+    form.append(
+      'file',
+      new File(recording, `recording.${extension}`, { type }),
+    );
+    form.append('model', MODEL);
     const answer = await fetch(`${API}/audio/transcriptions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}` },
@@ -62,12 +60,34 @@ export async function POST(request: Request) {
   }
 }
 
+async function readRecording(request: Request) {
+  // Refuse before reading: a browser that is still sending does not listen.
+  if (Number(request.headers.get('content-length')) > MAX_BYTES) return null;
+  // Count as well, because a proxy may drop the Content-Length.
+  const reader = request.body?.getReader();
+  const parts: BlobPart[] = [];
+  let size = 0;
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  return size > 0 ? parts : null;
+}
+
 function refuse(status: number, error: string) {
   return Response.json({ error }, { status });
 }
 ```
 
 Put `OPENAI_API_KEY` in `.env.local`. Never send it to the browser.
+
+When the user cancels, the request to the API ends too. On Vercel you have to [turn that on](https://vercel.com/docs/functions/functions-api-reference#cancel-requests) for the route.
 
 ::: warning Protect this route
 Anyone who can call it spends your API credit. Check who the user is, and limit how often they can call it, before you deploy.
@@ -142,6 +162,28 @@ Three details matter here:
 - **The upload starts from the `result` event**, not from the click on Stop. A recording that ends by itself at the three-minute limit is sent too.
 - **The recording survives a failed request.** "Try again" sends the same audio, so nobody has to repeat what they said.
 - **The limits match the server.** Vercel functions accept 4.5 MB by default. At 32 kbit/s, three minutes of speech take about 0.7 MB, but a browser may ignore that rate: WebKit 27.2 recorded at about 170 kbit/s when we asked for 32. Three minutes fit in 4 MiB even then. If a recording ever grows past `maxBytes`, it fails with `BUFFER_LIMIT` instead of being sent cut short.
+
+## With the AI SDK
+
+If your app uses the [AI SDK](https://ai-sdk.dev), its `transcribe` function can do the work. This command adds the same route on top of it:
+
+```sh
+npx shadcn@latest add trigger-xyz/recstead/transcribe-route-ai-sdk
+```
+
+It needs `ai` in version 7.0.128 or newer: `npm install ai@latest`. Earlier ones label recordings from Safari as WAV, or take silence for a failure.
+
+The recording goes through Vercel's AI Gateway. On Vercel the route needs no key, only [credit for the gateway](https://vercel.com/docs/ai-gateway/pricing). Elsewhere, put a key of the gateway in `AI_GATEWAY_API_KEY`, in `.env.local`. To change the model, change `MODEL` at the top of the file. The new one has to take [recorded audio](https://vercel.com/docs/ai-gateway/modalities/speech-to-text), as WebM, Ogg and MP4. Not all of them do.
+
+To go to a provider directly, install its package and take the model from there. This one is `@ai-sdk/openai`, and reads `OPENAI_API_KEY`:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+
+const MODEL = openai.transcription('gpt-transcribe');
+```
+
+The AI SDK recognizes the format from the audio itself, so this route takes every recording as it is. [Protect it](#the-route) like the other one.
 
 ## Other providers and longer recordings
 

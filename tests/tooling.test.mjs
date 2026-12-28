@@ -39,6 +39,13 @@ test('privacy check accepts ignored local records but rejects private files in t
   git('add', 'README.md');
   const good = check();
   assert.equal(good.status, 0, good.stderr);
+  // A starter shows which settings it needs. The settings themselves stay out.
+  await mkdir(join(cwd, 'starter'));
+  await writeFile(join(cwd, 'starter/.env.example'), 'KEY=\n');
+  assert.equal(check().status, 0);
+  await writeFile(join(cwd, 'starter/.env.local'), 'KEY=1\n');
+  assert.match(check().stderr, /Private or generated material .*\.env\.local/);
+  await rm(join(cwd, 'starter/.env.local'));
   git('add', '-f', '.private/README.md');
   const bad = check();
   assert.notEqual(bad.status, 0);

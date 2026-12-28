@@ -32,7 +32,7 @@ export function Composer({ note, ...options }: Pick<VoiceInputProps, 'transcribe
           value={draft}
           onChange={event => setDraft(event.target.value)}
         />
-        <div className="flex items-center justify-end gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-1">
           <VoiceInput
             {...options}
             onTranscript={text => setDraft(draft.trim() ? `${draft.trimEnd()} ${text}` : text)}

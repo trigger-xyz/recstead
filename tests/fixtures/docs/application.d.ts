@@ -7,6 +7,18 @@ declare module '@/components/ui/button' {
     size?: 'default' | 'xs' | 'sm' | 'lg' | 'icon' | 'icon-xs' | 'icon-sm' | 'icon-lg';
   }): JSX.Element;
 }
+declare module '@/components/ui/input-group' {
+  import type { ComponentProps, JSX } from 'react';
+  export function InputGroup(props: ComponentProps<'div'>): JSX.Element;
+  export function InputGroupAddon(props: ComponentProps<'div'> & { align?: 'inline-start' | 'inline-end' | 'block-start' | 'block-end' }): JSX.Element;
+  export function InputGroupButton(props: ComponentProps<'button'> & { variant?: 'default' | 'outline' | 'ghost'; size?: 'xs' | 'sm' | 'icon-xs' | 'icon-sm' }): JSX.Element;
+  export function InputGroupTextarea(props: ComponentProps<'textarea'>): JSX.Element;
+}
+declare module 'lucide-react' {
+  import type { JSX } from 'react';
+  export function ArrowUpIcon(): JSX.Element;
+  export function SquareIcon(): JSX.Element;
+}
 declare module '@/lib/utils' {
   export function cn(...classes: (string | false | null | undefined)[]): string;
 }
@@ -35,9 +47,6 @@ declare module '@/components/assistant-ui/elements/thread.aui' {
 }
 declare module '@ai-sdk/openai' {
   export const openai: { transcription(model: string): { readonly modelId: string } };
-}
-declare module 'ai' {
-  export function transcribe(options: { model: { readonly modelId: string }; audio: Uint8Array; abortSignal?: AbortSignal }): Promise<{ text: string }>;
 }
 declare module '@ricky0123/vad-web' {
   export class MicVAD {

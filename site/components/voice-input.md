@@ -22,7 +22,7 @@ npx shadcn@latest add trigger-xyz/recstead/transcribe-route
 
 The first command copies the component and its waveform into your project, and installs `recstead`. The files are yours to change, texts and icons included. They work with each library that shadcn can build on: Base UI, Radix, React Aria and UI SDK.
 
-The second adds the route `/api/transcribe`, and an empty `OPENAI_API_KEY` in `.env.local`. Put your key there. In an app without Next.js, leave this command out and see [your own server](#your-own-server). To do without a server and a key, [let the browser turn speech into text](../recipes/transcribe-in-browser.md).
+The second adds the route `/api/transcribe`, and an empty `OPENAI_API_KEY` in `.env.local`. Put your key there. If your app uses the AI SDK, [`transcribe-route-ai-sdk`](../recipes/transcribe.md#with-the-ai-sdk) can take the place of `transcribe-route`. In an app without Next.js, leave this command out and see [your own server](#your-own-server). To do without a server and a key, [let the browser turn speech into text](../recipes/transcribe-in-browser.md).
 
 ::: warning Protect the route
 Anyone who can call `/api/transcribe` spends your API credit. Check who the user is, and limit how often they can call it, before you deploy.
@@ -105,24 +105,10 @@ export default function Chat() {
 }
 ```
 
-In the `PromptInput` of [AI Elements](https://elements.ai-sdk.dev), the button goes into the footer:
+Finished code for more chats:
 
-```tsx
-<PromptInput onSubmit={send}>
-  <PromptInputBody>
-    <PromptInputTextarea
-      value={input}
-      onChange={event => setInput(event.target.value)}
-    />
-  </PromptInputBody>
-  <PromptInputFooter>
-    <VoiceInput onTranscript={insert} />
-    <PromptInputSubmit />
-  </PromptInputFooter>
-</PromptInput>
-```
-
-[assistant-ui](../recipes/assistant-ui.md) has a microphone button of its own. One command turns it on.
+- [Prompt Input of shadcn/ui](../recipes/shadcn-chat.md), its chatbot template, and AI Elements.
+- [assistant-ui](../recipes/assistant-ui.md) has a microphone button of its own. One command turns it on.
 
 ## What people see
 
@@ -147,7 +133,9 @@ One button leads through every step, so keyboard focus stays where it is. A doub
 | `onTranscript` | Receives the text of each recording, once. Not called when no speech was heard |
 | `transcribe` | Turns a recording into text, in place of the request to `/api/transcribe` |
 | `disabled` | Prevents a new recording. One that is running can still be finished |
-| `className` | For the element around the buttons. It grows to fill its row while recording |
+| `className` | For the element around the buttons. While recording it takes the room that its row has left |
+
+A row with many buttons gets crowded on a phone. [Let it wrap](../recipes/shadcn-chat.md#in-your-prompt-input), and the voice input takes a line of its own while people record.
 
 The limits are constants in the file: `MAX_SECONDS` is three minutes, and `MAX_BYTES` is the 4 MiB that the route accepts. A Vercel function accepts 4.5 MB by default. Three minutes take about 0.7 MB in Chromium and Firefox. WebKit ignores the requested bitrate and needs about 3.8 MB.
 
@@ -176,25 +164,6 @@ With the prop, you make the request:
 ```
 
 The browser decides the format, and the engines do not agree: WebM in Chromium, Ogg in Firefox, MP4 in WebKit. `blob` is a file named to match, such as `recording.webm`, because many speech services read the format from the name. The signal aborts the request when the user cancels.
-
-With the AI SDK the route gets shorter, because `transcribe` recognizes the format from the audio itself:
-
-```ts
-// app/api/transcribe/route.ts
-import { openai } from '@ai-sdk/openai';
-import { transcribe } from 'ai';
-
-export async function POST(request: Request) {
-  const { text } = await transcribe({
-    model: openai.transcription('gpt-transcribe'),
-    audio: new Uint8Array(await request.arrayBuffer()),
-    abortSignal: request.signal,
-  });
-  return Response.json({ text });
-}
-```
-
-To use another provider, change the model. Keep the size limit from the first route, and your own check of who is calling.
 
 ## The waveform alone
 

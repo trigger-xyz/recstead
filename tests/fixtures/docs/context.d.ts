@@ -3,7 +3,7 @@
 // Recstead itself does not see this file.
 import type * as Core from 'recstead';
 import type * as Hooks from 'recstead/react';
-import type { ChangeEvent, JSX, ReactNode } from 'react';
+import type { Dispatch, JSX, ReactNode, SetStateAction } from 'react';
 
 declare global {
   const createRecorder: typeof Core.createRecorder;
@@ -57,13 +57,19 @@ declare global {
   function showError(message: string): void;
   function offerDownload(recording: Blob): void;
   function insert(text: string): void;
-  // A chat box made with AI Elements.
+  // The chat box of shadcn's chatbot template.
   const input: string;
-  function setInput(text: string): void;
-  function send(message: { text: string }): void;
-  function PromptInput(props: { onSubmit: typeof send; children: ReactNode }): JSX.Element;
-  function PromptInputBody(props: { children: ReactNode }): JSX.Element;
-  function PromptInputTextarea(props: { value: string; onChange: (event: ChangeEvent<HTMLTextAreaElement>) => void }): JSX.Element;
+  const setInput: Dispatch<SetStateAction<string>>;
+  const models: { id: string }[];
+  const model: string;
+  function onModelChange(model: string): void;
+  const isBusy: boolean;
+  function onStop(): void;
+  function ModelSelect(props: { models: typeof models; value: string; onValueChange: typeof onModelChange }): JSX.Element;
+  const { InputGroupAddon, InputGroupButton }: typeof import('@/components/ui/input-group');
+  const { ArrowUpIcon, SquareIcon }: typeof import('lucide-react');
+  // A chat box made with the older AI Elements.
+  function usePromptInputController(): { textInput: { value: string; setInput: (value: string) => void } };
   function PromptInputFooter(props: { children: ReactNode }): JSX.Element;
   function PromptInputSubmit(): JSX.Element;
 }

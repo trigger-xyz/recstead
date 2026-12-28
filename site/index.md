@@ -27,9 +27,9 @@ A microphone button for your text field, installed as source with shadcn. It sho
 npx shadcn@latest add trigger-xyz/recstead/voice-input
 ```
 
-The text comes from a [route on your server](./recipes/transcribe.md) or, without a server and an API key, from [a speech model in the browser](./recipes/transcribe-in-browser.md). For [assistant-ui](./recipes/assistant-ui.md) there is an adapter.
+The text comes from a [route on your server](./recipes/transcribe.md) or, without a server and an API key, from [a speech model in the browser](./recipes/transcribe-in-browser.md). There is finished code for [shadcn's Prompt Input and chatbot template](./recipes/shadcn-chat.md), and an adapter for [assistant-ui](./recipes/assistant-ui.md).
 
-For voice messages and notes, the [voice recorder](./components/voice-recorder.md) adds pause, playback, and a decision to send or discard.
+For voice messages and notes, the [voice recorder](./components/voice-recorder.md) adds pause, playback, and a decision to send or discard. Start from a complete [voice notes app](./recipes/voice-notes.md) if you like.
 
 ## A recorder in one component
 
@@ -66,7 +66,7 @@ The browser's own recorder is easy to start. These are the parts that fail later
 
 <ul class="handled">
 <li><strong>The player shows no length</strong><span>Chromium leaves the length and the index out of a recording it delivers in pieces. Recstead writes both into the file. <a href="./problems/no-duration">Why it happens, and fixes without a library</a></span></li>
-<li><strong>It plays only once</strong><span>A WebM recording from Firefox plays once in Chrome, and not reliably in Safari's engine. Recstead repairs it. <a href="./problems/firefox-webm">What Firefox leaves out</a></span></li>
+<li><strong>It does not play in Chrome</strong><span>Firefox leaves things out of its WebM recordings that Chrome needs. In an ordinary player such a recording does not even start. Recstead repairs it. <a href="./problems/firefox-webm">What Firefox leaves out</a></span></li>
 <li><strong>The microphone stays on</strong><span>Stopping the recorder does not stop the microphone. Recstead releases it after stop, discard, failure and unmount, and when permission arrives too late. <a href="./problems/microphone-stays-on">How to release it yourself</a></span></li>
 <li><strong>The server refuses the file</strong><span>Chromium, Firefox and WebKit do not record the same format by default, and none records MP3 or WAV. Recstead reports the format you really got. <a href="./problems/recording-formats">Formats by browser engine</a></span></li>
 <li><strong>The end is missing</strong><span>The last audio arrives after <code>stop()</code> has returned. With Recstead, <code>await recorder.stop()</code> resolves when the file is complete.</span></li>

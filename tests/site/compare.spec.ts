@@ -47,6 +47,8 @@ test('AudioRecorder records, pauses, saves and discards like the one it replaces
   await expect(group).toHaveText('Record');
   await button(page, 'Record').click();
   await expect(group).toHaveText('SavePauseDiscard0:01', { timeout: 5_000 });
+  // On a busy machine the sound is behind the clock.
+  await captureFor(page, 500);
   await button(page, 'Pause').click();
   await expect(button(page, 'Resume')).toBeVisible();
   await button(page, 'Resume').click();

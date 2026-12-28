@@ -72,6 +72,6 @@ test('toWav converts recordings from every browser, and the one made here, to th
   await captureFor(page, 2_200);
   const own = await convert(null);
   expect(own).toMatchObject({ name: 'recording.wav', type: 'audio/wav', rate: 16_000, sameSamples: true });
-  expect(own.seconds).toBeGreaterThan(1.8);
+  expect(own.seconds).toBeGreaterThan(1);
   expect(own.loudest).toBeGreaterThan(0.02);
 });

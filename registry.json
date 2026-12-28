@@ -15,7 +15,7 @@
         { "path": "registry/voice-input.tsx", "type": "registry:component" },
         { "path": "registry/live-waveform.tsx", "type": "registry:component" }
       ],
-      "docs": "VoiceInput sends each recording to /api/transcribe and expects { text } back. In a Next.js app, add trigger-xyz/recstead/transcribe-route for that. Usage: https://trigger-xyz.github.io/recstead/components/voice-input"
+      "docs": "VoiceInput sends each recording to /api/transcribe and expects { text } back. In a Next.js app, add trigger-xyz/recstead/transcribe-route for that, or trigger-xyz/recstead/transcribe-route-ai-sdk if it uses the AI SDK. Usage: https://trigger-xyz.github.io/recstead/components/voice-input"
     },
     {
       "name": "voice-recorder",
@@ -70,6 +70,23 @@
       ],
       "envVars": { "OPENAI_API_KEY": "" },
       "docs": "Put your key in OPENAI_API_KEY, in .env.local. Before you deploy, check who may call this route: every call spends your API credit."
+    },
+    {
+      "name": "transcribe-route-ai-sdk",
+      "type": "registry:item",
+      "title": "Transcription route with the AI SDK",
+      "description": "The same Next.js route for applications that use the AI SDK. It reaches the speech-to-text models of Vercel's AI Gateway, or of a provider that the AI SDK supports.",
+      "categories": ["ai", "audio"],
+      "dependencies": ["ai"],
+      "files": [
+        {
+          "path": "registry/transcribe-route-ai-sdk.ts",
+          "type": "registry:file",
+          "target": "app/api/transcribe/route.ts"
+        }
+      ],
+      "envVars": { "AI_GATEWAY_API_KEY": "" },
+      "docs": "This route needs version 7.0.128 or newer of the AI SDK: npm install ai@latest. On Vercel it needs no key, only credit for the AI Gateway. Elsewhere, put a key of the AI Gateway in AI_GATEWAY_API_KEY, in .env.local. Before you deploy, check who may call the route: every call spends your credit."
     },
     {
       "name": "transcribe-in-browser",

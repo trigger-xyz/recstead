@@ -182,7 +182,7 @@ A successful result includes:
 
 A result keeps one warning per code, the most recent. `atActiveMs` is the recording time at which it was observed.
 
-A browser that delivers WebM in chunks cannot go back to write the length and an index into the start of the file. A player then shows no length, seeks slowly or not at all, and sometimes [plays the recording only once](https://trigger-xyz.github.io/recstead/problems/firefox-webm). Recstead finds both in the encoded audio and adds them to a complete WebM recording. The audio is not changed or re-encoded.
+A browser that delivers WebM in chunks cannot go back to write the length and an index into the start of the file. A player then shows no length, seeks slowly or not at all, and in one case [does not play the recording](https://trigger-xyz.github.io/recstead/problems/firefox-webm). Recstead finds both in the encoded audio and adds them to a complete WebM recording. The audio is not changed or re-encoded.
 
 This makes `bytes` larger than `receivedBytes`: by about 70 for a short recording, and by 27 more for every two seconds. What is added counts against `maxBytes`. If there is no room for it, the index is left out first, then the length.
 

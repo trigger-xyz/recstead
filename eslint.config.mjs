@@ -7,7 +7,7 @@ const PROMISES = { '@typescript-eslint/no-floating-promises': 'error', '@typescr
 
 export default defineConfig(
   globalIgnores(['node_modules/**', 'dist/**', '.artifacts/**', '.private/**', 'site/.vitepress/cache/**', 'site/.vitepress/dist/**']),
-  { files: ['src/**/*.ts', 'examples/**/*.{ts,tsx}', 'registry/*.{ts,tsx}', 'tests/{browser,site}/**/*.ts', 'site/{demo,preview}/**/*.{ts,tsx}', 'playwright*.config.ts'],
+  { files: ['src/**/*.ts', 'examples/**/*.{ts,tsx}', 'registry/*.{ts,tsx}', 'templates/**/*.{ts,tsx}', 'tests/{browser,site}/**/*.ts', 'site/{demo,preview}/**/*.{ts,tsx}', 'playwright*.config.ts'],
     extends: [js.configs.recommended, ts.configs.recommended],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: { '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }] } },

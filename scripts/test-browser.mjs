@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { chromium, firefox, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 import { messageApiPlugin } from '../examples/server/messages.mjs';
+import { firefoxHome } from './lib/firefox.mjs';
 import { runNpm } from './lib/npm.mjs';
 import { browserWorkers } from './lib/workers.mjs';
 
@@ -15,7 +16,7 @@ import { browserWorkers } from './lib/workers.mjs';
 /** The projects of playwright.config.ts. Google Chrome is the installed browser; the others come with Playwright. */
 const ENGINES = {
   chromium: () => chromium.launch(), chrome: () => chromium.launch({ channel: 'chrome' }),
-  firefox: () => firefox.launch(), webkit: () => webkit.launch(),
+  firefox: () => firefox.launch(firefoxHome()), webkit: () => webkit.launch(),
 };
 const args = process.argv.slice(2);
 const publishedArg = args.find(argument => argument.startsWith('--published='));

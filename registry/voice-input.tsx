@@ -184,28 +184,34 @@ export function VoiceInput({
       role="group"
       aria-label="Voice input"
       className={cn(
-        "flex min-w-0 items-center gap-1",
-        (active || message) && "flex-1",
+        "flex items-center gap-1",
+        // A recording takes what its row has left. A message may rather take a line of its own.
+        message ? "flex-auto flex-wrap justify-end" : active && "flex-1",
         className
       )}
     >
       {active && <CancelButton mainButton={mainButton} onPress={cancel} />}
       {message ? (
+        // Below 12.5rem there is no room beside the buttons. The large size then gives it a line of its own above them.
         <p
           role="alert"
-          className="min-w-0 flex-1 px-1 text-xs text-destructive"
+          className="order-first min-w-[min(8rem,100%)] grow basis-[calc((12.5rem-100%)*999)] px-1 text-xs [overflow-wrap:anywhere] text-destructive"
         >
           {message}
         </p>
       ) : (
         active && (
-          <>
-            <LiveWaveform
-              recorder={recorder}
-              className={cn("h-6 min-w-8 flex-1", sending && "opacity-50")}
-            />
-            <Elapsed recorder={recorder} />
-          </>
+          // As a grid it asks for 5rem, takes more if there is more, and gives way down to nothing.
+          <div className="relative grid h-6 flex-auto grid-cols-[minmax(0,5rem)]">
+            {/* In a narrow place the clock wraps out of sight. */}
+            <div className="absolute inset-0 flex flex-wrap overflow-hidden">
+              <LiveWaveform
+                recorder={recorder}
+                className={cn("h-6 min-w-8 flex-1", sending && "opacity-50")}
+              />
+              <Elapsed recorder={recorder} />
+            </div>
+          </div>
         )
       )}
       {/* One button for every step, so the keyboard's focus stays where it is. */}
@@ -275,7 +281,7 @@ function CancelButton({
 function Elapsed({ recorder }: { recorder: RecorderView }) {
   const seconds = useRecordingTime(recorder, 1000) / 1000
   return (
-    <span className="px-1 text-xs text-muted-foreground tabular-nums">
+    <span className="px-1 text-xs leading-6 text-muted-foreground tabular-nums">
       {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
     </span>
   )

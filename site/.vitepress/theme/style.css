@@ -106,8 +106,8 @@
 .recording-tool a { font-weight: 600; }
 .recording-tool .note { font-size: 13px; color: var(--vp-c-text-2); }
 
-/* An animated picture of a component, for the site's light and dark appearance. */
-.component-picture img { width: 544px; height: auto; }
+/* A picture of a component, for the site's light and dark appearance. */
+.component-picture img { height: auto; }
 .dark .component-picture.light, html:not(.dark) .component-picture.dark { display: none; }
 
 /* Home: what goes wrong without a library, and the page that explains it. */

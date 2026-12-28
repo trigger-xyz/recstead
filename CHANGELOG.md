@@ -11,14 +11,16 @@ Components, which [shadcn](https://ui.shadcn.com/docs/cli) copies into your proj
 - New `useSilence()` hook, which [ends a recording when the user stops talking](https://trigger-xyz.github.io/recstead/recipes/stop-on-silence). Its core is a plain function that takes any microphone.
 - New `transcribeInBrowser()`, which turns speech into text [on the visitor's device](https://trigger-xyz.github.io/recstead/recipes/transcribe-in-browser), without a server or an API key. It runs Whisper in a worker, finds the language, usually returns nothing for silence, and loses much less of long recordings than the library does by itself.
 - New adapter for [assistant-ui](https://trigger-xyz.github.io/recstead/recipes/assistant-ui), which turns on its microphone button. The text comes from your server or from the model in the browser.
-- New transcription route for Next.js, the one that the recipe explains. It now says when the API key is missing, stops when the user cancels, and answers 502 when the speech service cannot be reached or sends no text.
+- New transcription route for Next.js, the one that the recipe explains. It now says when the API key is missing, ends its request when the user cancels, does without a `Content-Length`, which a proxy may drop, and answers 502 when the speech service cannot be reached or sends no text. A second one does the same [with the AI SDK](https://trigger-xyz.github.io/recstead/recipes/transcribe#with-the-ai-sdk).
+- Finished code for [the Prompt Input and the chatbot template of shadcn/ui](https://trigger-xyz.github.io/recstead/recipes/shadcn-chat), also in place of `SpeechInput` of AI Elements.
+- New [voice notes app](https://trigger-xyz.github.io/recstead/recipes/voice-notes) to start from. It is made with Next.js, keeps the notes in the browser, writes down what was said, and asks for a password.
 
 Core and React:
 
 - New `getAnalysisStream()` on the recorder and on both hooks: the live microphone for a level meter, a waveform or speech detection. It returns a copy of the recorded track, which Recstead stops with the microphone. Nothing an application does to that copy can change the recording.
 - `result.blob` is now a `File` named after its format: `recording.webm`, `recording.ogg` or `recording.m4a`. A form upload sends that name, which many servers and speech-to-text services read the format from. `result.extension` has the extension for a name of your own.
 - New `useRecordingTime()` hook: a clock for the recording that leaves out pauses, and renders only when the time it shows changes.
-- A complete WebM recording now has an index as well as its length, so players seek at once and can always play it again. Before, Chrome loaded everything up to the place you chose, and played WebM from Firefox only once. This also covers the WebM that WebKit records on request. `bytes` is larger than `receivedBytes` by about 70, and by 27 more for every two seconds.
+- A complete WebM recording now has an index as well as its length, so players seek at once and can always play it. Before, Chrome loaded everything up to the place you chose, and did not play WebM from Firefox in an ordinary player. This also covers the WebM that WebKit records on request. `bytes` is larger than `receivedBytes` by about 70, and by 27 more for every two seconds.
 - Disposal is announced like every other change: one last call of the `subscribe` listeners and one last `state` event, with the status `disposed`. Before, a component that showed a recorder it did not own went on showing it as recording.
 
 For recordings made without Recstead:
@@ -32,14 +34,14 @@ Checks:
 - WebM recordings from Chromium, Firefox and WebKit are completed and then played twice in every engine.
 - A level meter runs in every engine, and the application stops its copy of the microphone in the middle of a recording.
 - The lifecycle model asks for the live stream at random moments, stops it and removes its track. After every step it checks that no copy outlives its session.
-- The components are tested in every engine on the documentation site. A separate workflow installs them with the current shadcn into a new Next.js application, builds the code from their pages and uses it.
+- The components are tested in every engine on the documentation site. A separate workflow installs them with the current shadcn into a new Next.js application and into shadcn's chatbot template, builds the code from their pages and uses it.
 - The browser suite runs in parallel on a machine with enough processors, with a server for each worker. Here it takes 45 seconds instead of two and a half minutes.
 
 Documentation:
 
 - The integration guide has a complete level meter, with the two calls that WebKit needs.
 - Problem pages repair a WebM recording that you choose, and the WAV page converts one. The file stays in the browser.
-- New pages on the site: [Firefox recordings that play only once in Chrome](https://trigger-xyz.github.io/recstead/problems/firefox-webm), [`navigator.mediaDevices` is undefined](https://trigger-xyz.github.io/recstead/problems/no-media-devices), [who can refuse the microphone](https://trigger-xyz.github.io/recstead/problems/permission-errors), and [how to record WAV](https://trigger-xyz.github.io/recstead/recipes/wav). The page about [missing lengths](https://trigger-xyz.github.io/recstead/problems/no-duration) measures what each fix does, and the one about [formats](https://trigger-xyz.github.io/recstead/problems/recording-formats) says which browser plays what.
+- New pages on the site: [WebM from Firefox does not play in Chrome](https://trigger-xyz.github.io/recstead/problems/firefox-webm), [`navigator.mediaDevices` is undefined](https://trigger-xyz.github.io/recstead/problems/no-media-devices), [who can refuse the microphone](https://trigger-xyz.github.io/recstead/problems/permission-errors), and [how to record WAV](https://trigger-xyz.github.io/recstead/recipes/wav). The page about [missing lengths](https://trigger-xyz.github.io/recstead/problems/no-duration) measures what each fix does, and the one about [formats](https://trigger-xyz.github.io/recstead/problems/recording-formats) says which browser plays what.
 
 - New [comparison of React audio recorders](https://trigger-xyz.github.io/recstead/compare/react-audio-recorders), measured by a script that anybody can run. For people who come from another library there are replacements with the same interface: for [`react-media-recorder`](https://trigger-xyz.github.io/recstead/compare/react-media-recorder), and for [`react-audio-voice-recorder`](https://trigger-xyz.github.io/recstead/compare/react-audio-voice-recorder) and [`react-audio-visualize`](https://trigger-xyz.github.io/recstead/compare/react-audio-visualize), which do not start with React 19.
 

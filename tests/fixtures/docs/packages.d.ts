@@ -25,6 +25,9 @@ declare module '@huggingface/transformers' {
     progress_callback: (event: { status: 'progress_total'; progress: number } | { status: 'initiate' | 'download' | 'progress' | 'done'; file: string } | { status: 'ready' }) => void;
   }): Promise<AutomaticSpeechRecognitionPipeline>;
 }
+declare module 'ai' {
+  export function transcribe(options: { model: string | { readonly modelId: string }; audio: Uint8Array | ArrayBuffer; abortSignal?: AbortSignal }): Promise<{ text: string }>;
+}
 declare module '@assistant-ui/react' {
   import type { JSX, ReactNode } from 'react';
   export type DictationAdapter = { listen: () => DictationAdapter.Session };

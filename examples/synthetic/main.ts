@@ -112,6 +112,8 @@ async function runCase(scenario: Scenario): Promise<CaseReport> {
     });
     await context.resume();
     oscillator.start();
+    // The first sound of a page can take a quarter of a second, until the computer's sound output has started.
+    for (let waited = 0; context.currentTime < 0.1 && waited < 5_000; waited += 10) await delay(10);
     await recorder.start();
     if (scenario === 'final-only') {
       // Finish before the core's first requested timeslice, so stop supplies the

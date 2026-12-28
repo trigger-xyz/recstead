@@ -17,7 +17,7 @@ function inspect(name, text, location) {
 }
 const root = realpathSync('.');
 for (const name of candidates) {
-  assert(name === '.env.example' || !forbidden.test(name), `Private or generated material is visible to Git: ${name}`);
+  assert(/(?:^|\/)\.env\.example$/.test(name) || !forbidden.test(name), `Private or generated material is visible to Git: ${name}`);
   // Check the index too: a clean worktree file must not mask staged private data.
   if (tracked.has(name)) inspect(name, git('show', `:${name}`), 'Git index');
   if (!existsSync(name)) continue;

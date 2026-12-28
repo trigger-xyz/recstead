@@ -4,7 +4,8 @@ import { pathToFileURL } from 'node:url';
 import { expect, test, type BrowserType, type Frame, type Page } from '@playwright/test';
 import { transform } from 'esbuild';
 import { codeBlocks } from '../../scripts/lib/docs.mjs';
-import { assertReleased, captureFor, lacksNativeRecorder, observeCapture, playback, usesGeneratedSource } from '../browser/capture.js';
+import { firefoxHome } from '../../scripts/lib/firefox.mjs';
+import { assertReleased, captureFor, decodedSeconds, lacksNativeRecorder, observeCapture, playback, usesGeneratedSource } from '../browser/capture.js';
 import { elements, inside } from '../helpers/webm.mjs';
 
 // The site's own claims, tested where a reader meets them: the demo records, and what the
@@ -79,27 +80,53 @@ async function recordNatively(page: Page, mimeType: string | undefined, timeslic
   return { ...result, bytes: Buffer.from(data) };
 }
 
-/** Play recordings that engines have made, and play them again: the length at first, where playback ended each time, and what became of the last play(). */
-async function playTwice(page: Page, files: string[]): Promise<{ length: number; first: number | null; second: number | null; settled: boolean; error: string }[]> {
+interface Play { complete: boolean; toldTheEnd: boolean; promise: string; error: string }
+
+/**
+ * Recordings that engines have made, in an ordinary player, or in one of an application's own that loads them in another way.
+ * After some seconds somebody presses play, and then again.
+ */
+async function playTwice(page: Page, files: string[], preload?: 'auto' | 'none', seconds = 1): Promise<{ first: Play; second: Play }[]> {
   await page.route('**/recordings/*', route => route.fulfill({ path: `tests/fixtures/recordings/${route.request().url().split('/').at(-1)}` }));
-  return page.evaluate(files => Promise.all(files.map(async file => {
+  return page.evaluate(([files, preload, seconds]) => Promise.all(files.map(async file => {
     // WebKit does not play Ogg in a video element.
-    const player = Object.assign(document.createElement(file.includes('sound') ? 'audio' : 'video'), { muted: true, preload: 'auto' });
-    const loaded = new Promise(done => { player.onloadedmetadata = done; });
-    player.src = URL.createObjectURL(await (await fetch(`/recordings/${file}`)).blob());
-    await loaded;
-    const length = player.duration;
-    let settled = false;
-    const play = async (): Promise<number | null> => {
-      settled = false;
-      const ended = new Promise<number | null>(done => { player.onended = () => { done(player.currentTime); }; setTimeout(done, 8_000, null); });
-      player.play().catch(() => {}).finally(() => { settled = true; });
-      const at = await ended;
-      await new Promise(done => { setTimeout(done, 200); });
-      return at;
+    const player = document.createElement(file.includes('sound') ? 'audio' : 'video');
+    Object.assign(player, { muted: true, ...preload ? { preload } : { controls: true }, src: URL.createObjectURL(await (await fetch(`/recordings/${file}`)).blob()) });
+    // The last one stays outside the page, as with new Audio().
+    if (preload !== 'none') document.body.append(player);
+    await new Promise(done => { setTimeout(done, seconds * 1_000); });
+    const play = async (): Promise<Play> => {
+      const events = new Set<string>();
+      let promise = 'pending';
+      // A player pauses itself at the end, also when it then does not send "ended".
+      const over = new Promise(done => {
+        for (const name of ['pause', 'ended', 'error']) player.addEventListener(name, () => { events.add(name); done(name); }, { once: true });
+        setTimeout(done, 8_000);
+      });
+      player.play().then(() => { promise = 'resolved'; }, (reason: Error) => { promise = reason.message; });
+      await over;
+      await new Promise(done => { setTimeout(done, 300); });
+      return { complete: player.currentTime > 4 && !player.error, toldTheEnd: events.has('ended'), promise, error: player.error?.message ?? '' };
     };
-    return { length, first: await play(), second: await play(), settled, error: player.error?.message ?? '' };
-  })), files);
+    return { first: await play(), second: await play() };
+  })), [files, preload, seconds] as const);
+}
+
+/** The length that a player shows first. WebKit corrects a zero a moment later, on a busy machine before the page sees it, so there many players look. */
+async function firstLengths(page: Page, files: string[]): Promise<number[]> {
+  const players = page.context().browser()?.browserType().name() === 'webkit' ? 40 : 1;
+  return page.evaluate(([files, players]) => Promise.all(files.map(async file => {
+    const source = URL.createObjectURL(await (await fetch(`/recordings/${file}`)).blob());
+    let shortest = Infinity;
+    for (let tries = 0; tries < players && shortest > 0; tries++) {
+      shortest = Math.min(shortest, await new Promise<number>(done => {
+        const player = document.createElement(file.includes('sound') ? 'audio' : 'video');
+        player.onloadedmetadata = () => { done(player.duration); };
+        player.src = source;
+      }));
+    }
+    return shortest;
+  })), [files, players] as const);
 }
 
 /** Whether a WebM file states its length, as a number of four or eight bytes. Firefox writes a zero, which says nothing. */
@@ -118,7 +145,7 @@ type Site = Record<string, { body?: string; headers?: Record<string, string> }>;
 async function withBrowser(type: BrowserType, user: 'allows' | 'refuses' | 'has not been asked', site: Site, look: (page: Page) => Promise<void>): Promise<void> {
   const browser = await type.launch({
     chromium: { args: ['--use-fake-device-for-media-stream', ...{ allows: ['--use-fake-ui-for-media-stream'], refuses: ['--use-fake-ui-for-media-stream=deny'], 'has not been asked': [] }[user]] },
-    firefox: { firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': user === 'allows', 'permissions.default.microphone': { allows: 1, refuses: 2, 'has not been asked': 0 }[user] } },
+    firefox: { ...firefoxHome(), firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': user === 'allows', 'permissions.default.microphone': { allows: 1, refuses: 2, 'has not been asked': 0 }[user] } },
   }[type.name()]);
   try {
     // In Chromium this also hides what a page's own headers forbid.
@@ -229,7 +256,7 @@ test('the duration page describes this engine, and its player fix works', async 
       if (container !== 'WebM' || browserName === 'chromium') {
         const { durationSeconds } = await playback(page, 'Measured');
         if (row[column] === 'Infinity') expect(durationSeconds, claim).toBe(-1);
-        else expect(durationSeconds, claim).toBeGreaterThan(1);
+        else expect(Math.abs(durationSeconds - await decodedSeconds(page, 'Measured')), claim).toBeLessThan(0.2);
       }
     }
   }
@@ -260,13 +287,25 @@ test('the Firefox page describes what this engine does with recordings from Fire
   await page.goto('problems/firefox-webm');
   const message = codeBlocks(await readFile('site/problems/firefox-webm.md', 'utf8')).find(({ language }) => language === 'text')?.code ?? '';
   expect(message).not.toBe('');
-  for (const { length, first, second, settled, error } of await playTwice(page, ['firefox-sound.webm', 'firefox-video.webm'])) {
-    // Whether WebKit then plays anything depends on when it corrects the length, so only the cause can be tested.
-    if (browserName === 'webkit') { expect(length).toBe(0); continue; }
-    expect(first).toBeGreaterThan(4);
-    if (browserName === 'chromium') expect({ second, settled, error }).toEqual({ second: null, settled: false, error: message });
-    else expect(second).toBeGreaterThan(4);
-  }
+  const files = ['firefox-sound.webm', 'firefox-video.webm'];
+  const ways = await table(page, 0);
+  const [ordinary = [], auto = [], none = []] = await Promise.all([playTwice(page, files), playTwice(page, files, 'auto'), playTwice(page, files, 'none')]);
+  if (browserName === 'chromium') {
+    // The table names three ways to load a recording. With the second one, the player gives up what it has loaded after a while.
+    expect(ways.map(row => /auto|none/.exec(row['In your page'] ?? '')?.[0])).toEqual([undefined, 'auto', 'none']);
+    expect(ways.map(row => row['In Chrome'])).toEqual(['It does not play', 'It plays once, if people press play soon, within about 15 seconds', 'It plays once']);
+    for (const { first } of [...ordinary, ...await playTwice(page, files, 'auto', 20)]) expect(first).toMatchObject({ complete: false, promise: 'resolved', error: message });
+    const [, reason = ''] = /rejects with "([^"]+)"/.exec(await page.locator('main').innerText()) ?? [];
+    expect(reason).not.toBe('');
+    for (const [plays, promise] of [[auto, expect.stringContaining(reason)], [none, 'pending']] as const) for (const { first, second } of plays) {
+      expect(first).toMatchObject({ complete: true, toldTheEnd: true });
+      expect(second).toMatchObject({ complete: false, promise, error: message });
+    }
+  } else if (browserName === 'webkit') {
+    // Whether play() then plays anything depends on when WebKit corrects the length, so only the cause can be tested.
+    expect(await firstLengths(page, files)).toEqual([0, 0]);
+    expect(ordinary[0]?.first).toMatchObject({ complete: true, toldTheEnd: false });
+  } else for (const { first, second } of [...ordinary, ...auto, ...none]) expect([first, second]).toMatchObject([{ complete: true, toldTheEnd: true }, { complete: true, toldTheEnd: true }]);
 });
 
 test('the formats page says what this engine does with a recording from another one', async ({ page, browserName }) => {
@@ -276,11 +315,13 @@ test('the formats page says what this engine does with a recording from another 
     'MP4 from Chrome': 'chrome-sound.m4a', 'WebM from Firefox': 'firefox-sound.webm' };
   const claims = await table(page, 1);
   expect(claims.map(row => row.Recording)).toEqual(Object.keys(files));
-  const verdicts = (await playTwice(page, Object.values(files))).map(({ length, first, second }) => {
-    const [played, again] = [first, second].map(end => end !== null && end > 4);
+  const plays = await playTwice(page, Object.values(files));
+  const lengths = await firstLengths(page, Object.values(files));
+  const verdicts = plays.map(({ first, second }, index) => {
+    const length = lengths[index] ?? NaN;
+    if (!first.complete || !second.complete) return first.complete ? 'Only once' : 'No';
     // A missing length is what the text below the table is about.
-    const wrong = Number.isFinite(length) && Math.abs(length - 4.3) > 0.3;
-    return length === 0 || !played ? 'Not reliably' : !again ? 'Only once' : wrong ? 'Yes, but shows a wrong length' : 'Yes';
+    return length === 0 ? 'Not reliably' : Number.isFinite(length) && Math.abs(length - 4.3) > 0.3 ? 'Yes, but shows a wrong length' : 'Yes';
   });
   const column = { chromium: 'Chrome', firefox: 'Firefox', webkit: 'WebKit' }[browserName] ?? '';
   expect(claims.map(row => [row.Recording, row[column]?.split('.')[0]])).toEqual(Object.keys(files).map((recording, index) => [recording, verdicts[index]]));
@@ -300,7 +341,7 @@ test("the WAV page's own code converts what this engine records", async ({ page 
     return { type: file.type, rate: data.getUint32(24, true), size: data.byteLength - 44 - samples.length * 2, seconds: samples.length / 16_000, loudest: Math.max(...samples) };
   }, code);
   expect(wav).toMatchObject({ type: 'audio/wav', rate: 16_000, size: 0 });
-  expect(wav.seconds).toBeGreaterThan(1);
+  expect(Math.abs(wav.seconds - await decodedSeconds(page, 'Measured'))).toBeLessThan(0.05);
   expect(wav.loudest).toBeGreaterThan(300);
 });
 

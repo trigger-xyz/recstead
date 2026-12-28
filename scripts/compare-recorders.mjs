@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { chromium, firefox, webkit } from '@playwright/test';
 import { build } from 'esbuild';
+import { firefoxHome } from './lib/firefox.mjs';
 import { runNpm } from './lib/npm.mjs';
 
 // What recorder packages do with the microphone and with the recording. The results are on the site, in
@@ -149,7 +150,7 @@ const CHROMIUM = { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-f
 const BROWSERS = {
   chrome: () => chromium.launch({ ...CHROMIUM, channel: 'chrome' }),
   chromium: () => chromium.launch(CHROMIUM),
-  firefox: () => firefox.launch({ firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true, 'media.autoplay.default': 0 } }),
+  firefox: () => firefox.launch({ ...firefoxHome(), firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true, 'media.autoplay.default': 0 } }),
   webkit: () => webkit.launch(),
 };
 const launch = BROWSERS[engine];

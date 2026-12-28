@@ -28,7 +28,7 @@ Firefox records video as WebM, also when you do not ask for it.
 
 ## Which browser plays it
 
-We played recordings from each engine in Chrome 158, Firefox 159 and WebKit 27.2:
+We played recordings from each engine in Chrome 158, Firefox 159 and WebKit 27.2, twice, with an ordinary `<audio controls>`:
 
 | Recording | Chrome | Firefox | WebKit |
 | --- | --- | --- | --- |
@@ -36,7 +36,7 @@ We played recordings from each engine in Chrome 158, Firefox 159 and WebKit 27.2
 | Ogg from Firefox | Yes | Yes | Yes. In Safari [since 18.4](https://developer.apple.com/documentation/safari-release-notes/safari-18_4-release-notes) |
 | MP4 from WebKit | Yes | Yes | Yes |
 | MP4 from Chrome | Yes | Yes, but shows a wrong length | Yes |
-| WebM from Firefox | [Only once](firefox-webm.md) | Yes | [Not reliably](firefox-webm.md) |
+| WebM from Firefox | [No](firefox-webm.md) | Yes | [Not reliably](firefox-webm.md) |
 
 WebM that was recorded in chunks also [shows no length](no-duration.md) in some players. Both problems go away when you complete the file.
 

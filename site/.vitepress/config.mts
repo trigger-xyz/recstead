@@ -25,13 +25,15 @@ const sidebar: (DefaultTheme.SidebarItem & { items: { text: string; link: string
   { text: 'Recipes', items: [
     { text: 'Record and transcribe', link: '/recipes/transcribe' },
     { text: 'Speech to text in the browser', link: '/recipes/transcribe-in-browser' },
+    { text: 'Voice notes app', link: '/recipes/voice-notes' },
+    { text: 'Voice input for shadcn chats', link: '/recipes/shadcn-chat' },
     { text: 'Voice input for assistant-ui', link: '/recipes/assistant-ui' },
     { text: 'Stop on silence', link: '/recipes/stop-on-silence' },
     { text: 'Record WAV', link: '/recipes/wav' },
   ] },
   { text: 'Browser recording problems', items: [
     { text: 'Duration is Infinity', link: '/problems/no-duration' },
-    { text: 'Plays only once in Chrome', link: '/problems/firefox-webm' },
+    { text: 'Firefox WebM in Chrome', link: '/problems/firefox-webm' },
     { text: 'Formats and uploads', link: '/problems/recording-formats' },
     { text: 'Microphone stays on', link: '/problems/microphone-stays-on' },
     { text: 'mediaDevices is undefined', link: '/problems/no-media-devices' },

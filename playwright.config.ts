@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { firefoxHome } from './scripts/lib/firefox.mjs';
 
 if (!process.env.RECSTEAD_TEST_URL) throw new Error('Run npm run test:browser to test an installed package.');
 // One server for each parallel worker, which also loads this file.
@@ -28,7 +29,7 @@ export default defineConfig({
     { name: 'chromium', use: { browserName: 'chromium', launchOptions: { args: testMicrophone } } },
     // The browser people install, with its own codecs, when this machine has it.
     { name: 'chrome', use: { browserName: 'chromium', channel: 'chrome', launchOptions: { args: testMicrophone } } },
-    { name: 'firefox', use: { browserName: 'firefox', launchOptions: { firefoxUserPrefs: {
+    { name: 'firefox', use: { browserName: 'firefox', launchOptions: { ...firefoxHome(), firefoxUserPrefs: {
       'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true,
       'media.autoplay.default': 0, 'media.autoplay.blocking_policy': 0, 'media.autoplay.block-webaudio': false } } } },
     { name: 'webkit', use: { browserName: 'webkit' } },
