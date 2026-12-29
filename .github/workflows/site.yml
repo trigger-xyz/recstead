@@ -19,8 +19,9 @@ jobs:
       matrix:
         include:
           # WebKit records natively on macOS only. On Linux it checks what a browser without a recorder shows.
+          # ci.yml says why the Mac has an Intel processor.
           - { os: ubuntu-latest, engines: 'chromium firefox webkit', projects: '' }
-          - { os: macos-latest, engines: 'webkit', projects: '--project=webkit' }
+          - { os: macos-26-intel, engines: 'webkit', projects: '--project=webkit' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -214,8 +214,10 @@ test('release preparation binds engine and consumer evidence to one tarball and 
   refused(/RECSTEAD_REQUIRE_EVIDENCE has to say which engines/);
   const jobs = await readFile('.github/workflows/ci.yml', 'utf8');
   const [, demand = ''] = /RECSTEAD_REQUIRE_EVIDENCE: (.+)/.exec(jobs) ?? [];
-  const machines = [...jobs.matchAll(/os: (ubuntu|macos)-latest, engines: '([\w,]+)'/g)].map(([, os, names]) => `${os === 'macos' ? 'darwin' : 'linux'}=${names}`);
+  const machines = [...jobs.matchAll(/os: (ubuntu|macos)-[\w-]+, engines: '([\w,]+)'/g)].map(([, os, names]) => `${os === 'macos' ? 'darwin' : 'linux'}=${names}`);
   assert.deepEqual(demand.split(' ').sort(), machines.sort(), 'The evidence must be what the machines are asked for.');
+  // The records of each machine carry its name, and another job fetches them by that name.
+  for (const [, os] of jobs.matchAll(/name: evidence-([\w-]+)$/gm)) assert(jobs.includes(`os: ${os}, engines`), `No machine leaves evidence-${os}.`);
   settings = { GITHUB_ACTIONS: 'true', RECSTEAD_REQUIRE_EVIDENCE: demand };
   refused(/There is no result for chrome on linux\./);
   await write(linux, { ...container, engines: { ...container.engines, chrome: engine(true) } });
