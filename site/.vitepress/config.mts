@@ -79,7 +79,9 @@ export default defineConfig({
   sitemap: { hostname: address },
   head: [
     ['link', { rel: 'preload', as: 'font', type: 'font/woff2', href: `${base}fonts/inter.woff2`, crossorigin: '' }],
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}icon.svg` }]],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}icon.svg` }],
+    // Shows Google Search Console that this site is ours.
+    ['meta', { name: 'google-site-verification', content: 'm9cNwbQZr1ua4jbvB8WLIth3GSqBADclfRoM_LdwZDI' }]],
   themeConfig: {
     logo: { src: '/icon.svg', alt: '' },
     nav: [
