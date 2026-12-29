@@ -17,8 +17,8 @@ export async function pipeline(task, model, { progress_callback }) {
   for (let count = 1; ; count++) {
     const { progress } = await ask(`model?${new URLSearchParams({ task, model: href })}`);
     const file = `file-${count}`;
-    // It keeps every file at once, so the next attempt needs only the others.
-    await (await caches.open(env.cacheKey)).put(href + file, new Response(file));
+    // It keeps every file at once, so the next attempt needs only the others. Some have a version behind their address since 4.4.
+    await (await caches.open(env.cacheKey)).put(href + file + (count === 1 ? '?__transformersjs_cache_version=1' : ''), new Response(file));
     progress_callback({ status: 'done', file });
     if (progress === undefined) break;
     progress_callback({ status: 'progress_total', progress });

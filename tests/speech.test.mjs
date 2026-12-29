@@ -133,7 +133,13 @@ function cache(t) {
   const files = new Map();
   const open = async name => {
     assert.equal(name, 'transformers-cache');
-    return { match: async address => files.get(address)?.clone(), put: async (address, response) => { files.set(address, response); } };
+    return {
+      match: async (address, { ignoreSearch = false } = {}) => {
+        const plain = name => ignoreSearch ? name.split('?')[0] : name;
+        return [...files].find(([name]) => plain(name) === plain(address))?.[1].clone();
+      },
+      put: async (address, response) => { files.set(address, response); },
+    };
   };
   provide(t, { caches: { open } });
   return files;
@@ -161,6 +167,10 @@ test('a page knows whether the browser has kept the model', async t => {
   for (const name of model) {
     files.delete(WHISPER + name);
     assert.equal(await found(), false, name);
+    // Since 4.4 the library puts a version behind the address of some files.
+    keep([`${name}?__transformersjs_cache_version=1`]);
+    assert.equal(await found(), true, name);
+    files.delete(`${WHISPER}${name}?__transformersjs_cache_version=1`);
     keep([name]);
   }
   // Another model is another download, and so may be the one for a graphics card.

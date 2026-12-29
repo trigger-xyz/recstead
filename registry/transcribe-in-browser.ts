@@ -53,7 +53,10 @@ export async function hasSpeechModel(): Promise<boolean> {
     const cache = await caches.open("transformers-cache")
     const list = await cache.match(listOfFiles())
     const files = list ? ((await list.json()) as string[]) : []
-    const kept = await Promise.all(files.map((file) => cache.match(file)))
+    // The library puts a version behind the address of some files.
+    const kept = await Promise.all(
+      files.map((file) => cache.match(file, { ignoreSearch: true }))
+    )
     return files.length > 0 && kept.every(Boolean)
   } catch {
     // This browser or this window keeps nothing.
