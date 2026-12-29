@@ -130,21 +130,32 @@ async function playTwice(page: Page, files: string[], preload?: 'auto' | 'none',
   })), [files, preload, seconds, presses] as const);
 }
 
-/** The length that a player shows first. WebKit corrects a zero a moment later, on a busy machine before the page sees it, so there many players look. */
+/**
+ * The length that a player shows first. WebKit corrects a zero a moment later, and a page that has loaded another file before mostly sees only the corrected
+ * length. So each file has a page of its own. On a busy machine a player can miss the zero there too, so in WebKit several look.
+ */
 async function firstLengths(page: Page, files: string[]): Promise<number[]> {
-  const players = page.context().browser()?.browserType().name() === 'webkit' ? 40 : 1;
-  return page.evaluate(([files, players]) => Promise.all(files.map(async file => {
-    const source = URL.createObjectURL(await (await fetch(`/recordings/${file}`)).blob());
-    let shortest = Infinity;
-    for (let tries = 0; tries < players && shortest > 0; tries++) {
-      shortest = Math.min(shortest, await new Promise<number>(done => {
-        const player = document.createElement(file.includes('sound') ? 'audio' : 'video');
-        player.onloadedmetadata = () => { done(player.duration); };
-        player.src = source;
-      }));
-    }
-    return shortest;
-  })), [files, players] as const);
+  const players = page.context().browser()?.browserType().name() === 'webkit' ? 5 : 1;
+  const lengths: number[] = [];
+  for (const file of files) {
+    const own = await page.context().newPage();
+    await serveRecordings(own);
+    await own.goto(page.url());
+    lengths.push(await own.evaluate(async ([file, players]) => {
+      const source = URL.createObjectURL(await (await fetch(`/recordings/${file}`)).blob());
+      let shortest = Infinity;
+      for (let tries = 0; tries < players && shortest > 0; tries++) {
+        shortest = Math.min(shortest, await new Promise<number>(done => {
+          const player = document.createElement(file.includes('sound') ? 'audio' : 'video');
+          player.onloadedmetadata = () => { done(player.duration); };
+          player.src = source;
+        }));
+      }
+      return shortest;
+    }, [file, players] as const));
+    await own.close();
+  }
+  return lengths;
 }
 
 /** The milliseconds that a WebM file states, in four or eight bytes. Firefox writes a zero, which says nothing. */
@@ -499,7 +510,6 @@ test('every page fits a 320px phone', async ({ page }) => {
 // The pages name the Google Chrome in which their tables were measured. In these tests Chromium stands in for it, so
 // that a change in the engine is noticed.
 test('the duration page describes this engine, and its player fix works', async ({ page, browser, browserName }) => {
-  test.setTimeout(90_000);
   await page.goto('problems/no-duration');
   const engine = ENGINE[browserName] ?? '';
   await expect(page.getByText(`${engine} ${browser.version().split('.').slice(0, browserName === 'webkit' ? 2 : 1).join('.')}`).first()).toBeVisible();

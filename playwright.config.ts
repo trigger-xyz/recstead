@@ -13,8 +13,8 @@ export default defineConfig({
   // A focused run would still write an evidence record, so test.only always fails.
   forbidOnly: true,
   retries: 0,
-  // Some take 20 seconds on a fast computer, and GitHub's machines are slower.
-  timeout: 60_000,
+  // This only ends a test that hangs. Some take 40 seconds on a fast computer, and GitHub's Intel Macs are up to three times slower.
+  timeout: 180_000,
   // A busy machine can hold a browser up for more than the usual five seconds, for example when it starts to decode.
   expect: { timeout: 15_000 },
   outputDir: '.artifacts/browser-results',

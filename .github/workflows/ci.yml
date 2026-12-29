@@ -124,9 +124,8 @@ jobs:
           # Linux WebKit has no MediaRecorder; it runs the unsupported-environment workflow there.
           - { os: ubuntu-latest, engines: 'chromium,chrome,firefox,webkit', install: 'chromium firefox webkit', projects: '' }
           # WebKit records natively on macOS only. Firefox is tested on Linux, not on macOS.
-          # An Intel Mac, because GitHub is short of the others and cancels what has waited for one for 15 minutes:
-          # https://github.com/actions/runner-images/issues/15291
-          - { os: macos-26-intel, engines: 'chromium,chrome,webkit', install: 'chromium webkit', projects: '--project=chromium --project=chrome --project=webkit' }
+          # Not an Intel Mac, which site.yml uses: Google Chrome never finishes a download there.
+          - { os: macos-latest, engines: 'chromium,chrome,webkit', install: 'chromium webkit', projects: '--project=chromium --project=chrome --project=webkit' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -186,7 +185,7 @@ jobs:
           path: .artifacts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: evidence-macos-26-intel
+          name: evidence-macos-latest
           path: .artifacts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

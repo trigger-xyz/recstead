@@ -155,7 +155,6 @@ test('sent message playback seeks forward and backward through the local HTTP en
 });
 
 test('a finished recording shows its real length, seeks near its end, plays to it and plays again', async ({ page, browserName }, info) => {
-  test.setTimeout(120_000);
   const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
   const measured: (Playback & { case: string; decodedSeconds: number; lostSeconds: number; addedBytes: number })[] = [];
   await page.goto('/vanilla/');
@@ -665,8 +664,6 @@ test('unavailable IndexedDB leaves recording and draft download usable', async (
 });
 
 test('repeated sessions return tracks, recorders and playback URLs to the baseline', async ({ page }, info) => {
-  // Twenty-four recordings: a host whose audio starts slowly needs more than the default time.
-  test.setTimeout(90_000);
   const sessions = 12;
   const pause = page.getByRole('button', { name: 'Pause', exact: true });
   const status = (text: string) => page.getByRole('status').filter({ hasText: text });
